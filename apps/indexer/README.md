@@ -34,15 +34,15 @@ recognises the provider's range error. `src/rpc/get-logs-range-limit.ts` rejects
 locally with a `Max range: N` error Ponder understands, so a months-long catchup is split into
 `N`-block requests instead of crashing.
 
-The RPC plan must also cover steady state: Ponder fetches every new block (`eth_getBlockByNumber`), so
-Base's 43,200 blocks/day cost ~3.5M Infura credits/day before any `eth_getLogs` — more than the free
-tier's 3M. Staging runs on Infura Developer.
+The RPC plan must also cover steady state: Ponder fetches every new block (`eth_getBlockByNumber`, 80 credits).
+Base makes a block every 0.2 s, so its 432,000 blocks a day are about 34.5 million Infura credits a day before any
+`eth_getLogs`. That is above the 15 million of the [Developer plan](https://docs.infura.io/get-started/pricing/).
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PONDER_RPC_MAX_BLOCK_RANGE` | `10000` | Max blocks per `eth_getLogs` (Infura's limit). |
 | `PONDER_MAX_REQUESTS_PER_SECOND` | `15` | Ponder's RPC request rate cap, sized to the provider plan (Infura Developer: 4,000 credits/s ÷ 255 per `eth_getLogs` ≈ 15). |
-| `PONDER_POLLING_INTERVAL_MS` | `4000` | Realtime head polling interval (Base produces a block every 2s). |
+| `PONDER_POLLING_INTERVAL_MS` | `4000` | Realtime head polling interval. Between two polls Ponder fetches every block it missed, so a longer interval does not save credits. |
 | `PONDER_HISTORICAL_MIN_BLOCK_RANGE` | `PONDER_RPC_MAX_BLOCK_RANGE - 1` | Floor for Ponder's historical step size, applied by `patches/@ponder__core@0.7.17.patch`. Ponder targets ~1s per step with a 25-block floor; with a ~1s-latency RPC that pins steps at 25 blocks (hundreds of hours for a months-long gap). Measured on Infura Base Sepolia: ~1,400 blocks/s with the floor at 9,999. |
 
 ## Replay And Backfill
