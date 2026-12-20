@@ -81,6 +81,7 @@ export const roleHistoryProgress = {
 /** Why some events were not read. */
 export class Gap extends Error {}
 const NO_ANSWER = "the node did not answer the queries of events";
+const CREATION_RECEIPT = "receipt of the transaction that created the AccessManager";
 const isBusy = (error: unknown) => eventsFailure(error) === "busy";
 const isOlder = (log: GrantLog, than?: GrantLog) =>
   !than || log.blockNumber < than.blockNumber || (log.blockNumber === than.blockNumber && log.logIndex < than.logIndex);
@@ -279,7 +280,7 @@ export async function readRoleGrants(
     const timelockStarted = !o.timelock || accounts(TIMELOCK_ADMIN_ROLE).some((account) => isAddressEqual(account as Address, o.timelock!));
     if (firstAdmin && timelockStarted) {
       const receipt = await steadyRead(client, (node) => node.getTransactionReceipt({ hash: firstAdmin.transactionHash }), isBusy).catch((error) => {
-        throw new Gap(eventsFailure(error) === "refused" ? "the node does not have the receipt of the transaction that created the AccessManager" : NO_ANSWER);
+        throw new Gap(eventsFailure(error) === "refused" ? `the node does not have the ${CREATION_RECEIPT}` : `the node did not answer about the ${CREATION_RECEIPT}`);
       });
       if (receipt.contractAddress && isAddressEqual(receipt.contractAddress, o.accessManager)) {
         progress.proved = true;

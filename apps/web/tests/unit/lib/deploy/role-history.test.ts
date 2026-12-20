@@ -208,7 +208,7 @@ describe("readRoleGrants (SHI-348)", () => {
 
   it.each([
     ["does not have it", async () => Promise.reject(new Error("receipt not found")), /does not have the receipt/],
-    ["is busy", async () => Promise.reject(http(429)), /did not answer/],
+    ["is busy", async () => Promise.reject(http(429)), /^the node did not answer about the receipt of the transaction that created the AccessManager$/],
   ])("says that the receipt of the creation is missing when the node %s, and keeps what it read", async (_name, receipt, gap) => {
     const o: Node = { maxRange: 10_000n, receipt };
     const { client } = node(o);
