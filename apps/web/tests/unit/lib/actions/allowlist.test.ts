@@ -11,7 +11,7 @@ describe("allowlist", () => {
   it("loads a single canonical profile", () => {
     const profiles = listAllowlistProfiles();
     expect(profiles).toHaveLength(1);
-    expect(profiles[0].profileId).toBe("base-sepolia-v1");
+    expect(profiles[0].profileId).toBe("timelock-v1");
   });
 
   it("keeps deterministic sorted target and signature ordering", () => {
@@ -36,6 +36,6 @@ describe("allowlist", () => {
   it("includes metadata with zero ABI validation failures", () => {
     const meta = getCanonicalAllowlistMeta();
     expect(meta.abiValidationFailures).toEqual([]);
-    expect(meta.profileId).toBe("base-sepolia-v1");
+    expect(meta.profileId).toBe("timelock-v1");
   });
 });

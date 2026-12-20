@@ -32,7 +32,7 @@ Explicit exclusions in guided templates include:
 Allowlist regeneration workflow:
 1. Update canonical selector wiring or composer-safe signature policy.
 2. Run `pnpm generate:composer-allowlist` from repo root.
-3. Review diffs in `apps/web/lib/actions/allowlists/base-sepolia-v1.json` and `apps/web/lib/actions/allowlists/base-sepolia-v1.meta.json`.
+3. Review diffs in `apps/web/lib/actions/allowlists/timelock-v1.json` and `apps/web/lib/actions/allowlists/timelock-v1.meta.json`.
 4. Commit regenerated files with related composer/test updates.
 
 Both modes produce the same DraftsManager action bundle format (`targets`, `values`, `calldatas`, `actionsHash`), so execution semantics remain unchanged once a draft is escalated and timelocked.

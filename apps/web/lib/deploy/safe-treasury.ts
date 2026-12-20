@@ -12,6 +12,7 @@ import {
 } from "viem";
 
 import safeDeployments from "../../../../config/safe-deployments.json";
+import { getWizardPrereqsI18n } from "./i18n-wizard-prereqs";
 import safeProxyFactoryAbi from "./safe-proxy-factory.abi.json" assert { type: "json" };
 import isafeArtifact from "../../abis/ISafe.json" assert { type: "json" };
 
@@ -164,11 +165,13 @@ export async function assertSafeConfig(publicClient: PublicClient, safe: `0x${st
   }
 }
 
+const SAFE_CONTRACT_NAMES = { safeL2: "SafeL2", safeProxyFactory: "SafeProxyFactory", fallbackHandler: "TokenCallbackHandler" } as const;
+
 /** Verifies that the canonical Safe contracts carry the recorded runtime code hashes. */
 export async function assertSafeInfraCodeHashes(publicClient: PublicClient, infra: SafeInfra, hashes: SafeCodeHashes): Promise<void> {
   for (const key of ["safeL2", "safeProxyFactory", "fallbackHandler"] as const) {
     const code = await publicClient.getBytecode({ address: infra[key] });
-    if (!code || code === "0x") throw new Error(`No code at ${key} ${infra[key]}`);
+    if (!code || code === "0x") throw new Error(getWizardPrereqsI18n().safeWithoutCode(SAFE_CONTRACT_NAMES[key], infra[key]));
     if (lower(keccak256(code)) !== lower(hashes[key])) throw new Error(`Code hash mismatch for ${key}`);
   }
 }

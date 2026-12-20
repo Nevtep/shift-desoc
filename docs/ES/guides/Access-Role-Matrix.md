@@ -14,7 +14,7 @@ Contiene la tabla de ids de rol (`roles`), las entradas cableadas (`entries`: cl
 | Despliegue Hardhat (`scripts/hardhat/access-matrix.ts` → `wireCommunityRoles`) | `setTargetFunctionRole`, firmas resueltas contra el ABI compilado |
 | Inspección de acceso del Manager (`access-inspection.ts`) | `ACCESS_WIRING_CHECKS` |
 | `apps/web/scripts/verify-access-wiring.mjs` | verificación on-chain, vía `access-matrix-checks.mjs` |
-| Allowlist del compositor de borradores (`pnpm generate:composer-allowlist`) | firmas ADMIN → `base-sepolia-v1.json`, `specs/010.../contracts/*.json` |
+| Allowlist del compositor de borradores (`pnpm generate:composer-allowlist`) | firmas ADMIN → `timelock-v1.json`, `specs/010.../contracts/*.json` |
 
 ## Agregar una función restringida
 

@@ -1,4 +1,9 @@
+import { getChainName, getDefaultChainId, getNativeSymbol } from "./chains/registry";
+
 export type AppLocale = "es" | "en";
+
+/** The network this deployment works on. */
+const networkName = () => getChainName(getDefaultChainId());
 
 export const LOCALE_COOKIE_KEY = "shift_locale";
 export const defaultLocale: AppLocale = process.env.NEXT_PUBLIC_APP_LOCALE === "en" ? "en" : "es";
@@ -37,8 +42,9 @@ const dictionaries = {
       menuOpenAria: "Abrir menu",
       menuCloseAria: "Cerrar menu",
       languageMenuAria: "Cambiar idioma",
-      missingEnv:
-        "Falta GRAPHQL_URL o INDEXER_API_URL. Actualiza .env para apuntar al indexer de Base Sepolia.",
+      get missingEnv() {
+        return `Falta GRAPHQL_URL o INDEXER_API_URL. Actualiza .env para apuntar al indexer de ${networkName()}.`;
+      },
       footerTitle: "Shift meta-gobernanza",
       footerDocs: "Documentacion",
       homeAria: "Shift DeSoc - Inicio"
@@ -119,7 +125,9 @@ const dictionaries = {
         userRejected: "Rechazaste la transaccion en tu billetera. Usa Reanudar para volver a enviarla.",
         insufficientFunds: "No hay fondos suficientes para pagar el gas. Agrega fondos a tu billetera y usa Reanudar.",
         nonce: "La billetera tiene una transaccion pendiente o repetida. Espera a que se confirme y usa Reanudar.",
-        chainMismatch: "Tu billetera esta en otra red. Cambia a Base Sepolia y usa Reanudar.",
+        get chainMismatch() {
+          return `Tu billetera esta en otra red. Cambia a ${networkName()} y usa Reanudar.`;
+        },
         communityIdTaken:
           "Los contratos de este despliegue se crearon para un numero de comunidad que figura como de otra: parece que otra comunidad se registro antes con ese numero. Este intento no movio permisos ni dinero. Primero usa \"Reanudar\", por si la red respondio con datos atrasados. Solo si vuelve a decir lo mismo, usa \"Empezar de nuevo\" para desplegar todas las capas otra vez, y no envies dinero a estos contratos.",
         generic: "Ocurrio un error. Corrige el problema y usa Reanudar para continuar.",
@@ -608,7 +616,9 @@ const dictionaries = {
       authorityModeSummary: "Modo de autoridad",
       selectAuthorityMode: "Selecciona un modo de autoridad.",
       stepReadyTitle: "Lista para desplegar",
-      stepReadyDesc: "Verifica que tu wallet tenga ETH suficiente para gas",
+      get stepReadyDesc() {
+        return `Verifica que tu wallet tenga ${getNativeSymbol(getDefaultChainId())} suficiente para gas`;
+      },
       labelCommunityName: "Nombre de la comunidad",
       placeholderCommunityName: "ej. Shift Builders Collective",
       labelDescription: "Descripcion",
@@ -896,7 +906,9 @@ const dictionaries = {
       menuOpenAria: "Open menu",
       menuCloseAria: "Close menu",
       languageMenuAria: "Change language",
-      missingEnv: "Missing GRAPHQL_URL or INDEXER_API_URL. Update .env to point at the Base Sepolia indexer.",
+      get missingEnv() {
+        return `Missing GRAPHQL_URL or INDEXER_API_URL. Update .env to point at the ${networkName()} indexer.`;
+      },
       footerTitle: "Shift meta-governance",
       footerDocs: "Docs",
       homeAria: "Shift DeSoc - Home"
@@ -975,7 +987,9 @@ const dictionaries = {
         userRejected: "You rejected the transaction in your wallet. Use Resume to send it again.",
         insufficientFunds: "Not enough funds to pay for gas. Add funds to your wallet and use Resume.",
         nonce: "Your wallet has a pending or repeated transaction. Wait for it to confirm and use Resume.",
-        chainMismatch: "Your wallet is on another network. Switch to Base Sepolia and use Resume.",
+        get chainMismatch() {
+          return `Your wallet is on another network. Switch to ${networkName()} and use Resume.`;
+        },
         communityIdTaken:
           "The contracts of this deployment were built for a community number that appears to belong to another one: it seems another community registered with it first. This attempt moved no role or money. Use \"Resume\" first, in case the network answered with old data. Only if it says the same again, use \"Start over\" to deploy every layer again, and send no money to these contracts.",
         generic: "An error occurred. Fix the issue and use Resume to continue.",
@@ -1464,7 +1478,9 @@ const dictionaries = {
       authorityModeSummary: "Authority mode",
       selectAuthorityMode: "Please select an authority mode.",
       stepReadyTitle: "Ready to deploy",
-      stepReadyDesc: "Verify your wallet has enough ETH for gas fees",
+      get stepReadyDesc() {
+        return `Verify your wallet has enough ${getNativeSymbol(getDefaultChainId())} for gas fees`;
+      },
       labelCommunityName: "Community name",
       placeholderCommunityName: "e.g. Shift Builders Collective",
       labelDescription: "Description",

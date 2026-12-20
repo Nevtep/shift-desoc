@@ -10,7 +10,7 @@ type AllowlistTarget = {
 };
 
 type TimelockAllowlistProfile = {
-  profileId: "base-sepolia-v1";
+  profileId: "timelock-v1";
   source: {
     wiringFile: string;
     selectionRule: string;
@@ -71,8 +71,8 @@ const ABI_DIR = path.join(ROOT, "apps/web/abis");
 const OUTPUT_DIR = path.join(ROOT, "apps/web/lib/actions/allowlists");
 
 const OUTPUT_FILES = {
-  allowlistProfile: path.join(OUTPUT_DIR, "base-sepolia-v1.json"),
-  allowlistMeta: path.join(OUTPUT_DIR, "base-sepolia-v1.meta.json"),
+  allowlistProfile: path.join(OUTPUT_DIR, "timelock-v1.json"),
+  allowlistMeta: path.join(OUTPUT_DIR, "timelock-v1.meta.json"),
   permissionMatrix: path.join(CONTRACTS_DIR, "permission-matrix.json"),
   signatureNotFound: path.join(CONTRACTS_DIR, "signature-not-found.json"),
   timelockSurface: path.join(CONTRACTS_DIR, "timelock-surface.json"),
@@ -281,7 +281,7 @@ function buildProfileFromSurface(contracts: Array<{ contractName: string; target
     .sort((a, b) => a.targetId.localeCompare(b.targetId));
 
   return {
-    profileId: "base-sepolia-v1",
+    profileId: "timelock-v1",
     source: {
       wiringFile: "apps/web/lib/deploy/access-matrix.json",
       selectionRule: "ADMIN_ROLE signatures with verified Timelock handoff",

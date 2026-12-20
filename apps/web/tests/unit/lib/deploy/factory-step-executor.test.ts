@@ -7,7 +7,7 @@ import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-
 import { COMMUNITY_BOUND_MODULES } from "../../../../lib/deploy/community-binding";
 import { getPlannedTransactions } from "../../../../lib/deploy/wizard-machine";
 import { BROKEN_PAIRS, boundTo, wiredJury } from "./community-binding-fixture";
-import juryVrf from "../../../../lib/deploy/jury-vrf.json";
+import { CHAINS } from "../../../../lib/chains/registry";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -1268,7 +1268,7 @@ describe("SHI-170: a reverting gas estimate stops the step before signing", () =
     } as any;
     const writeContractAsync = vi.fn().mockResolvedValue("0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
     const executor = createFactoryDeployStepExecutor({ publicClient, writeContractAsync, connectedAddress: DEPLOYER });
-    return { executor, writeContractAsync };
+    return { executor, publicClient, writeContractAsync };
   }
 
   const run = (executor: ReturnType<typeof chain>["executor"]) =>
@@ -1317,6 +1317,16 @@ describe("SHI-170: a reverting gas estimate stops the step before signing", () =
 
     const call = writeContractAsync.mock.calls.find(([a]) => a?.functionName === "bootstrapCommunity")?.[0];
     expect(call.gas).toBe(16_777_216n);
+  });
+
+  it("uses the gas cap of the connected network (SHI-349)", async () => {
+    for (const [estimate, gas] of [[20_000_000n, 24_000_000n], [30_000_000n, 32_000_000n]]) {
+      const { executor, publicClient, writeContractAsync } = chain(async () => estimate);
+      publicClient.chain = { id: 421614 };
+      await run(executor);
+      const call = writeContractAsync.mock.calls.find(([a]) => a?.functionName === "bootstrapCommunity")?.[0];
+      expect(call.gas).toBe(gas);
+    }
   });
 });
 
@@ -1892,7 +1902,7 @@ describe("SHI-348: jury randomness in the wizard", () => {
       expect([call.address, call.functionName]).toEqual([COORDINATION, "deployLayer"]);
       expect(call.args.at(-1)).toEqual({
         creationCode: expect.stringMatching(/^0x[0-9a-f]{100,}$/),
-        wrapper: juryVrf.networks["84532"].wrapper,
+        wrapper: CHAINS[84532].juryVrf!.wrapper,
         confirmations: 100
       });
     });
@@ -1905,21 +1915,21 @@ describe("SHI-348: jury randomness in the wizard", () => {
     });
 
     it.each(["PROVISION_TREASURY_SAFE", "DEPLOY_STACK"] as const)("%s sends nothing on a network without a wrapper", async (step) => {
-      const networks = juryVrf.networks as Record<string, unknown>;
-      const saved = networks["84532"];
+      const network = CHAINS[84532];
+      const saved = network.juryVrf;
       const c = chain();
       try {
-        delete networks["84532"];
+        network.juryVrf = null;
         document.cookie = "shift_locale=en";
         await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(/has no Chainlink VRF wrapper/);
         document.cookie = "shift_locale=es";
         await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(/no tiene un wrapper de Chainlink VRF/);
       } finally {
-        networks["84532"] = saved;
+        network.juryVrf = saved;
         document.cookie = "shift_locale=; max-age=0";
       }
       c.publicClient.getBytecode.mockResolvedValue("0x");
-      await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(juryVrf.networks["84532"].wrapper);
+      await expect(c.executor(step, interrupted(), makeContext())).rejects.toThrow(CHAINS[84532].juryVrf!.wrapper);
       expect(c.sent()).toEqual([]);
     });
   });

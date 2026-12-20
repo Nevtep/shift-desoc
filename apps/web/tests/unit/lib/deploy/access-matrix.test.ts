@@ -138,7 +138,7 @@ describe("access matrix registry", () => {
   });
 
   it("the committed draft-composer allowlist carries every ADMIN-role signature of the matrix", () => {
-    const profile = JSON.parse(read("apps/web/lib/actions/allowlists/base-sepolia-v1.json")) as {
+    const profile = JSON.parse(read("apps/web/lib/actions/allowlists/timelock-v1.json")) as {
       targets: { targetId: string; signatures: string[] }[];
     };
     const allowed = new Map(profile.targets.map((t) => [t.targetId, new Set(t.signatures)]));

@@ -1,6 +1,7 @@
 import type { Abi, Address } from "viem";
 import { getAddress } from "viem";
-import { baseSepolia } from "wagmi/chains";
+
+import { getChainName, getDefaultChainId } from "./chains/registry";
 
 import communityRegistryArtifact from "../abis/CommunityRegistry.json" assert { type: "json" };
 import requestHubArtifact from "../abis/RequestHub.json" assert { type: "json" };
@@ -43,8 +44,6 @@ type ContractKey =
   | "marketplace"
   | "revenueRouter"
   | "bootstrapCoordinator";
-
-type ChainId = typeof baseSepolia.id | number;
 
 const ENV_BY_KEY: Record<EnvBackedContractKey, string> = {
   communityRegistry: "NEXT_PUBLIC_COMMUNITY_REGISTRY",
@@ -103,11 +102,11 @@ export const CONTRACTS = {
   }
 };
 
-export function getContractAddress(key: ContractKey, chainId?: ChainId): Address {
-  const requestedChain = Number(chainId) || baseSepolia.id;
-
-  if (requestedChain !== baseSepolia.id) {
-    throw new Error("Unsupported chain. Switch to Base Sepolia.");
+export function getContractAddress(key: ContractKey, chainId?: number): Address {
+  // The addresses of the environment belong to one network: the default one
+  const deployedOn = getDefaultChainId();
+  if ((Number(chainId) || deployedOn) !== deployedOn) {
+    throw new Error(`Unsupported chain. Switch to ${getChainName(deployedOn)}.`);
   }
 
   const envKey = ENV_BY_KEY[key as EnvBackedContractKey];
@@ -128,7 +127,7 @@ export function getContractAddress(key: ContractKey, chainId?: ChainId): Address
   }
 }
 
-export function getContractConfig<TAbi extends Abi>(key: keyof typeof CONTRACTS, chainId?: ChainId) {
+export function getContractConfig<TAbi extends Abi>(key: keyof typeof CONTRACTS, chainId?: number) {
   const meta = CONTRACTS[key];
   return {
     address: getContractAddress(meta.key, chainId),

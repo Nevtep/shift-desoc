@@ -1,25 +1,29 @@
 import { http, createConfig } from "wagmi";
-import { base, baseSepolia, mainnet, sepolia } from "wagmi/chains";
+import { arbitrum, arbitrumSepolia, base, baseSepolia, mainnet, sepolia } from "wagmi/chains";
 import { injected } from "wagmi/connectors";
 import { walletConnect } from "wagmi/connectors";
 
 import type { Config as WagmiConfig } from "wagmi";
 
-import type { ShiftEnv } from "./env";
+import list from "../../../config/networks.json";
+import { getEnv, type ShiftEnv } from "./env";
 
 export type CreateShiftConfigOptions = {
   env?: ShiftEnv;
   /**
    * Chain ids the wallet layer must support (the Manager passes its chain registry's enabled ids).
-   * Defaults to Base Sepolia only.
+   * Defaults to the default network of config/networks.json.
    */
   chainIds?: readonly number[];
 };
 
-const SUPPORTED_WAGMI_CHAINS = [baseSepolia, base, sepolia, mainnet] as const;
+/** Wallet definitions of the networks of config/networks.json; a test checks that none is missing. */
+const SUPPORTED_WAGMI_CHAINS = [baseSepolia, base, arbitrumSepolia, arbitrum, sepolia, mainnet] as const;
+const NETWORKS = Object.values(list.networks);
+const DEFAULT_CHAIN_ID = list.networks[list.default as keyof typeof list.networks].id;
 
 function resolveChains(chainIds: readonly number[] | undefined) {
-  const ids = chainIds && chainIds.length > 0 ? chainIds : [baseSepolia.id];
+  const ids = chainIds && chainIds.length > 0 ? chainIds : [DEFAULT_CHAIN_ID];
   return ids.map((id) => {
     const chain = SUPPORTED_WAGMI_CHAINS.find((candidate) => candidate.id === id);
     if (!chain) throw new Error(`Chain id ${id} is not supported by the wallet configuration.`);
@@ -27,22 +31,18 @@ function resolveChains(chainIds: readonly number[] | undefined) {
   });
 }
 
-export type BaseSepoliaRpcInput = {
-  env?: Pick<ShiftEnv, "RPC_BASE_SEPOLIA" | "NEXT_PUBLIC_RPC_BASE_SEPOLIA">;
-  isBrowser: boolean;
-  /** Public chain endpoint used when nothing is configured. */
-  fallback?: string;
-};
-
 /**
- * Base Sepolia RPC endpoint (SHI-205). Browsers can only see `NEXT_PUBLIC_*` values, so the dedicated
- * client variable (a domain-restricted key) wins there; server rendering prefers the private
- * `RPC_BASE_SEPOLIA`. The public endpoint is the last resort (it rate-limits and rejects ranges).
+ * RPC endpoint of a network (SHI-205, SHI-349). Browsers can only see `NEXT_PUBLIC_*` values, so the dedicated client
+ * variable (a domain-restricted key) wins there; server rendering prefers the private one. The public endpoint of the
+ * list is the last resort (it rate-limits and rejects ranges).
  */
-export function resolveBaseSepoliaRpcUrl({ env, isBrowser, fallback }: BaseSepoliaRpcInput): string | undefined {
-  const client = env?.NEXT_PUBLIC_RPC_BASE_SEPOLIA ?? process.env.NEXT_PUBLIC_RPC_BASE_SEPOLIA;
-  const server = env?.RPC_BASE_SEPOLIA ?? process.env.RPC_BASE_SEPOLIA;
-  return (isBrowser ? (client ?? server) : (server ?? client)) ?? fallback;
+export function resolveRpcUrl({ chainId, env, isBrowser }: { chainId: number; env: Partial<ShiftEnv>; isBrowser: boolean }): string {
+  const network = NETWORKS.find((candidate) => candidate.id === chainId);
+  if (!network) throw new Error(`Chain id ${chainId} is not in config/networks.json.`);
+  const values = env as Record<string, string | undefined>;
+  const client = values[`NEXT_PUBLIC_${network.rpcEnv}`];
+  const server = values[network.rpcEnv];
+  return (isBrowser ? (client ?? server) : (server ?? client)) ?? network.publicRpc;
 }
 
 export function createShiftConfig({ env, chainIds }: CreateShiftConfigOptions = {}): WagmiConfig {
@@ -56,24 +56,8 @@ export function createShiftConfig({ env, chainIds }: CreateShiftConfigOptions = 
 
   const chains = resolveChains(chainIds);
 
-  const transports = chains.reduce<Record<number, ReturnType<typeof http>>>(
-    (map, chain) => {
-      const defaultRpc = chain.rpcUrls?.default?.http?.[0];
-      const publicRpc = (chain.rpcUrls as { public?: { http?: readonly string[] } }).public?.http?.[0];
-
-      if (chain.id === baseSepolia.id) {
-        const url = resolveBaseSepoliaRpcUrl({ env, isBrowser, fallback: publicRpc ?? defaultRpc });
-        if (!url) {
-          throw new Error("RPC URL missing for Base Sepolia chain");
-        }
-        map[chain.id] = http(url);
-      } else {
-        // Other chains use the chain's default public endpoint until dedicated RPC variables exist.
-        map[chain.id] = http(defaultRpc);
-      }
-      return map;
-    },
-    {}
+  const transports: Record<number, ReturnType<typeof http>> = Object.fromEntries(
+    chains.map((chain) => [chain.id, http(resolveRpcUrl({ chainId: chain.id, env: env ?? getEnv(), isBrowser }))])
   );
 
   const connectors = [injected({ shimDisconnect: true })];

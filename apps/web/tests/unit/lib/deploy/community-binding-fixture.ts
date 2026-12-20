@@ -1,7 +1,7 @@
 import { toFunctionSelector } from "viem";
 
 import { MODULE_ROLE_HOLDERS, accessMatrixRows, accessRoleId } from "../../../../lib/deploy/access-matrix";
-import juryVrf from "../../../../lib/deploy/jury-vrf.json";
+import { juryVrfNetwork } from "../../../../lib/deploy/jury-randomness";
 
 /**
  * What modules built for `communityId` with `registry` answer, plus the id the registry would assign next. Undefined for
@@ -31,8 +31,8 @@ export function wiredJury(run: { engagements: string; juryRandomness: string }) 
   const addresses = run as Record<string, unknown>;
   return (functionName: string, args?: readonly unknown[]): unknown => {
     if (functionName === "juryRandomness") return run.juryRandomness;
-    if (functionName === "wrapper") return juryVrf.networks["84532"].wrapper;
-    if (functionName === "confirmations") return juryVrf.networks["84532"].confirmations;
+    if (functionName === "wrapper") return juryVrfNetwork(84532)?.wrapper;
+    if (functionName === "confirmations") return juryVrfNetwork(84532)?.confirmations;
     if (functionName === "getTargetFunctionRole") {
       return MATRIX.find((row) => row.selector === args![1] && addresses[row.target] === args![0])?.role ?? 0n;
     }

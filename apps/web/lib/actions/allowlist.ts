@@ -1,5 +1,5 @@
-import profileJson from "./allowlists/base-sepolia-v1.json" assert { type: "json" };
-import profileMetaJson from "./allowlists/base-sepolia-v1.meta.json" assert { type: "json" };
+import profileJson from "./allowlists/timelock-v1.json" assert { type: "json" };
+import profileMetaJson from "./allowlists/timelock-v1.meta.json" assert { type: "json" };
 
 export type AllowlistTargetId =
   | "commerceDisputes"
@@ -37,7 +37,7 @@ export type AllowlistTargetEntry = {
 };
 
 export type TimelockAllowlistProfile = {
-  profileId: "base-sepolia-v1";
+  profileId: "timelock-v1";
   source: {
     wiringFile: string;
     selectionRule: string;
@@ -60,7 +60,7 @@ export type TimelockAllowlistMeta = {
 
 const PROFILES = [profileJson as TimelockAllowlistProfile] as const;
 const PROFILE_META = profileMetaJson as TimelockAllowlistMeta;
-const CANONICAL_PROFILE_ID = "base-sepolia-v1" as const;
+const CANONICAL_PROFILE_ID = "timelock-v1" as const;
 
 function assertSortedUnique(list: string[], label: string) {
   for (let i = 0; i < list.length; i += 1) {

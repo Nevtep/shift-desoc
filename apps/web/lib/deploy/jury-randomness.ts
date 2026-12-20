@@ -1,17 +1,17 @@
 import { toFunctionSelector, type Address, type PublicClient } from "viem";
 
+import { getChain } from "../chains/registry";
 import { accessRoleId } from "./access-matrix";
 import { ENGAGEMENTS_ABI, JURY_RANDOMNESS_ABI, SHIFT_ACCESS_MANAGER_ABI } from "./compiled-abis";
 import { getWizardPrereqsI18n } from "./i18n-wizard-prereqs";
-import juryVrf from "./jury-vrf.json";
 import { accountsEverGranted } from "./role-history";
 import { readProblem, steadyClient } from "./steady-client";
 
-export type JuryVrfNetwork = { name: string; wrapper: string; confirmations: number };
+export type JuryVrfNetwork = { wrapper: string; confirmations: number };
 
 /** SHI-348: the Chainlink VRF settings of a chain; undefined when juries cannot be drawn there. */
 export function juryVrfNetwork(chainId: number): JuryVrfNetwork | undefined {
-  return (juryVrf.networks as Record<string, JuryVrfNetwork | undefined>)[String(chainId)];
+  return getChain(chainId)?.juryVrf ?? undefined;
 }
 
 /** Checked before anything is deployed: without a working wrapper no work could ever be submitted. */

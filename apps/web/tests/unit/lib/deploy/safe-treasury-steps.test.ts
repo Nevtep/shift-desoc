@@ -89,6 +89,19 @@ describe("provisionTreasurySafeStep (SHI-245)", () => {
     ).rejects.toThrow(/Code hash mismatch for safeL2/);
     expect(write).not.toHaveBeenCalled();
   });
+
+  it("names the Safe contract that the network does not have, before creating anything (SHI-349)", async () => {
+    const { client } = fakeClient({});
+    const present = client.getBytecode.getMockImplementation()!;
+    client.getBytecode.mockImplementation(async (args) => (args.address === INFRA.fallbackHandler ? undefined : present(args)));
+    const write = vi.fn();
+    document.cookie = "shift_locale=en";
+    await expect(
+      provisionTreasurySafeStep({ publicClient: client as never, write, deploy: vi.fn(), connected: DEPLOYER }, { infra: INFRA, codeHashes: HASHES, communityId: 5n }),
+    ).rejects.toThrow(`Safe's TokenCallbackHandler (${INFRA.fallbackHandler}) has no code on this network, so the treasury cannot be created.`);
+    document.cookie = "shift_locale=; max-age=0";
+    expect(write).not.toHaveBeenCalled();
+  });
 });
 
 describe("setupTreasuryGuardStep and completeTreasuryHandoff", () => {

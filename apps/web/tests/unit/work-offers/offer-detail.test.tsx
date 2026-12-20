@@ -50,7 +50,7 @@ const when = (s: number) => formatTimestamp(s, "en");
 const action = { active: true, nextAllowed: 0, openEngagements: 0, maxConcurrent: 2, panelSize: 3, eligibleVerifiers: 5, isVerifier: false };
 
 function show(status: Parameters<typeof offerIn>[0], who: Address | null, over: { offer?: object; facts?: object; viewer?: object; state?: Partial<OfferState> } = {}) {
-  mockWagmiHooks({ connected: who !== null, address: who ?? undefined });
+  mockWagmiHooks({ connected: who !== null, address: who ?? undefined, chainId: 84532 });
   net.state = {
     offer: offerIn(status, over.offer),
     facts: facts(who ? viewer(who, over.viewer) : null, over.facts),

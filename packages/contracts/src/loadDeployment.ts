@@ -3,14 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
-import { CHAIN_ID_TO_NETWORK, KNOWN_NETWORKS } from "./networks";
+import { CHAIN_ID_TO_NETWORK, DEFAULT_NETWORK, KNOWN_NETWORKS } from "./networks";
 import {
   Deployment,
   DeploymentLoadOptions,
   deploymentSchema
 } from "./types";
-
-const DEFAULT_FALLBACK = "base_sepolia";
 
 function defaultDeploymentsDir(): string {
   if (process.env.SHIFT_DEPLOYMENTS_PATH) {
@@ -38,47 +36,27 @@ async function tryReadDeployment(filePath: string): Promise<Deployment | null> {
   }
 }
 
-function resolveNetwork(options: DeploymentLoadOptions): string | undefined {
-  if (options.network) {
-    return options.network;
+/** The network asked for, or the default one when none is. A network out of the list is refused, never replaced. */
+function resolveNetwork(options: DeploymentLoadOptions): string {
+  const asked = options.network ?? options.chainId;
+  if (asked === undefined) return DEFAULT_NETWORK;
+  const network = options.network ?? CHAIN_ID_TO_NETWORK[options.chainId as number];
+  if (!network || !KNOWN_NETWORKS.has(network)) {
+    throw new Error(`Unknown network "${asked}". Known networks: ${[...KNOWN_NETWORKS].join(", ")}.`);
   }
-  if (options.chainId !== undefined) {
-    return CHAIN_ID_TO_NETWORK[options.chainId];
-  }
-  return undefined;
+  return network;
 }
 
 export async function loadDeployment(
   options: DeploymentLoadOptions = {}
 ): Promise<Deployment> {
   const deploymentsDir = options.deploymentsDir ?? defaultDeploymentsDir();
-  const network = resolveNetwork(options);
-  const fallback = options.fallbackNetwork ?? DEFAULT_FALLBACK;
-
-  if (network) {
-    const deployment = await tryReadDeployment(
-      path.join(deploymentsDir, `${network}.json`)
-    );
-    if (deployment) {
-      return deployment;
-    }
-    if (!KNOWN_NETWORKS.has(network)) {
-      throw new Error(
-        `Unknown network "${network}". Provide a valid network key or chainId.`
-      );
-    }
+  const networks = [resolveNetwork(options), options.fallbackNetwork].filter((value): value is string => Boolean(value));
+  for (const network of networks) {
+    const deployment = await tryReadDeployment(path.join(deploymentsDir, `${network}.json`));
+    if (deployment) return deployment;
   }
-
-  const fallbackDeployment = await tryReadDeployment(
-    path.join(deploymentsDir, `${fallback}.json`)
-  );
-  if (fallbackDeployment) {
-    return fallbackDeployment;
-  }
-
-  throw new Error(
-    `Unable to load deployment. Searched for network="${network ?? "?"}" and fallback="${fallback}" in ${deploymentsDir}.`
-  );
+  throw new Error(`No deployment of ${networks.join(" or ")} in ${deploymentsDir}.`);
 }
 
 export async function loadAddressBook(

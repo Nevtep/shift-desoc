@@ -1,5 +1,5 @@
 import type { Abi, PublicClient } from "viem";
-import { assertChainEnabled } from "../chains/registry";
+import { assertChainEnabled, getDefaultChainId, getMaxTxGas } from "../chains/registry";
 import { decodeEventLog, encodeDeployData, encodeFunctionData, keccak256, stringToBytes } from "viem";
 import { getAddress } from "viem";
 
@@ -557,8 +557,8 @@ function hasAddresses(
 }
 
 function assertStrictStagingMode(chainId: number): void {
-  // Strict mode only acts on chains this deployment explicitly enables (Base Sepolia by default;
-  // production chains such as Base mainnet require NEXT_PUBLIC_CHAIN_IDS to list them).
+  // Strict mode only acts on chains this deployment explicitly enables (the default network of the list;
+  // production chains require NEXT_PUBLIC_CHAIN_IDS to list them).
   assertChainEnabled(chainId);
 
   const enabledUnsupportedFlags = UNSUPPORTED_MODE_ENV_FLAGS.filter((flag) => {
@@ -791,12 +791,11 @@ async function initializeNonceCursor(
   return BigInt(pendingNonce);
 }
 
-/** Per-transaction gas ceiling (EIP-7825); the +20% margin never pushes a limit past it. */
-const MAX_TX_GAS = 16_777_216n;
-
-function withGasMargin(estimated: bigint): bigint {
+/** The +20% margin never pushes a limit past the most gas the network takes in one transaction. */
+function withGasMargin(publicClient: PublicClient, estimated: bigint): bigint {
   const padded = (estimated * 12n) / 10n;
-  return padded > MAX_TX_GAS ? MAX_TX_GAS : padded;
+  const ceiling = getMaxTxGas(publicClient.chain?.id ?? getDefaultChainId());
+  return padded > ceiling ? ceiling : padded;
 }
 
 /** First line of an estimate failure that names the revert reason or the transport error. */
@@ -831,7 +830,7 @@ async function resolveGasLimit(
       ...args,
       account,
     } as never)) as bigint;
-    return withGasMargin(estimated);
+    return withGasMargin(publicClient, estimated);
   } catch (error) {
     const rawError = String(error ?? "");
     if (
@@ -932,7 +931,7 @@ async function resolveCreateGasLimit(
       args: args.args,
     });
     const estimated = await publicClient.estimateGas({ account, data });
-    return withGasMargin(estimated);
+    return withGasMargin(publicClient, estimated);
   } catch (error) {
     throw new Error(`Gas estimation failed for contract deployment: ${estimateFailureReason(error)}`);
   }

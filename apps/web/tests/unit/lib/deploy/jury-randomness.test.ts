@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toFunctionSelector } from "viem";
 
-import settings from "../../../../lib/deploy/jury-vrf.json";
+import { CHAINS } from "../../../../lib/chains/registry";
 import { juryVrfNetwork, readJuryRandomnessProblems, requireJuryVrfNetwork } from "../../../../lib/deploy/jury-randomness";
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
@@ -11,7 +11,7 @@ const PROVIDER = addr(3);
 const STRANGER = addr(4);
 const ZERO = addr(0);
 const CHAIN = 84532;
-const WRAPPER = settings.networks["84532"].wrapper;
+const WRAPPER = CHAINS[84532].juryVrf!.wrapper;
 
 type Chain = {
   provider?: string;
@@ -69,13 +69,14 @@ afterEach(() => {
 
 describe("jury randomness settings (SHI-348)", () => {
   it("has the wrapper of the four networks, with confirmations that Chainlink accepts", () => {
-    expect(Object.fromEntries(Object.entries(settings.networks).map(([id, network]) => [id, network.wrapper]))).toEqual({
+    const networks = Object.values(CHAINS).flatMap(({ id, juryVrf }) => (juryVrf ? [{ id, ...juryVrf }] : []));
+    expect(Object.fromEntries(networks.map(({ id, wrapper }) => [id, wrapper]))).toEqual({
       8453: "0xb0407dbe851f8318bd31404A49e658143C982F23",
       84532: "0x7a1BaC17Ccc5b313516C5E16fb24f7659aA5ebed",
       42161: "0x14632CD5c12eC5875D41350B55e825c54406BaaB",
       421614: "0x29576aB8152A09b9DC634804e4aDE73dA1f3a3CC",
     });
-    for (const network of Object.values(settings.networks)) {
+    for (const network of networks) {
       expect(network.confirmations).toBeGreaterThan(0);
       expect(network.confirmations).toBeLessThanOrEqual(200);
     }
