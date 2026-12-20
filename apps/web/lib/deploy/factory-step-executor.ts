@@ -3172,6 +3172,7 @@ async function executeGovernanceManagedFinalization(
       functionName: roleGetter
     })) as `0x${string}`;
     if (await readTimelockRole(publicClient, timelock, roleId, handoffFrom)) {
+      if (roleGetter === "DEFAULT_ADMIN_ROLE") await assertNobodyElseGotPower(params, session, context);
       await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
         address: timelock,
         abi: SHIFT_TIMELOCK_ABI,
@@ -3258,6 +3259,7 @@ async function executeGovernanceManagedFinalization(
   })) as readonly [boolean, number])[0];
 
   if (handoffFromHasAdmin) {
+    await assertNobodyElseGotPower(params, session, context);
     await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
       address: accessManager,
       abi: SHIFT_ACCESS_MANAGER_ABI,
@@ -3397,6 +3399,62 @@ async function executeAdminManagedFinalization(
 }
 
 /**
+ * The roles of the jury draw, and while this step hands power over, also the wallets that would keep the powers of the
+ * timelock. Through the same client, a second read of the grants asks only for the new blocks.
+ */
+async function readPowersOfOthers(
+  publicClient: PublicClient,
+  params: FinalizeParams,
+  session: DeploymentWizardSession,
+  context: DeployContext,
+  handsPowerOver: boolean,
+) {
+  const runAddresses = requireRunScopedAddresses(session);
+  const known = [...Object.values(runAddresses), session.deployerAddress, params.connectedAddress].filter(
+    (value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value),
+  );
+  const accessManager = requireAddressArg(runAddresses.accessManager, "run.accessManager");
+  const grants = await readRoleGrants(publicClient, {
+    accessManager,
+    timelock: requireAddressArg(runAddresses.timelock, "run.timelock"),
+    createdAt: () => accessManagerBlock(publicClient, session, accessManager),
+    parts: handsPowerOver,
+  });
+  const jury = await readJuryRandomnessProblems(publicClient, {
+    chainId: context.chainId,
+    accessManager,
+    engagements: requireAddressArg(runAddresses.engagements, "run.engagements"),
+    juryRandomness: runAddresses.juryRandomness,
+    grants,
+    known,
+  });
+  const others = splitUnread(handsPowerOver ? await readHoldersThatBlockTheHandoff(publicClient, params, session, known, grants) : []);
+  return { grants, jury, others };
+}
+
+const othersKeepPower = (problems: readonly string[]) => `another wallet would keep the powers of the timelock (${problems.join("; ")})`;
+const notAnswered = (problems: readonly string[]) =>
+  `the network node did not answer, so this could not be checked: ${listProblems(problems)}. Try again`;
+
+/** The first check is minutes old when the wallet signs: a grant made since then could not be revoked afterwards. */
+async function assertNobodyElseGotPower(params: FinalizeParams, session: DeploymentWizardSession, context: DeployContext): Promise<void> {
+  const publicClient = steadyClient(params.publicClient);
+  if (!(await stillHandsPowerOver(publicClient, params, session))) return;
+  const { grants, jury, others } = await readPowersOfOthers(publicClient, params, session, context, true);
+  const roles = splitUnread(jury.roles);
+  const unread = [...roles.unread, ...others.unread];
+  const reasons = [
+    ...(others.wrong.length > 0 ? [othersKeepPower(others.wrong)] : []),
+    ...(roles.wrong.length > 0 ? [`jury draw: ${roles.wrong.join(", ")}`] : []),
+    ...(unread.length > 0 ? [notAnswered(unread)] : []),
+    ...(grants.gap ? [unreadHistory(grants.gap)] : []),
+  ];
+  if (reasons.length > 0) {
+    throw new Error(`The handoff stopped: ${reasons.join(". Also, ")}. The deployer still holds ADMIN_ROLE: solve this and run the step again.`);
+  }
+}
+
+/**
  * The bootstrap coordinator is the only holder that can still finish the community wiring, and revoking it
  * cannot be undone from the wizard: no role is revoked until the chain shows every module registered and the
  * revenue policy set.
@@ -3455,25 +3513,8 @@ async function assertCommunityWiringComplete(
     workOffersRegistered && (await treasuryCallAllowed(workOffers as `0x${string}`, WORK_OFFERS_PUBLISH_SELECTOR));
 
   // SHI-348: the same facts VERIFY shows. Without them no work can be submitted, or a stranger could pick a jury.
-  const known = [...Object.values(runAddresses), session.deployerAddress, params.connectedAddress].filter(
-    (value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value),
-  );
   const handsPowerOver = await stillHandsPowerOver(publicClient, params, session);
-  const accessManager = requireAddressArg(runAddresses.accessManager, "run.accessManager");
-  const grants = await readRoleGrants(publicClient, {
-    accessManager,
-    timelock: requireAddressArg(runAddresses.timelock, "run.timelock"),
-    createdAt: () => accessManagerBlock(publicClient, session, accessManager),
-    parts: handsPowerOver,
-  });
-  const jury = await readJuryRandomnessProblems(publicClient, {
-    chainId: context.chainId,
-    accessManager: requireAddressArg(runAddresses.accessManager, "run.accessManager"),
-    engagements: requireAddressArg(runAddresses.engagements, "run.engagements"),
-    juryRandomness: runAddresses.juryRandomness,
-    grants,
-    known,
-  });
+  const { grants, jury, others } = await readPowersOfOthers(publicClient, params, session, context, handsPowerOver);
   const juryProblems = splitUnread([...jury.provider, ...jury.network, ...jury.roles]);
   const accessProblems = splitUnread(
     await readAccessWiringProblems(publicClient, {
@@ -3481,7 +3522,6 @@ async function assertCommunityWiringComplete(
       targets: runAddresses,
     }),
   );
-  const others = splitUnread(handsPowerOver ? await readHoldersThatBlockTheHandoff(publicClient, params, session, known, grants) : []);
 
   const gaps = [
     ...(missingModules.length > 0 ? [`modules not registered (${missingModules.join(", ")})`] : []),
@@ -3496,8 +3536,8 @@ async function assertCommunityWiringComplete(
   const unread = [...juryProblems.unread, ...accessProblems.unread, ...others.unread];
   const reasons = [
     ...(gaps.length > 0 ? [`community ${session.communityId} wiring is incomplete (${gaps.join("; ")})`] : []),
-    ...(others.wrong.length > 0 ? [`another wallet would keep the powers of the timelock (${others.wrong.join("; ")})`] : []),
-    ...(unread.length > 0 ? [`the network node did not answer, so this could not be checked: ${listProblems(unread)}. Try again`] : []),
+    ...(others.wrong.length > 0 ? [othersKeepPower(others.wrong)] : []),
+    ...(unread.length > 0 ? [notAnswered(unread)] : []),
     ...(handsPowerOver && grants.gap ? [unreadHistory(grants.gap)] : []),
   ];
   if (reasons.length > 0) throw new Error(`Cannot finalize authority: ${reasons.join(". Also, ")}. No role was revoked.`);
