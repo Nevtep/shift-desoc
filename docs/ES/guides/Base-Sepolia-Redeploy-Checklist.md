@@ -144,7 +144,7 @@ Tiene que imprimir la dirección de USDC en Base Sepolia.
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
 ```
 
-Aplica cada fila de la matriz de acceso (`apps/web/lib/deploy/access-matrix.json`, 143 filas de selectores), otorga el rol de guardián y `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) al Marketplace, cablea los contratos de inversores (InvestorApproval fijado una vez en el CohortRegistry y en el Marketplace, el router y el cohort manager del CohortRegistry, el router del Marketplace y el árbitro de inversión cuando `INVESTMENT_ARBITRATOR` está definido), cablea las ofertas de trabajo (registra WorkOffers como módulo de extensión `workOffers`, permite `WorkOffers.publish` como llamada de la tesorería y fija su árbitro cuando `WORK_OFFERS_ARBITRATOR` está definido), cablea los sorteos de jurados (rol 23 a Engagements, rol 24 a JuryRandomness y `Engagements.setJuryRandomness`; hasta entonces nadie puede enviar trabajo), acuña los tokens del fundador, vincula el guard al Timelock y, en modo gobernanza, traspasa el Safe al Timelock (`SafeHandoffHelper.completeHandoff`), transfiere el admin del registro, rota el verificador del curso de miembro de la comunidad y revoca el ADMIN del deployer. Imprime `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
+Aplica cada fila de la matriz de acceso (`apps/web/lib/deploy/access-matrix.json`, 143 filas de selectores), otorga el rol de guardián y `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) al Marketplace, cablea los contratos de inversores (InvestorApproval fijado una vez en el CohortRegistry y en el Marketplace, el router y el cohort manager del CohortRegistry, el router del Marketplace y el árbitro de inversión cuando `INVESTMENT_ARBITRATOR` está definido), permite `RevenueRouter.withdrawTreasury` como llamada de la tesorería para que el Safe pueda cobrar su parte de las ventas, cablea las ofertas de trabajo (registra WorkOffers como módulo de extensión `workOffers`, permite `WorkOffers.publish` como llamada de la tesorería y fija su árbitro cuando `WORK_OFFERS_ARBITRATOR` está definido), cablea los sorteos de jurados (rol 23 a Engagements, rol 24 a JuryRandomness y `Engagements.setJuryRandomness`; hasta entonces nadie puede enviar trabajo), acuña los tokens del fundador, vincula el guard al Timelock y, en modo gobernanza, traspasa el Safe al Timelock (`SafeHandoffHelper.completeHandoff`), transfiere el admin del registro, rota el verificador del curso de miembro de la comunidad y revoca el ADMIN del deployer. Imprime `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
 
 **3.4 VERIFY** (solo lectura)
 
@@ -210,6 +210,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 | Árbitro de inversión | `InvestmentCohortManager.arbitrator()` | `INVESTMENT_ARBITRATOR`, o cero si no está definido |
 | RequestHub de esta comunidad | `cast call <requestHub> "communityId()(uint256)" --rpc-url $RPC` | `$CID` |
 | Ofertas de trabajo registradas | `cast call $REG "extensionModules(uint256,bytes32)(address)" $CID $(cast keccak workOffers) --rpc-url $RPC` | el `workOffers` registrado |
+| La tesorería puede cobrar sus ventas | `TreasuryAdapter.callAllowed(<revenueRouter>, <selector de withdraw>)`; el selector es `cast sig "withdrawTreasury(address,uint256,address)"` | `true` |
 | La tesorería puede publicar ofertas | `TreasuryAdapter.callAllowed(<workOffers>, <selector de publish>)`; el selector es `cast sig "publish(uint256,address,uint256,uint32,address,string)"` | `true` |
 | Árbitro de ofertas de trabajo | `WorkOffers.arbitrator()` | `WORK_OFFERS_ARBITRATOR`, o cero si no está definido |
 | Sorteos de jurados: proveedor | `cast call $ENG "juryRandomness()(address)" --rpc-url $RPC` | `$JR` |
@@ -227,7 +228,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 - **Funciones:** cada fila de la matriz de acceso tiene su rol en el AccessManager, ningún contrato del registro de despliegue está cerrado y solo `ADMIN_ROLE` administra cada rol.
 - **Roles:** cada módulo tiene sus roles sin demora, incluidos el de acuñación (`11`) y el rol `15` de Engagements. Nadie más tiene los roles 15, 23 y 24. Si el RPC no entrega el historial de roles, VERIFY lo advierte y revisa solo las cuentas conocidas.
 - **Timelock:** el Governor tiene sus tres roles. El deployer tiene solo `DEFAULT_ADMIN_ROLE` en una comunidad administrada, y ninguno en una en modo gobernanza.
-- **Cableado:** la comunidad del RequestHub, inversores, ofertas de trabajo, sorteos de jurados (proveedor, Wrapper y confirmaciones), los árbitros que definas, los code hashes del guard y del helper, y el verificador del curso de miembro.
+- **Cableado:** la comunidad del RequestHub, inversores, la llamada con la que la tesorería cobra las ventas, ofertas de trabajo, sorteos de jurados (proveedor, Wrapper y confirmaciones), los árbitros que definas, los code hashes del guard y del helper, y el verificador del curso de miembro.
 
 No comprueba estos puntos, así que ejecuta tú sus comandos `cast`:
 

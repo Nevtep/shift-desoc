@@ -299,7 +299,7 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 | **Pull-Based Index System** | Uses a scalable index mechanism (similar to Synthetix staking) — position holders and investors claim proportional shares without iteration. |
 | **Position Claiming** | Position SBT holders call `claimPosition()` to withdraw accrued revenue based on their points and index delta. |
 | **Investment Claiming** | Investment SBT holders call `claimInvestment()` to withdraw accrued revenue based on their invested amount and index delta. |
-| **Treasury Withdrawal** | Community treasury (Safe) calls `withdrawTreasury()` to access accrued funds. |
+| **Treasury Withdrawal** | Community treasury (Safe) calls `withdrawTreasury()` to access accrued funds. The deploy registers that call in the TreasuryAdapter. |
 | **Multi-Token Support** | Revenue routing works with any supported ERC-20 token per community; cohorts earn only from the investment currency (no swap). |
 | **Sanctions** | `PositionSanctions` suspends the revenue of a position until governance lifts it. Its share goes to the treasury meanwhile; what it already earned stays claimable. |
 | **Automatic Remainder** | Any unallocated dust from rounding is swept to treasury. |

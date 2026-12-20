@@ -29,7 +29,7 @@ Cada setter emite `PolicyUpdated(communityId, kind, target, value)`; `setCallAll
 
 ### Endurecimiento de `setCallAllowed`
 
-Destinos prohibidos: la dirección cero, el Safe, el guard, el adapter, el AccessManager, el Timelock, el ParamController, el CommunityRegistry, el Governor y el helper de traspaso del guard. Selectores prohibidos en esta vía: `transfer`, `transferFrom`, `approve`, `increaseAllowance` (tienen formas dedicadas). Un token permitido no puede registrarse como destino de llamada con ningún selector: solo se mueve con las formas `transfer` y `approve`. Todo destino registrado recibe confianza sobre los fondos que pueda retirar del Safe.
+Destinos prohibidos: la dirección cero, el Safe, el guard, el adapter, el AccessManager, el Timelock, el ParamController, el CommunityRegistry, el Governor y el helper de traspaso del guard. Selectores prohibidos en esta vía: `transfer`, `transferFrom`, `approve`, `increaseAllowance` (tienen formas dedicadas). Un token permitido no puede registrarse como destino de llamada con ningún selector: solo se mueve con las formas `transfer` y `approve`. El orden no importa: si un token se permite después de registrar una de sus llamadas, `isSafeTxAllowed` rechaza esa llamada (`CALL_NOT_ALLOWED`) mientras el token siga permitido; `callAllowed` sigue devolviendo `true`, porque solo lee el registro. Todo destino registrado recibe confianza sobre los fondos que pueda retirar del Safe.
 
 ## `isSafeTxAllowed(to, value, data, operation) -> (ok, reason)`
 
@@ -38,11 +38,15 @@ Permite exactamente:
 1. `ERC20.transfer(recipient, amount)` sobre un token permitido hacia un destino permitido (tope solo si `capBps > 0`);
 2. `ERC20.approve(spender, amount)` sobre un token permitido, spender = adaptador de bóveda o destino registrado (tope solo si `capBps > 0`);
 3. `RevenueRouter.withdrawTreasury(token, amount, to)` registrado con `setCallAllowed`, solo con `to == Safe`;
-4. cualquier otro `(target, selector)` registrado con `setCallAllowed` (valor 0, Call).
+4. cualquier otro `(target, selector)` registrado con `setCallAllowed` cuyo destino no sea un token permitido (valor 0, Call).
 
 Todo lo demás se rechaza con un motivo: `TREASURY_NOT_SET`, `VALUE_NOT_ZERO`, `OP_NOT_CALL`, `BAD_CALLDATA`, `TOKEN_NOT_ALLOWED`, `DEST_NOT_ALLOWED`, `ADAPTER_NOT_ALLOWED`, `AMOUNT_EXCEEDS_CAP`, `CALL_NOT_ALLOWED`, `ROUTER_TO_NOT_SAFE`. El Manager usa esta vista para simular la decisión exacta del guard.
 
 `isSafeTxAllowed` es solo la política estática; la pausa del adapter no cambia su respuesta (el guard tiene su propia pausa).
+
+### Cobrar los ingresos por ventas
+
+El despliegue registra `RevenueRouter.withdrawTreasury` como llamada permitida, así que el Safe puede cobrar su parte de las ventas desde el primer día, sin ninguna configuración adicional. El router **no** es un destino permitido, y no debe serlo: los tokens enviados directamente al router se pierden, y `withdrawTreasury` no lo necesita. El cobro funciona con cualquier moneda que el router le deba a la tesorería, también con una que todavía no es un token permitido; el Safe no puede gastar esa moneda hasta que se la permita.
 
 ### Financiar una oferta de trabajo
 
@@ -52,7 +56,7 @@ El despliegue registra `WorkOffers.publish` como llamada permitida. El Safe fina
 
 - `buildSafeExecTx(to, value, data)`: `(safe, 0, calldata de execTransaction)` con la firma pre-validada del Timelock (`bytes32(owner) | 0 | 0x01`, parámetros de gas en cero). Sin ronda de firmas: el Timelock es el único dueño, umbral 1.
 - `buildSafeExecTxFor(owner, to, value, data)`: igual para un dueño explícito (fase administrada).
-- `buildRouterTreasuryWithdrawTx(router, token, amount)`: calldata de `RevenueRouter.withdrawTreasury(token, amount, safe)`; el receptor queda fijo en el Safe y el router debe ser un destino permitido.
+- `buildRouterTreasuryWithdrawTx(router, token, amount)`: calldata de `RevenueRouter.withdrawTreasury(token, amount, safe)`; el receptor queda fijo en el Safe. Da la misma respuesta que `isSafeTxAllowed`: la llamada debe estar registrada con `setCallAllowed`, y el router no tiene que ser un destino permitido.
 - Constructores que validan contra `validateSpend`: `buildERC20TransferTx`, `buildVaultDepositTx` y `buildVaultWithdrawTx`.
 
 Los constructores revierten con `TxValidationFailed(reason)`; un destino permitido en la misma propuesta aún no lo está cuando el Manager arma el payload, por eso las propuestas "permitir destino + pagar" codifican la llamada al Safe directamente (el guard lee la lista al ejecutar).

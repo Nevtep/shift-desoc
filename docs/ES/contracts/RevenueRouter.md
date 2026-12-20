@@ -82,7 +82,7 @@ Toma `amount` de quien llama (el Marketplace) con `transferFrom`, revierte con m
 | `claimInvestment(tokenId, token, to)` | dueño del SBT de INVERSIÓN | `montoInvertido x (cohortIndex - indexPaid) / 1e18` |
 | `withdrawTreasury(token, amount, to)` | solo la dirección fijada con `setCommunityTreasury` (el Safe de la comunidad) | hasta `treasuryAccrual(token)` |
 
-`withdrawTreasury` está limitado por el acumulado de tesorería, que es independiente de los derechos de trabajadores e inversores, por lo que no puede tomar fondos adeudados a ellos. Haz la llamada a través del Safe: `TreasuryAdapter.buildRouterTreasuryWithdrawTx` fija `to` en el Safe y el guard rechaza cualquier otro receptor (`ROUTER_TO_NOT_SAFE`). Emite solo `TreasuryWithdrawn`.
+`withdrawTreasury` está limitado por el acumulado de tesorería, que es independiente de los derechos de trabajadores e inversores, por lo que no puede tomar fondos adeudados a ellos. Haz la llamada a través del Safe: `TreasuryAdapter.buildRouterTreasuryWithdrawTx` fija `to` en el Safe, el despliegue registra la llamada en el adapter y el guard rechaza cualquier otro receptor (`ROUTER_TO_NOT_SAFE`). Emite solo `TreasuryWithdrawn`.
 
 Vistas: `getClaimablePosition`, `getClaimableInvestment`, `treasuryAccrual`, `activePositionPoints`, `positionsIndex`, `supportedTokens`, `communityTreasuries`.
 

@@ -144,7 +144,7 @@ It must print the Base Sepolia USDC address.
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
 ```
 
-Applies every row of the access matrix (`apps/web/lib/deploy/access-matrix.json`, 143 selector rows), grants the guardian role and `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) to the Marketplace, wires the investor contracts (InvestorApproval set once on the CohortRegistry and the Marketplace, the CohortRegistry's revenue router and cohort manager, the Marketplace router, and the investment arbitrator when `INVESTMENT_ARBITRATOR` is set), wires work offers (registers WorkOffers as the `workOffers` extension module, allows `WorkOffers.publish` as a treasury call and sets its arbitrator when `WORK_OFFERS_ARBITRATOR` is set), wires the jury draws (role 23 to Engagements, role 24 to JuryRandomness and `Engagements.setJuryRandomness`; until then nobody can submit work), mints the founder tokens, binds the guard to the Timelock, then, in governance-managed mode, hands the Safe to the Timelock (`SafeHandoffHelper.completeHandoff`), transfers the registry admin, rotates the community-member course verifier and revokes the deployer's ADMIN. Prints `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
+Applies every row of the access matrix (`apps/web/lib/deploy/access-matrix.json`, 143 selector rows), grants the guardian role and `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) to the Marketplace, wires the investor contracts (InvestorApproval set once on the CohortRegistry and the Marketplace, the CohortRegistry's revenue router and cohort manager, the Marketplace router, and the investment arbitrator when `INVESTMENT_ARBITRATOR` is set), allows `RevenueRouter.withdrawTreasury` as a treasury call so the Safe can collect its part of the sales, wires work offers (registers WorkOffers as the `workOffers` extension module, allows `WorkOffers.publish` as a treasury call and sets its arbitrator when `WORK_OFFERS_ARBITRATOR` is set), wires the jury draws (role 23 to Engagements, role 24 to JuryRandomness and `Engagements.setJuryRandomness`; until then nobody can submit work), mints the founder tokens, binds the guard to the Timelock, then, in governance-managed mode, hands the Safe to the Timelock (`SafeHandoffHelper.completeHandoff`), transfers the registry admin, rotates the community-member course verifier and revokes the deployer's ADMIN. Prints `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
 
 **3.4 VERIFY** (read-only)
 
@@ -210,6 +210,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 | Investment arbitrator | `InvestmentCohortManager.arbitrator()` | `INVESTMENT_ARBITRATOR`, or zero when unset |
 | Request hub of this community | `cast call <requestHub> "communityId()(uint256)" --rpc-url $RPC` | `$CID` |
 | Work offers registered | `cast call $REG "extensionModules(uint256,bytes32)(address)" $CID $(cast keccak workOffers) --rpc-url $RPC` | the recorded `workOffers` |
+| Treasury can collect its sales revenue | `TreasuryAdapter.callAllowed(<revenueRouter>, <withdraw selector>)`; the selector is `cast sig "withdrawTreasury(address,uint256,address)"` | `true` |
 | Treasury can publish offers | `TreasuryAdapter.callAllowed(<workOffers>, <publish selector>)`; the selector is `cast sig "publish(uint256,address,uint256,uint32,address,string)"` | `true` |
 | Work offers arbitrator | `WorkOffers.arbitrator()` | `WORK_OFFERS_ARBITRATOR`, or zero when unset |
 | Jury draws: provider | `cast call $ENG "juryRandomness()(address)" --rpc-url $RPC` | `$JR` |
@@ -227,7 +228,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 - **Functions:** every row of the access matrix has its role in the AccessManager, no contract of the record is closed, and only `ADMIN_ROLE` manages each role.
 - **Roles:** each module holds its roles with no delay, including the minter role (`11`) and the role `15` of Engagements. The roles 15, 23 and 24 have no other holder. If the RPC does not serve the role history, VERIFY warns and checks only the known accounts.
 - **Timelock:** the Governor holds its three roles. The deployer holds only `DEFAULT_ADMIN_ROLE` in an admin-managed community, and none in a governance-managed one.
-- **Wiring:** the community of the RequestHub, investors, work offers, jury draws (provider, Wrapper and confirmations), the arbitrators you set, the code hashes of the guard and the helper, and the member-course verifier.
+- **Wiring:** the community of the RequestHub, investors, the treasury call that collects the sales revenue, work offers, jury draws (provider, Wrapper and confirmations), the arbitrators you set, the code hashes of the guard and the helper, and the member-course verifier.
 
 It does not check these points, so run their `cast` commands yourself:
 

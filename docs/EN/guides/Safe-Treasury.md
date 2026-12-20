@@ -29,7 +29,7 @@ The community treasury is a **Safe v1.5.0 (SafeL2)**. The community Timelock is 
 
 1. **Admin-managed (staging).** Safe created with the deployer as sole owner; guard installed **module guard first, then transaction guard** (the first install is unguarded because the slot is empty); adapter `setGuard`; allowed tokens, destinations and registered calls configured.
 2. **Governance-managed.** The helper handoff leaves owners `[Timelock]`, threshold 1. Spending goes through a governance proposal: the Timelock calls `execTransaction` with a pre-validated signature (`TreasuryAdapter.buildSafeExecTx`).
-3. **Income.** The Safe collects its part of the sales with `RevenueRouter.withdrawTreasury`. The community registers that call once, with `TreasuryAdapter.setCallAllowed`; the deploy does not do it. It receives each currency as it was paid, and there is nothing to redeem.
+3. **Income.** The Safe collects its part of the sales with `RevenueRouter.withdrawTreasury`. The deploy already registers that call in the `TreasuryAdapter`, so it works before and after the handoff with no extra setting. It receives each currency as it was paid, and there is nothing to redeem.
 
 ## How money reaches the Safe
 
