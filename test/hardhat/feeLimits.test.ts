@@ -249,6 +249,8 @@ describe("fee limits of every transaction (SHI-349)", function () {
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(lines.length).to.be.greaterThan(0);
       expect(lines[0]).to.match(/0xa{64} \(nonce 7\) is not mined.*pays up to 0\.03 gwei and the base fee is 0\.09 gwei.*keeps waiting.*bump-nonce\.ts/s);
+      // bump-nonce offers the limits, and a node wants both fees 10 % higher
+      expect(lines[0]).to.match(/cannot replace a transaction that already pays close to the limits.*10 % higher.*only waiting is left/s);
       state.mined = true;
       await new Promise((resolve) => setTimeout(resolve, 40));
       const told = lines.length;

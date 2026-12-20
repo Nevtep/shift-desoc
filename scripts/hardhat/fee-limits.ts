@@ -93,7 +93,8 @@ export function limitFees(network: string, provider: EthereumProvider, times = T
         console.warn(
           `⏳ Transaction ${hash} (nonce ${Number(tx.nonce)}) is not mined after ${Math.round((Date.now() - started) / 1000)} seconds. ` +
             `${paysUpTo === undefined ? "T" : `It pays up to ${formatUnits(paysUpTo, "gwei")} gwei and t`}he base fee is ${formatUnits(BigInt(block.baseFeePerGas ?? 0), "gwei")} gwei. The script keeps waiting. ` +
-            "If the base fee stays above, stop the script, replace the transaction with scripts/hardhat/bump-nonce.ts and run the same command again.",
+            "If the base fee stays above, stop the script, replace the transaction with scripts/hardhat/bump-nonce.ts and run the same command again. " +
+            "It cannot replace a transaction that already pays close to the limits of the network: the node wants both fees at least 10 % higher, so then only waiting is left.",
         );
       } catch {
         // The node did not answer: the next turn asks again
