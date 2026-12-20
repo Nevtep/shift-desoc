@@ -260,12 +260,13 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
       if (surface.kind !== "proposal" || !targetId) return false;
       return persistModuleCallDraft(communityId, {
         targetId,
+        ...(target ? { target } : {}),
         functionName,
         args: [...args],
         summary: summary.split("\n")[0],
       });
     },
-    [surface.kind, targetId, communityId, functionName]
+    [surface.kind, targetId, target, communityId, functionName]
   );
 
   return {

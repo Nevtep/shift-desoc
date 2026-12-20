@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 
 /** Opens the prepared call and submits the proposal as far as its first upload. */
-async function submit(draft: { targetId: "valuableActionSBT" | "communityToken"; functionName: string; args: unknown[] }) {
+async function submit(draft: { targetId: "valuableActionSBT" | "communityToken"; functionName: string; args: unknown[]; target?: string }) {
   persistModuleCallDraft(1, { ...draft, summary: "Token" });
   const upload = vi.spyOn(global, "fetch").mockResolvedValue(new Response(JSON.stringify({ error: "stop here" }), { status: 500 }));
   renderWithProviders(<DirectProposalCreateContainer communityId={1} moduleCallTemplate />);
@@ -51,10 +51,12 @@ describe("community token in governance-managed mode (SHI-330)", () => {
     ["no token", []],
     ["two tokens", [TOKEN, SECOND]],
     ["unknown add-ons", undefined],
+    ["another token than the one it was prepared for", [SECOND]],
   ])("does not load a change of amount with %s installed", async (_name, tokens) => {
     installed.tokens = tokens as string[] | undefined;
-    const { uploads, finish } = await submit({ targetId: "communityToken", functionName: "setAmount", args: [3n, 1n] });
+    const { uploads, finish } = await submit({ targetId: "communityToken", functionName: "setAmount", args: [3n, 1n], target: TOKEN });
     expect(screen.queryByText(/Prepared module call loaded/i)).toBeNull();
+    if (tokens?.[0] === SECOND) expect(await screen.findByText(new RegExp(`prepared for ${TOKEN}.*now ${SECOND}.*not loaded`, "i"))).toBeInTheDocument();
     expect(uploads()).toBe(0);
     finish();
   });

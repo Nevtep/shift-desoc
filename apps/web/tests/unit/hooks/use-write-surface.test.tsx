@@ -199,7 +199,8 @@ describe("useWriteSurface", () => {
     });
     expect(saved).toBe(true);
     const draft = parseCallDraft(window.sessionStorage.getItem(moduleCallDraftKey(1)));
-    expect(draft).toMatchObject({ targetId: "storeCatalog", functionName: "setCommunityActive", summary: "Pause token" });
+    // The address too: the composer refuses the draft if the module at that target changed in between
+    expect(draft).toMatchObject({ targetId: "storeCatalog", target: TOKEN, functionName: "setCommunityActive", summary: "Pause token" });
     await expect(result.current.execute([])).rejects.toThrow();
     expect(write).not.toHaveBeenCalled();
   });
