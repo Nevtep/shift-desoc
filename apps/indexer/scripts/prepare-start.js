@@ -6,7 +6,9 @@ const { indexerNetwork } = require("../src/discovery/indexer-network.js");
 dotenv.config({ path: path.join(__dirname, "../../../.env") });
 
 const START_BLOCK_META_KEY = "shift_start_block";
-const RPC_TIMEOUT_MS = 30_000;
+// Five tries in about a minute at most: Railway gives a new deploy 5 minutes to pass its health check
+const RPC_TIMEOUT_MS = 10_000;
+const RPC_PAUSES_MS = [1_000, 2_000, 4_000, 8_000];
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 async function tableExists(client, name) {
@@ -14,23 +16,32 @@ async function tableExists(client, name) {
   return Boolean(result.rows[0] && result.rows[0].reg);
 }
 
+/** The answer of the node, asked again after a pause while it does not give one. */
+async function askNode({ rpcVariable, rpcUrl }, method, params, checked) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+      });
+      const { result } = await response.json();
+      if (response.ok && result) return result;
+    } catch {
+      // Not answered: the error below says it. The cause is left out because it can hold the address of the node.
+    }
+    if (attempt === RPC_PAUSES_MS.length) {
+      throw new Error(`The node of ${rpcVariable} did not answer ${method}, so ${checked} could not be checked. Try again or use another RPC.`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, RPC_PAUSES_MS[attempt]));
+  }
+}
+
 /** The tables would fill with the events of another network, and the health check would still pass. */
-async function assertRpcNetwork({ key, chainId, rpcVariable, rpcUrl }) {
-  let answered;
-  try {
-    const response = await fetch(rpcUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
-      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
-    });
-    answered = Number((await response.json()).result);
-  } catch {
-    // Not answered: the error below says it. The cause is left out because it can hold the address of the node.
-  }
-  if (!answered) {
-    throw new Error(`The node of ${rpcVariable} did not answer eth_chainId, so the network could not be checked. Try again or use another RPC.`);
-  }
+async function assertRpcNetwork(network) {
+  const { key, chainId, rpcVariable } = network;
+  const answered = Number(await askNode(network, "eth_chainId", [], "the network"));
   if (answered !== chainId) {
     throw new Error(`PONDER_NETWORK is "${key}" (chain ${chainId}), but ${rpcVariable} answers for chain ${answered}. Correct one of them.`);
   }
@@ -61,23 +72,8 @@ async function main() {
 
   await assertRpcNetwork(network);
 
-  const codeResponse = await fetch(network.rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "eth_getCode",
-      params: [registryAddressRaw, "latest"],
-    }),
-  });
-
-  if (!codeResponse.ok) {
-    throw new Error(`Failed registry usability check with RPC status ${codeResponse.status}`);
-  }
-
-  const codeResult = await codeResponse.json();
-  if (!codeResult?.result || codeResult.result === "0x") {
+  const code = await askNode(network, "eth_getCode", [registryAddressRaw, "latest"], "the registry");
+  if (code === "0x") {
     throw new Error("COMMUNITY_REGISTRY_ADDRESS has no deployed bytecode on selected network");
   }
 

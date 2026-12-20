@@ -67,21 +67,25 @@ describe("the network of the indexer (SHI-349)", () => {
   });
 
   describe("the start script", () => {
+    /** Makes the pauses of the script a hundred times shorter. */
+    const SHORT_PAUSES = `--import=data:text/javascript,${encodeURIComponent("const wait = setTimeout; globalThis.setTimeout = (run, ms, ...args) => wait(run, ms >= 1000 && ms <= 8000 ? ms / 100 : ms, ...args);")}`;
     const start = (env: Record<string, string>) =>
       new Promise<{ code: number; output: string }>((resolve) => {
         const script = path.join(__dirname, "../../scripts/prepare-start.js");
-        execFile(process.execPath, [script], { env: { ...process.env, COMMUNITY_REGISTRY_ADDRESS: REGISTRY, COMMUNITY_REGISTRY_START_BLOCK: "1", ...env } }, (error, out, err) =>
+        execFile(process.execPath, [script], { env: { ...process.env, COMMUNITY_REGISTRY_ADDRESS: REGISTRY, COMMUNITY_REGISTRY_START_BLOCK: "1", NODE_OPTIONS: SHORT_PAUSES, ...env } }, (error, out, err) =>
           resolve({ code: error ? Number(error.code) : 0, output: out + err })
         );
       });
 
     /** The start script against a local node with these answers. */
     const startWith = async (answer: (method: string) => { status?: number; body: unknown } | undefined, env: Record<string, string> = {}) => {
+      const asked: string[] = [];
       const server = createServer((request, response) => {
         let body = "";
         request.on("data", (chunk) => (body += chunk));
         request.on("end", () => {
           const { id, method } = JSON.parse(body);
+          asked.push(method);
           const given = answer(method);
           if (!given) return void request.socket.destroy();
           response.statusCode = given.status ?? 200;
@@ -91,7 +95,7 @@ describe("the network of the indexer (SHI-349)", () => {
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       const rpc = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
       try {
-        return await start({ PONDER_NETWORK: "arbitrum_sepolia", RPC_ARBITRUM_SEPOLIA: rpc, ...env });
+        return { ...(await start({ PONDER_NETWORK: "arbitrum_sepolia", RPC_ARBITRUM_SEPOLIA: rpc, ...env })), asked };
       } finally {
         server.close();
       }
@@ -99,12 +103,13 @@ describe("the network of the indexer (SHI-349)", () => {
     const onChain = (chainId: string) => (method: string) => ({ body: { result: method === "eth_chainId" ? chainId : "0x60" } });
 
     it("checks the registry on the chosen network", async () => {
-      expect(await startWith(onChain("0x66eee"))).toEqual({ code: 0, output: "" });
+      expect(await startWith(onChain("0x66eee"))).toEqual({ code: 0, output: "", asked: ["eth_chainId", "eth_getCode"] });
     });
 
     it("stops when the RPC belongs to another network", async () => {
-      const { code, output } = await startWith(onChain("0x14a34"));
+      const { code, output, asked } = await startWith(onChain("0x14a34"));
       expect(code).toBe(1);
+      expect(asked).toEqual(["eth_chainId"]); // at once
       expect(output).toMatch(/PONDER_NETWORK is "arbitrum_sepolia" \(chain 421614\), but RPC_ARBITRUM_SEPOLIA answers for chain 84532/);
     });
 
@@ -114,11 +119,28 @@ describe("the network of the indexer (SHI-349)", () => {
       ["answers an error", () => ({ body: { error: { code: -32000, message: "no backend" } } })],
       ["answers something else", () => ({ body: "<html>" })],
     ])("does not take a node that %s for a wrong network", async (_name, answer) => {
-      const { code, output } = await startWith(answer);
+      const { code, output, asked } = await startWith(answer);
       expect(code).toBe(1);
+      expect(asked).toEqual(Array(5).fill("eth_chainId"));
       expect(output).toMatch(/RPC_ARBITRUM_SEPOLIA did not answer eth_chainId, so the network could not be checked/);
       expect(output).not.toMatch(/answers for chain/);
       expect(output).not.toContain("127.0.0.1:"); // the address can hold a key
+    });
+
+    it.each(["eth_chainId", "eth_getCode"])("goes on when the node answers %s after some failures", async (failing) => {
+      let failures = 0;
+      const { code, output, asked } = await startWith((method) =>
+        method === failing && ++failures < 5 ? { status: 503, body: "no backend" } : onChain("0x66eee")(method)
+      );
+      expect({ code, output }).toEqual({ code: 0, output: "" });
+      expect(asked.filter((method) => method === failing)).toHaveLength(5);
+    });
+
+    it("stops at once when the registry has no code", async () => {
+      const { code, output, asked } = await startWith((method) => ({ body: { result: method === "eth_chainId" ? "0x66eee" : "0x" } }));
+      expect(code).toBe(1);
+      expect(output).toMatch(/COMMUNITY_REGISTRY_ADDRESS has no deployed bytecode on selected network/);
+      expect(asked).toEqual(["eth_chainId", "eth_getCode"]);
     });
 
     it("stops with an unknown network", async () => {
