@@ -117,6 +117,31 @@ describe("HandoffPanel", () => {
     expect(ids.filter((id) => id === "mintFounder")).toHaveLength(1);
   });
 
+  it("SHI-337: asks to accept that work offers are not verified, and never reports them as verified", async () => {
+    h.readHandoffState.mockResolvedValue(chainState({ workOffers: { status: "absent" } }));
+    h.runHandoffStep.mockResolvedValue(["0xh"]);
+    h.verifyGovernanceHandoff.mockResolvedValue({ passed: true, failed: [] });
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    expect((startButton() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /ofertas de trabajo|work offers/i }));
+    expect((startButton() as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(startButton());
+    await screen.findByText(/no se verificaron las ofertas de trabajo|work offers were not verified/i);
+    expect(h.runHandoffStep).toHaveBeenCalled();
+    expect(screen.queryByText(/todas las verificaciones pasan|every check passes/)).toBeNull();
+  });
+
+  it("SHI-337: offers nothing to accept when the setup was interrupted before registering work offers", async () => {
+    h.readHandoffState.mockResolvedValue(chainState({ workOffers: { status: "interrupted", address: A(0x56) } }));
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect((startButton() as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("stops sending when the panel unmounts mid-run (old run token invalidated)", async () => {
     h.readHandoffState.mockResolvedValue(chainState());
     let release!: () => void;

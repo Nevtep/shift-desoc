@@ -110,6 +110,24 @@ contract RoundEdgeCasesTest is CohortStack {
         _round(0, 1000, 1000e6, 1, _three());
     }
 
+    /// The jury has 90 days; the objectors' 30 days to request it do not shorten that
+    function testARulingInTheLastSecondStillCounts() public {
+        uint256 id = _round(0, 1000, 1000e6, 100e6, _three());
+        _invest(alice, id, 1000e6);
+        manager.closeRound(id);
+        manager.submitMilestone(id, keccak256("evidence"));
+        vm.prank(alice);
+        manager.objectMilestone(id);
+        vm.deal(alice, 1 ether);
+        vm.warp(vm.getBlockTimestamp() + 30 days);
+        vm.prank(alice);
+        manager.requestArbitration{value: 1 ether}(id);
+        uint256 disputeId = manager.getMilestone(id, 1).disputeId;
+        vm.warp(vm.getBlockTimestamp() + 90 days);
+        arbitrator.giveRuling(disputeId, 2);
+        assertEq(uint8(manager.getMilestone(id, 1).status), uint8(InvestmentCohortManager.MilestoneStatus.NOT_MET));
+    }
+
     /// A ruling that arrives after the arbitration timeout cannot override the community default
     function testALateRulingCountsAsMet() public {
         uint256 id = _round(0, 1000, 1000e6, 100e6, _three());
@@ -122,7 +140,7 @@ contract RoundEdgeCasesTest is CohortStack {
         vm.prank(alice);
         manager.requestArbitration{value: 1 ether}(id);
         uint256 disputeId = manager.getMilestone(id, 1).disputeId;
-        vm.warp(vm.getBlockTimestamp() + 30 days + 1);
+        vm.warp(vm.getBlockTimestamp() + 90 days + 1);
         arbitrator.giveRuling(disputeId, 2);
         assertEq(uint8(manager.getMilestone(id, 1).status), uint8(InvestmentCohortManager.MilestoneStatus.MET));
     }

@@ -108,8 +108,11 @@ export type CohortDetailDto = {
   investments: InvestmentDto[];
 };
 
-/** InvestmentCohortManager.ARBITRATION_TIMEOUT: to take an objection to the jury, and for the jury to rule. */
-export const ARBITRATION_TIMEOUT = 30 * 86_400;
+/** InvestmentCohortManager.ARBITRATION_REQUEST_PERIOD: for the objectors to request the jury. */
+export const ARBITRATION_REQUEST_PERIOD = 30 * 86_400;
+
+/** InvestmentCohortManager.ARBITRATION_TIMEOUT: for the jury to rule. */
+export const ARBITRATION_TIMEOUT = 90 * 86_400;
 
 /** A bytes32 stays as-is; any other non-empty text is keccak256-hashed (the contract stores only the hash). */
 export function toContentHash(raw: string): `0x${string}` {
@@ -177,7 +180,6 @@ export type MilestoneActions = { submit: boolean; object: boolean; requestArbitr
 export function milestoneActions(m: Pick<MilestoneDto, "status" | "dueDate" | "windowEnd" | "objectedAt" | "disputedAt">, now: number): MilestoneActions {
   const t = BigInt(now);
   const after = (from: string | null, span: bigint) => from !== null && t > BigInt(from) + span;
-  const timeout = BigInt(ARBITRATION_TIMEOUT);
   switch (m.status) {
     case "NONE":
       return { submit: t <= BigInt(m.dueDate), object: false, requestArbitration: false, finalize: t > BigInt(m.dueDate) };
@@ -186,11 +188,11 @@ export function milestoneActions(m: Pick<MilestoneDto, "status" | "dueDate" | "w
       return { submit: false, object: open, requestArbitration: false, finalize: m.windowEnd !== null && !open };
     }
     case "OBJECTED": {
-      const late = after(m.objectedAt, timeout);
+      const late = after(m.objectedAt, BigInt(ARBITRATION_REQUEST_PERIOD));
       return { submit: false, object: false, requestArbitration: m.objectedAt !== null && !late, finalize: late };
     }
     case "DISPUTED":
-      return { submit: false, object: false, requestArbitration: false, finalize: after(m.disputedAt, timeout) };
+      return { submit: false, object: false, requestArbitration: false, finalize: after(m.disputedAt, BigInt(ARBITRATION_TIMEOUT)) };
     default:
       return { submit: false, object: false, requestArbitration: false, finalize: false };
   }

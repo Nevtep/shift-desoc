@@ -107,6 +107,16 @@ describe("verification parity", () => {
       ]);
     });
 
+    it("SHI-337: fails, with the modules named, when a module serves another community", () => {
+      const check = (communityBinding: object) =>
+        evaluateVerificationSnapshot({ ...base, communityBinding } as never).find((c) => c.key === "MODULES_COMMUNITY_ID");
+      expect(check({ ok: true })).toMatchObject({ passed: true });
+      expect(check({ ok: false, reason: "WorkOffers belongs to community 9" })).toMatchObject({
+        passed: false,
+        failureReason: expect.stringMatching(/WorkOffers belongs to community 9/)
+      });
+    });
+
     it("admin_managed passes when deployer holds ADMIN and timelock/coordinator do not", () => {
       const checks = evaluateVerificationSnapshot(
         { ...base, authority: { deployer: true, timelock: false, bootstrapCoordinator: false } },

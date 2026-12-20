@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keccak256, stringToBytes, toFunctionSelector } from "viem";
 
+import { getContractAddress } from "../../../../lib/contracts";
 import { readVerificationSnapshot } from "../../../../lib/deploy/onchain";
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -117,6 +118,62 @@ describe("readVerificationSnapshot registry module checks", () => {
   });
 });
 
+describe("SHI-337: readVerificationSnapshot community of every module", () => {
+  const OFFERS = addr(0x51);
+  const INVITES = addr(0x52);
+  const OTHER_REGISTRY = addr(0x53);
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** `ids` and `registries` override what one module answers; null fails the read. */
+  async function bindingOf(o: { ids?: Record<string, bigint | null>; registries?: Record<string, string>; invites?: string | null } = {}) {
+    const base = client({ ...FULL_MODULES, treasuryAdapter: addr(0x1a) });
+    const publicClient = {
+      readContract: vi.fn(async (call: any) => {
+        if (call.functionName === "extensionModules") {
+          if (call.args[1] === keccak256(stringToBytes("workOffers"))) return OFFERS;
+          if (o.invites === null) throw new Error("rpc down");
+          return o.invites ?? INVITES;
+        }
+        if (call.functionName === "communityId") {
+          const id = o.ids?.[call.address];
+          if (id === null) throw new Error("rpc down");
+          return id ?? 10n;
+        }
+        if (call.functionName === "boundCommunityId") return 0n;
+        if (call.functionName === "communityRegistry") return o.registries?.[call.address] ?? getContractAddress("communityRegistry", 84532);
+        return base.readContract(call);
+      })
+    } as any;
+    return (await readVerificationSnapshot(publicClient, 84532, 10, { treasuryGuard: addr(0x1b) } as any)).communityBinding;
+  }
+
+  it("passes when every module serves the registered community", async () => {
+    expect(await bindingOf()).toEqual({ ok: true });
+    expect(await bindingOf({ invites: ZERO })).toEqual({ ok: true });
+  });
+
+  it.each([
+    ["Engagements", FULL_MODULES.engagementsManager],
+    ["TreasuryAdapter", addr(0x1a)],
+    ["TreasuryPolicyGuard", addr(0x1b)],
+    ["InvestmentCohortManager", FULL_MODULES.investmentCohortManager],
+    ["WorkOffers", OFFERS],
+    ["MembershipInvites", INVITES]
+  ])("fails when %s serves another community", async (name, address) => {
+    expect(await bindingOf({ ids: { [address]: 9n } })).toEqual({ ok: false, reason: `${name} belongs to community 9` });
+  });
+
+  it("fails when a module uses another registry, and when a module or its registration cannot be read", async () => {
+    expect((await bindingOf({ registries: { [OFFERS]: OTHER_REGISTRY } }))?.reason).toMatch(/WorkOffers uses registry/);
+    expect((await bindingOf({ ids: { [OFFERS]: null } }))?.reason).toMatch(/WorkOffers could not be read/);
+    expect((await bindingOf({ invites: null }))?.reason).toMatch(/MembershipInvites could not be read/);
+  });
+});
 
 describe("readVerificationSnapshot commerce wiring", () => {
   const TOKEN = addr(0x21);

@@ -694,7 +694,7 @@ contract WorkOffersTest is WorkOffersStack {
     function testASilentArbitratorLeavesTheRejection() public {
         uint256 before = usdc.balanceOf(funder);
         uint256 id = _recourse(funder);
-        _later(30 days);
+        _later(90 days);
         vm.expectRevert(abi.encodeWithSelector(WorkOffers.TooEarly.selector, vm.getBlockTimestamp()));
         offers.settle(id);
         _later(1);
@@ -707,14 +707,14 @@ contract WorkOffersTest is WorkOffersStack {
 
     function testALateRulingLeavesTheRejection() public {
         uint256 id = _recourse(funder);
-        _later(30 days + 1);
+        _later(90 days + 1);
         arbitrator.giveRuling(1, 1);
         assertEq(uint8(_status(id)), uint8(WorkOffers.Status.RULED_FUNDER));
     }
 
     function testARulingForTheWorkerInTheLastSecondCounts() public {
         uint256 id = _recourse(funder);
-        _later(30 days);
+        _later(90 days);
         arbitrator.giveRuling(1, 1);
         assertEq(uint8(_status(id)), uint8(WorkOffers.Status.RULED_WORKER));
     }
@@ -910,7 +910,7 @@ contract WorkOffersTest is WorkOffersStack {
 
     function testASilentArbitratorPaysTheWorker() public {
         uint256 id = _disputed();
-        _later(30 days);
+        _later(90 days);
         vm.expectRevert(abi.encodeWithSelector(WorkOffers.TooEarly.selector, vm.getBlockTimestamp()));
         offers.settle(id);
         _later(1);
@@ -925,7 +925,7 @@ contract WorkOffersTest is WorkOffersStack {
     /// @dev Whether the late ruling or the settlement comes first does not change who gets the money
     function testALateRulingCannotTakeTheMoneyBack() public {
         uint256 id = _disputed();
-        _later(30 days + 1);
+        _later(90 days + 1);
         arbitrator.giveRuling(1, 2);
         offers.settle(id);
         assertEq(usdc.balanceOf(worker), AMOUNT);
@@ -933,7 +933,7 @@ contract WorkOffersTest is WorkOffersStack {
 
     function testARulingInTheLastSecondCounts() public {
         uint256 id = _disputed();
-        _later(30 days);
+        _later(90 days);
         arbitrator.giveRuling(1, 2);
         assertEq(uint8(_status(id)), uint8(WorkOffers.Status.RULED_FUNDER));
     }
@@ -1544,7 +1544,7 @@ contract WorkOffersInvariantTest is WorkOffersStack {
     }
 
     function _close(uint256 id) internal {
-        _later(40 days); // past every deadline; the arbitrator stays silent
+        _later(100 days); // past every deadline; the arbitrator stays silent
         WorkOffers.Offer memory o = _offer(id);
         if (_closed(o.status)) return;
         if (o.status == WorkOffers.Status.DELIVERED) {
@@ -1558,7 +1558,7 @@ contract WorkOffersInvariantTest is WorkOffersStack {
                 }
             }
             offers.startReview(id);
-            _later(40 days);
+            _later(100 days);
             o = _offer(id);
         }
         if (uint8(o.status) < uint8(WorkOffers.Status.DELIVERED) || o.status == WorkOffers.Status.REJECTED) {
@@ -1802,7 +1802,7 @@ contract WorkOffersPayoutsWalkTest is WorkOffersStack {
 
     function _disturb(uint256 r) internal {
         if (r % 5 == 0) {
-            _later(1 + (r >> 8) % 40 days);
+            _later(1 + (r >> 8) % 100 days);
         } else if (r % 5 == 1) {
             _later((r >> 8) % 3 days);
         } else if (r % 5 == 2) {
