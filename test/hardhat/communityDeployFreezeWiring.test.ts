@@ -411,6 +411,9 @@ describe("Community deploy freeze wiring", function () {
       await (await adapter.setTokenAllowed(addresses.revenueRouter, true)).wait();
       await expectVerifyError(communityId, addresses, deployer, /treasury cannot collect its sales revenue: .* is an allowed token/);
       await (await adapter.setTokenAllowed(addresses.revenueRouter, false)).wait();
+      await (await adapter.setTokenAllowed(addresses.workOffers, true)).wait();
+      await expectVerifyError(communityId, addresses, deployer, /treasury cannot publish work offers: .* is an allowed token/);
+      await (await adapter.setTokenAllowed(addresses.workOffers, false)).wait();
       expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("admin-managed");
 
       await (await adapter.setCallAllowed(addresses.revenueRouter, withdraw, false)).wait();

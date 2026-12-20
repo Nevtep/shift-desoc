@@ -2,7 +2,7 @@
 
 Copy-paste runbook for the full redeploy on Base Sepolia from the merged `ia/develop` (A1-A3 contracts, Safe treasury, freeze-gate wiring, the USDC store with claims, SBT permissions and position sanctions). It lists the real commands in order, the environment variable **names** each step reads (never values), what each script writes, how to verify the result and what to do if a step fails.
 
-Every number below comes from a local rehearsal of the same library functions, in the same order, on the in-process Hardhat network (`pnpm deploy:rehearse`, 2026-12-17): every invariant check passed. Base Sepolia itself has **not** been run with this checklist yet; the first run is the proof, and any difference from the expected results below is a finding to record.
+Every number below comes from a local rehearsal of the same library functions, in the same order, on the in-process Hardhat network (`pnpm deploy:rehearse`, 2026-12-20): every invariant check passed. Base Sepolia itself has **not** been run with this checklist yet; the first run is the proof, and any difference from the expected results below is a finding to record.
 
 ## 0. What the redeploy replaces
 
@@ -109,7 +109,7 @@ rm deployments/base_sepolia.json deployments/latest.json
 
 (Alternative: keep the files and export `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` for step 3.1. Then `startBlock` keeps the old, lower value, so the indexer replays more blocks than needed.)
 
-**3.1 Shared infra** (9 transactions, about 13.7M gas)
+**3.1 Shared infra** (9 transactions, about 13.6M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base_sepolia
@@ -120,7 +120,7 @@ Writes `deployments/base_sepolia.json` and `deployments/latest.json` (`addresses
 
 Write the value of `START_BLOCK` down now. Step 3.2 replaces `startBlock` in the record with the block where the deploy of that community **started**. The indexer needs the earlier one, to see every community of the registry.
 
-**3.2 Community stack with Safe, guard and helper** (62 transactions, about 69.6M gas)
+**3.2 Community stack with Safe, guard and helper** (66 transactions, about 73.4M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
@@ -138,7 +138,7 @@ cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc(
 
 It must print the Base Sepolia USDC address.
 
-**3.3 Role wiring and governance handoff** (about 97 transactions and 7.4M gas measured before SHI-333; the investor wiring adds a few)
+**3.3 Role wiring and governance handoff** (111 transactions, about 8.4M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
@@ -274,21 +274,23 @@ To test work offers, follow section 2.6 of the [admin validation runbook](BaseSe
 
 ## 7. Expected gas and cost
 
-Gas units from the local rehearsal (execution gas; the Safe contracts are canonical and not redeployed). These numbers were measured before SHI-333 (InvestorApproval, rounds, currencies) and before WorkOffers; re-measure them on the next rehearsal:
+Gas units from the local rehearsal (execution gas; the Safe contracts are canonical and not redeployed). Measured on 2026-12-20 with the final contracts:
 
 | Phase | Script | Transactions | Gas |
 | --- | --- | ---: | ---: |
-| Shared infra | `deploy-shared-infra.ts` | 9 | 13,671,824 |
-| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69,611,495 |
-| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 97 | 7,365,649 |
+| Shared infra | `deploy-shared-infra.ts` | 9 | 13,618,241 |
+| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 66 | 73,447,508 |
+| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 111 | 8,406,391 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **168** | **90,648,968** |
+| **Total** | | **186** | **95,472,140** |
 
-A second community on the same shared infra costs steps 3.2 and 3.3 only: about 77.0M gas (about 76.6M if the helper is reused).
+A second community on the same shared infra costs steps 3.2 and 3.3 only: about 81.9M gas (about 81.5M if the helper is reused).
 
-Largest deployments: CommunityRegistry 5.82M, Engagements 5.10M, ShiftGovernor 4.82M, InvestmentCohortManager 4.14M, ValuableActionRegistry 3.97M, DraftsManager 3.56M, VerifierElection 3.46M, TreasuryPolicyGuard 3.31M, HousingManager 3.20M, RevenueRouter 3.03M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
+Largest deployments: CommunityRegistry 5.79M, ShiftGovernor 4.82M, Engagements 4.26M, InvestmentCohortManager 3.95M, DraftsManager 3.56M, ValuableActionRegistry 3.52M, VerifierElection 3.47M, TreasuryPolicyGuard 3.31M, HousingManager 3.21M, WorkOffers 3.17M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
 
-Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 90.6M gas is about 0.0091 ETH; at 0.01 gwei about 0.0009 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 95.5M gas is about 0.0095 ETH; at 0.01 gwei about 0.001 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+
+These limits apply to the scripts. In the deploy wizard and the "Move to governance" page your wallet chooses the fees: before you confirm, check that the priority fee is not far above 0.02 gwei, and lower it in the wallet if it is.
 
 ## 8. If a step fails
 

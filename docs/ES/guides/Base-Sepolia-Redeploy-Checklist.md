@@ -2,7 +2,7 @@
 
 Guía para copiar y pegar del redespliegue completo en Base Sepolia desde `ia/develop` ya integrada (contratos A1-A3, tesorería Safe, cableado del freeze gate, la tienda en USDC con reclamos, permisos SBT y sanciones de posición). Enumera los comandos reales en orden, los **nombres** de las variables de entorno que lee cada paso (nunca valores), qué escribe cada script, cómo verificar el resultado y qué hacer si un paso falla.
 
-Todas las cifras salen de un ensayo local con las mismas funciones de la librería, en el mismo orden, sobre la red Hardhat en proceso (`pnpm deploy:rehearse`, 2026-12-17): pasaron todas las comprobaciones de invariantes. Esta lista **no** se ha ejecutado todavía en Base Sepolia; la primera ejecución es la prueba, y cualquier diferencia con los resultados esperados es un hallazgo que hay que registrar.
+Todas las cifras salen de un ensayo local con las mismas funciones de la librería, en el mismo orden, sobre la red Hardhat en proceso (`pnpm deploy:rehearse`, 2026-12-20): pasaron todas las comprobaciones de invariantes. Esta lista **no** se ha ejecutado todavía en Base Sepolia; la primera ejecución es la prueba, y cualquier diferencia con los resultados esperados es un hallazgo que hay que registrar.
 
 ## 0. Qué reemplaza el redespliegue
 
@@ -109,7 +109,7 @@ rm deployments/base_sepolia.json deployments/latest.json
 
 (Alternativa: conserva los archivos y exporta `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` para el paso 3.1. Entonces `startBlock` conserva el valor viejo, más bajo, y el indexador reprocesa más bloques de los necesarios.)
 
-**3.1 Infra compartida** (9 transacciones, unos 13,7 M de gas)
+**3.1 Infra compartida** (9 transacciones, unos 13,6 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base_sepolia
@@ -120,7 +120,7 @@ Escribe `deployments/base_sepolia.json` y `deployments/latest.json` (`addresses`
 
 Anota ahora el valor de `START_BLOCK`. El paso 3.2 reemplaza `startBlock` en el registro con el bloque donde **empezó** el despliegue de esa comunidad. El indexador necesita el anterior, para ver todas las comunidades del registro.
 
-**3.2 Stack de la comunidad con Safe, guard y helper** (62 transacciones, unos 69,5 M de gas)
+**3.2 Stack de la comunidad con Safe, guard y helper** (66 transacciones, unos 73,4 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
@@ -138,7 +138,7 @@ cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc(
 
 Tiene que imprimir la dirección de USDC en Base Sepolia.
 
-**3.3 Cableado de roles y traspaso a gobernanza** (unas 97 transacciones y 7,4 M de gas medidos antes de SHI-333; el cableado de inversores agrega algunas)
+**3.3 Cableado de roles y traspaso a gobernanza** (111 transacciones, unos 8,4 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
@@ -274,21 +274,23 @@ Para probar las ofertas de trabajo, seguir la sección 2.6 del [runbook de valid
 
 ## 7. Gas y costo esperados
 
-Unidades de gas del ensayo local (gas de ejecución; los contratos de Safe son canónicos y no se redespliegan). Estos números se midieron antes de SHI-333 (InvestorApproval, rondas, monedas) y antes de WorkOffers; hay que volver a medirlos en el próximo ensayo:
+Unidades de gas del ensayo local (gas de ejecución; los contratos de Safe son canónicos y no se redespliegan). Medidas el 2026-12-20 con los contratos finales:
 
 | Fase | Script | Transacciones | Gas |
 | --- | --- | ---: | ---: |
-| Infra compartida | `deploy-shared-infra.ts` | 9 | 13.671.824 |
-| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 62 | 69.611.495 |
-| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 97 | 7.365.649 |
+| Infra compartida | `deploy-shared-infra.ts` | 9 | 13.618.241 |
+| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 66 | 73.447.508 |
+| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 111 | 8.406.391 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **168** | **90.648.968** |
+| **Total** | | **186** | **95.472.140** |
 
-Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 77,0 M de gas (unos 76,6 M si se reutiliza el helper).
+Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 81,9 M de gas (unos 81,5 M si se reutiliza el helper).
 
-Despliegues más grandes: CommunityRegistry 5,82 M, Engagements 5,10 M, ShiftGovernor 4,82 M, InvestmentCohortManager 4,14 M, ValuableActionRegistry 3,97 M, DraftsManager 3,56 M, VerifierElection 3,46 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,20 M, RevenueRouter 3,03 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
+Despliegues más grandes: CommunityRegistry 5,79 M, ShiftGovernor 4,82 M, Engagements 4,26 M, InvestmentCohortManager 3,95 M, DraftsManager 3,56 M, ValuableActionRegistry 3,52 M, VerifierElection 3,47 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,21 M, WorkOffers 3,17 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
 
-El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 90,6 M de gas son unos 0,0091 ETH; a 0,01 gwei, unos 0,0009 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
+El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 95,5 M de gas son unos 0,0095 ETH; a 0,01 gwei, unos 0,001 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
+
+Estos límites se aplican a los scripts. En el asistente de despliegue y en la página "Mover a gobernanza" la billetera elige las comisiones: antes de confirmar, comprueba que la comisión de prioridad no esté muy por encima de 0,02 gwei y, si lo está, bájala en la billetera.
 
 ## 8. Si un paso falla
 
