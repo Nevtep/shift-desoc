@@ -77,7 +77,7 @@ describe("provisionTreasurySafeStep (SHI-245)", () => {
     const { client } = fakeClient({});
     const first = await predicted(client as never);
     const second = await predictSafeAddress(client as never, INFRA, buildSetupData([DEPLOYER], 1, INFRA.fallbackHandler), treasurySaltNonce(5, 1));
-    const created = new Set([first]);
+    const created = new Set<string>([first]);
     const infra = client.getBytecode.getMockImplementation()!;
     client.getBytecode.mockImplementation(async (args) => (created.has(args.address) ? "0x6004" : infra(args)));
     const storage = client.getStorageAt.getMockImplementation()! as (args: { slot: string }) => Promise<string>;
