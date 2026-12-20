@@ -39,7 +39,7 @@ export type ReadOfferInput = {
 export type OfferState = {
   offer: WorkOffer;
   facts: OfferFacts;
-  /** Can the account submit this action and can a jury be drawn; null when it was not read. */
+  /** Can the account submit this action and would it get a jury; null when it was not read. */
   action: ActionFacts | null;
   /** What the arbitrator charges now; null when nobody can go to them or it was not read. */
   fee: bigint | null;
@@ -170,8 +170,9 @@ async function readJury(client: OfferReadClient, offer: WorkOffer, now: number):
       return BigInt(appeal) > 0n ? { phase: "appealed" } : { phase: "appealOpen", until: Number(resolvedAt) + Number(window) };
     }
     const until = engagement.verifyDeadline.getTime() / 1000;
-    if (now > until) return { phase: "expired" };
-    return engagement.jurors.length === 0 ? { phase: "drawing" } : { phase: "voting", until };
+    const noJury = engagement.jurors.length === 0;
+    if (now > until) return { phase: "expired", noJury };
+    return { phase: noJury ? "drawing" : "voting", until };
   } catch {
     return { phase: "unknown" };
   }

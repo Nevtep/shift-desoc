@@ -26,8 +26,10 @@ export type OfferViewer = {
 
 /** Where the jury's decision about the delivered engagement is. */
 export type JuryState =
-  | { phase: "drawing" | "expired" | "appealed" | "unknown" }
-  | { phase: "voting" | "appealOpen"; until?: number }
+  | { phase: "appealed" | "unknown" }
+  /** `drawing`: the jury is requested with the engagement and arrives on its own. `until`: after it anyone can close. */
+  | { phase: "drawing" | "voting" | "appealOpen"; until?: number }
+  | { phase: "expired"; noJury: boolean }
   | { phase: "final"; approved?: boolean };
 
 export type OfferFacts = {
@@ -124,7 +126,7 @@ export type StepWho = "member" | "chosen" | "worker" | "funder" | "anyone" | "ju
 export type StepKey =
   | "take" | "chooseAgain" | "cancelReplaced" | "unpause"
   | "deliver" | "reopen" | "cancel"
-  | "juryDraw" | "juryVote" | "juryExpired" | "appeal" | "appealVote" | "startReview"
+  | "juryDraw" | "juryVote" | "juryExpired" | "juryMissing" | "appeal" | "appealVote" | "startReview"
   | "acceptOrObject" | "disputeRejection" | "ruling"
   | "settlePay" | "settleRefund" | "settleSilent";
 /** `until`: last second to do it. `from`: it becomes possible after that second. */
@@ -133,9 +135,12 @@ export type NextStep = { step: StepKey; who: StepWho; until?: number; from?: num
 function juryStep(jury: JuryState): NextStep[] {
   switch (jury.phase) {
     case "drawing":
-      return [{ step: "juryDraw", who: "anyone" }];
+      return [
+        { step: "juryDraw", who: "jury", ...(jury.until ? { until: jury.until } : {}) },
+        ...(jury.until ? [{ step: "juryMissing", who: "anyone", from: jury.until } as const] : []),
+      ];
     case "expired":
-      return [{ step: "juryExpired", who: "anyone" }];
+      return [{ step: jury.noJury ? "juryMissing" : "juryExpired", who: "anyone" }];
     case "appealed":
       return [{ step: "appealVote", who: "appealJury" }];
     case "appealOpen":
