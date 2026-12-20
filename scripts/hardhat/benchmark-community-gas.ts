@@ -198,12 +198,12 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     nextCommunityId,
     config.communityName,
     accessManagerAddress,
+    shared.paramController,
     config.executionDelay,
     deployer.address,
     governanceCreationCodes[0],
     governanceCreationCodes[1],
     governanceCreationCodes[2],
-    governanceCreationCodes[3],
     txOverrides,
   );
   const governanceReceipt = await governanceTx.wait();
@@ -233,7 +233,8 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     verificationCreationCodes[2],
     verificationCreationCodes[3],
   ] as const;
-  const verificationCore = await verificationFactory.deployCore.staticCall(...coreArgs);
+  // ethers returns a frozen Result: pass a plain array on to deployOperations.
+  const verificationCore = (await verificationFactory.deployCore.staticCall(...coreArgs)).toArray();
   const verificationCoreReceipt = await (await verificationFactory.deployCore(...coreArgs, txOverrides)).wait();
   addGas(deployGasByContract, "verificationLayer.deployCore", verificationCoreReceipt.gasUsed);
   const verificationReceipt = await (
@@ -314,6 +315,7 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     await getCreationCode("RequestHub"),
     await getCreationCode("DraftsManager"),
     await getCreationCode("MembershipInvites"),
+    await getCreationCode("WorkOffers"),
   ];
 
   const coordinationTx = await coordinationFactory.deployLayer(
@@ -323,9 +325,11 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     accessManagerAddress,
     verification.credentialManager,
     shared.paramController,
+    commerce.sbtPermissions,
     coordinationCreationCodes[0],
     coordinationCreationCodes[1],
     coordinationCreationCodes[2],
+    coordinationCreationCodes[3],
     txOverrides,
   );
   const coordinationReceipt = await coordinationTx.wait();
@@ -407,6 +411,9 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     paramController: shared.paramController,
     commerceDisputes: commerce.commerceDisputes,
     marketplace: commerce.marketplace,
+    storeCatalog: commerce.storeCatalog,
+    sbtPermissions: commerce.sbtPermissions,
+    positionSanctions: commerce.positionSanctions,
     housingManager: commerce.housingManager,
     projectFactory: commerce.projectFactory,
   }, txOverrides)).wait().then((r: any) => addGas(deployGasByContract, "setModuleAddresses", r.gasUsed));

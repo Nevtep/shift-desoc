@@ -402,6 +402,16 @@
       ]
     },
     {
+      "target": "workOffers",
+      "contract": "WorkOffers",
+      "role": "ADMIN",
+      "signatures": [
+        "setArbitrator(address,bytes)",
+        "pause()",
+        "unpause()"
+      ]
+    },
+    {
       "target": "treasuryGuard",
       "contract": "TreasuryPolicyGuard",
       "role": "ADMIN",

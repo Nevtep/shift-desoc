@@ -282,6 +282,7 @@ async function main() {
     investorShareCapBps: Number(process.env.INVESTOR_SHARE_CAP_BPS || base.investorShareCapBps),
     workShareBps: Number(process.env.WORK_SHARE_BPS || base.workShareBps),
     investmentArbitrator: process.env.INVESTMENT_ARBITRATOR || base.investmentArbitrator,
+    workOffersArbitrator: process.env.WORK_OFFERS_ARBITRATOR || base.workOffersArbitrator,
     vptMetadataURI: process.env.VPT_METADATA_URI || base.vptMetadataURI,
   };
 
@@ -316,12 +317,12 @@ async function main() {
       nextCommunityId,
       config.communityName,
       accessManagerAddress,
+      shared.paramController,
       config.executionDelay,
       deployer.address,
       governanceCreationCodes[0],
       governanceCreationCodes[1],
       governanceCreationCodes[2],
-      governanceCreationCodes[3],
       txOverrides,
     )
   );
@@ -352,7 +353,8 @@ async function main() {
   ] as const;
   // The layer deploys in two transactions to stay under the EIP-7825 gas cap (SHI-150).
   // A static call in the same state yields the same CREATE addresses the real call will produce.
-  const verificationCore = await verificationFactory.deployCore.staticCall(...coreArgs);
+  // ethers returns a frozen Result: pass a plain array on to deployOperations.
+  const verificationCore = (await verificationFactory.deployCore.staticCall(...coreArgs)).toArray();
   await sendTxWithProgress("VerificationLayerFactory.deployCore", () =>
     verificationFactory.deployCore(...coreArgs, txOverrides)
   );
@@ -433,6 +435,7 @@ async function main() {
     await getCreationCode("RequestHub"),
     await getCreationCode("DraftsManager"),
     await getCreationCode("MembershipInvites"),
+    await getCreationCode("WorkOffers"),
   ];
 
   await sendTxWithProgress("CoordinationLayerFactory.deployLayer", () =>
@@ -443,15 +446,32 @@ async function main() {
       accessManagerAddress,
       verification.credentialManager,
       shared.paramController,
+      commerce.sbtPermissions,
       coordinationCreationCodes[0],
       coordinationCreationCodes[1],
       coordinationCreationCodes[2],
+      coordinationCreationCodes[3],
       txOverrides,
     )
   );
   const coordination = await readWithProgress("CoordinationLayerFactory.lastDeploymentByCaller", () => coordinationFactory.lastDeploymentByCaller(deployer.address));
 
   const moduleAddresses: CommunityModuleAddresses = {
+    accessManager: accessManagerAddress,
+    membershipToken: governance.membershipToken,
+    countingMultiChoice: governance.countingMultiChoice,
+    positionManager: verification.positionManager,
+    credentialManager: verification.credentialManager,
+    cohortRegistry: economic.cohortRegistry,
+    investmentCohortManager: economic.investmentCohortManager,
+    revenueRouter: economic.revenueRouter,
+    commerceDisputes: commerce.commerceDisputes,
+    marketplace: commerce.marketplace,
+    housingManager: commerce.housingManager,
+    storeCatalog: commerce.storeCatalog,
+    sbtPermissions: commerce.sbtPermissions,
+    positionSanctions: commerce.positionSanctions,
+    projectFactory: commerce.projectFactory,
     governor: governance.governor,
     timelock: governance.timelock,
     requestHub: coordination.requestHub,
@@ -500,8 +520,12 @@ async function main() {
     draftsManager: coordination.draftsManager,
     commerceDisputes: commerce.commerceDisputes,
     marketplace: commerce.marketplace,
+    storeCatalog: commerce.storeCatalog,
+    sbtPermissions: commerce.sbtPermissions,
+    positionSanctions: commerce.positionSanctions,
     housingManager: commerce.housingManager,
     projectFactory: commerce.projectFactory,
+    workOffers: coordination.workOffers,
   };
 
   const currentBlock = await readWithProgress("provider.getBlockNumber() after factory deploy", () => ethers.provider.getBlockNumber());

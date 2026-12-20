@@ -72,7 +72,10 @@
   "investorApproval|openObjection(bytes32,uint64)|INVESTOR_APPROVAL_OBJECTION_ROLE",
   "marketplace|proposeCurrency(address)|ADMIN",
   "marketplace|removeCurrency(address)|ADMIN",
-  "marketplace|setInvestorApproval(address)|ADMIN"
+  "marketplace|setInvestorApproval(address)|ADMIN",
+  "workOffers|setArbitrator(address,bytes)|ADMIN",
+  "workOffers|pause()|ADMIN",
+  "workOffers|unpause()|ADMIN"
  ],
  "removed": [
   "verifierElection|createElection(uint8,uint64,uint64,uint64,string)|ADMIN",
