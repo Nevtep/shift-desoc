@@ -23,6 +23,8 @@ warn() { echo "WARNING: voice setup: $*" >&2; }
 install_say_script() {
   mkdir -p "$HERMES_HOME/scripts"
   install -m 0755 "$HERE/shift-piper-say.sh" "$HERMES_HOME/scripts/shift-piper-say.sh"
+  install -m 0755 "$HERE/shift-voice-compose.py" "$HERMES_HOME/scripts/shift-voice-compose.py"
+  install -m 0644 "$HERE/shift-voice-dictionary.tsv" "$HERMES_HOME/scripts/shift-voice-dictionary.tsv"
 }
 
 setup_piper() {
