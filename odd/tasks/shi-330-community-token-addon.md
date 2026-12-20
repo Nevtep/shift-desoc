@@ -51,9 +51,9 @@ Any change in an existing contract, the indexer, the deploy wizard, a burn, vest
 | ID | Specs | Work | Route | Status |
 |---|---|---|---|---|
 | T1 | S1-S9 | Contract and Foundry tests | inline | done: RED 25 of 29 failing, GREEN 29 of 29 |
-| T2 | S10 | ABI and bundle of the new contract; the others do not change | inline | pending |
-| T3 | S10 | Manager: deploy, checks, install, amounts, late payment, supply and balance, proposal target | inline | pending |
-| T4 | S11 | Docs EN/ES and their index | inline | pending |
+| T2 | S10 | ABI and bundle of the new contract; the others do not change | inline | done: 36 existing bundles equal |
+| T3 | S10 | Manager: deploy, checks, install, amounts, late payment, supply and balance, proposal target | inline | done |
+| T4 | S11 | Docs EN/ES and their index | inline | done |
 | T5 | all | Full checks | inline | pending |
 
 ## Checks
@@ -69,3 +69,7 @@ Risk: items 2 and 3 (issue of tokens, permissions, a new contract interface used
 - L3 2026-12-20: considered for the add-on that comes back: a function to record the removal, and an id of the last notice. The first still depends on somebody calling it, and the second cannot tell a failed notice from a removal. Amounts at zero give the same result with no extra code.
 - L4 2026-12-20, T1: 29 tests in `test/CommunityTokenAddon.t.sol` over the real SBT, AccessManager, Timelock, engagements with jury, credentials, cohorts, router and store. RED against a contract with the same functions and no behavior: 25 failed, the 4 that passed say that nothing is paid. GREEN: 29 of 29. Full Foundry suite: 1557 passed, 0 failed, 2 skipped.
 - L5 2026-12-20, gas of a notice with every slot cold, against a limit of 200,000: 99,327 for the first payment of the token, 59,527 for a holder with balance, 89,742 for a new holder after 1,000 changes of the amount. The data read from the SBT has a fixed size, so a long description does not change it.
+- L6 2026-12-20, T2: after `pnpm hh:compile --force` only the bundle of the new contract was missing; the 36 existing ones are equal. The permission matrix lists `setAmount` as not wired by the deploy flow, so it keeps the default of the AccessManager.
+- L7 2026-12-20, T3: the token is recognized by its code: the bundled runtime code with the address of the SBT contract of this community in the place of the immutable, metadata aside. Compared also with the code of a token deployed on a local Hardhat network from the bundle. The proposal builder uses the token only when exactly one is installed; with two, the panel gives the data of the call instead.
+- L8 2026-12-20, T3 evidence: the tests of the Manager were written before the panel, but they need the ABI and the bundle, so they first ran with the code in place and there is no RED run of them. Instead, the code was broken on purpose: allowlist entry removed, two tokens accepted, code not checked, and the three conditions of the installation ignored one by one. Each one fails a test. The tests of the installation had to be made stricter for that.
+- L9 2026-12-20: web unit tests 2895 passed, 0 failed; web `tsc` 21 errors, all known.

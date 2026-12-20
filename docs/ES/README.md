@@ -32,6 +32,7 @@ El producto canónico es el sistema de contratos. La administración web y el in
 
 | Documento | Descripción |
 |-----------|-------------|
+| [addons/CommunityToken.md](./addons/CommunityToken.md) | Token de la comunidad: un ERC20 que se emite cuando se aprueba una acción valiosa, sin respaldo ni tope |
 | [addons/Ration.md](./addons/Ration.md) | Créditos de ración: un módulo a medida que una comunidad puede construir sobre la tienda |
 
 ### Documentación de Contratos (páginas por contrato)
