@@ -5,6 +5,8 @@ import {
   assertSafeConfig,
   buildSetupData,
   loadSafeConstants,
+  SAFE_GUARD_SLOT,
+  SAFE_MODULE_GUARD_SLOT,
   predictSafeAddress,
   provisionTreasurySafe,
   treasurySaltNonce,
@@ -88,6 +90,22 @@ describe("Safe provisioning library (SHI-245)", function () {
     const again = await provisionTreasurySafe({ signer, infra: i, codeHashes: await hashesOf(i), communityId: 7, owners: [owner], threshold: 1 });
     expect(again).to.deep.equal({ safe: predicted, created: false });
     expect(await ethers.provider.getTransactionCount(owner), "rerun sends no transaction").to.equal(nonceBefore);
+  });
+
+  it("SHI-349: never reuses a Safe with a guard: it belongs to another community or to a run that stopped", async () => {
+    const { infra: i, signer } = await infra();
+    const owner = await signer.getAddress();
+    const provision = async () => provisionTreasurySafe({ signer, infra: i, codeHashes: await hashesOf(i), communityId: 8, owners: [owner], threshold: 1 });
+    const guarded = async (install: "setGuard" | "setModuleGuard") => {
+      const { safe } = await provision();
+      await ethers.provider.send("hardhat_setStorageAt", [safe, install === "setGuard" ? SAFE_GUARD_SLOT : SAFE_MODULE_GUARD_SLOT, ethers.zeroPadValue(owner, 32)]);
+      return safe;
+    };
+    const used = [await guarded("setGuard"), await guarded("setModuleGuard")];
+    const fresh = await provision();
+    expect(fresh.created).to.equal(true);
+    expect(new Set([...used, fresh.safe]).size).to.equal(3);
+    expect(await provision()).to.deep.equal({ safe: fresh.safe, created: false });
   });
 
   it("fails when the predicted address already holds a Safe with another owner set", async () => {

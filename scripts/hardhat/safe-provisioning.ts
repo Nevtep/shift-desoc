@@ -70,9 +70,13 @@ export function loadSafeConstants(chainId: number | bigint, file?: string): Safe
   };
 }
 
-/** Salt nonce of the community treasury Safe: uint256(keccak256(abi.encode(communityId, "treasury"))). */
-export function treasurySaltNonce(communityId: number | bigint): bigint {
-  return BigInt(keccak256(AbiCoder.defaultAbiCoder().encode(["uint256", "string"], [communityId, "treasury"])));
+/**
+ * Salt nonce of the community treasury Safe: uint256(keccak256(abi.encode(communityId, "treasury"))), and with the number
+ * of the attempt at the end when the Safes of the earlier ones are already in use.
+ */
+export function treasurySaltNonce(communityId: number | bigint, attempt = 0): bigint {
+  const [types, values] = attempt === 0 ? [[], []] : [["uint256"], [attempt]];
+  return BigInt(keccak256(AbiCoder.defaultAbiCoder().encode(["uint256", "string", ...types], [communityId, "treasury", ...values])));
 }
 
 export function buildSetupData(owners: string[], threshold: number, fallbackHandler: string): string {
@@ -148,11 +152,18 @@ export async function assertSafeInfraCodeHashes(provider: any, infra: SafeInfra,
   }
 }
 
+async function hasGuard(provider: any, safe: string): Promise<boolean> {
+  const words: string[] = await Promise.all([SAFE_GUARD_SLOT, SAFE_MODULE_GUARD_SLOT].map((slot) => provider.getStorage(safe, slot)));
+  return words.some((word) => BigInt(word) !== 0n);
+}
+
 export type ProvisionResult = { safe: string; created: boolean };
 
 /**
  * Creates (or reuses) the community treasury Safe at its deterministic address. Creation callback is address(0).
  * When code already exists, the Safe is VERIFIED before reuse: any mismatch throws.
+ * A Safe with a guard is never reused. Only its owner can install one, so it belongs to a run that stopped, or to a
+ * community of another registry, where the ids start again. It stays as it is, and the next salt gives a new Safe.
  */
 export async function provisionTreasurySafe(args: {
   signer: any;
@@ -168,8 +179,14 @@ export async function provisionTreasurySafe(args: {
   const provider = signer.provider;
   await assertSafeInfraCodeHashes(provider, infra, args.codeHashes);
   const setup = buildSetupData(owners, threshold, infra.fallbackHandler);
-  const nonce = treasurySaltNonce(communityId);
-  const predicted = await predictSafeAddress(provider, infra, setup, nonce);
+  let attempt = 0;
+  let nonce = treasurySaltNonce(communityId);
+  let predicted = await predictSafeAddress(provider, infra, setup, nonce);
+  while (await hasGuard(provider, predicted)) {
+    console.log(`ℹ️  The Safe ${predicted} already has a guard of another deploy. It is not touched: this community gets a new one.`);
+    nonce = treasurySaltNonce(communityId, ++attempt);
+    predicted = await predictSafeAddress(provider, infra, setup, nonce);
+  }
   const expectation: SafeExpectation = { singleton: infra.safeL2, owners, threshold, fallbackHandler: infra.fallbackHandler };
   if ((await provider.getCode(predicted)) !== "0x") {
     await assertSafeConfig(provider, predicted, expectation);

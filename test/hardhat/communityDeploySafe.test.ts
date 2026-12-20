@@ -12,7 +12,7 @@ import {
 } from "../../scripts/hardhat/community-deploy-lib";
 import { createSafeWrapReader } from "../../apps/web/lib/treasury/chain-readers";
 import { buildRouterWithdrawAction } from "../../apps/web/lib/treasury/spend-builder";
-import { SafeInfra, buildSetupData, completeSafeHandoff, execAsOwner, installTreasuryGuard, predictSafeAddress, provisionTreasurySafe, treasurySaltNonce } from "../../scripts/hardhat/safe-provisioning";
+import { SafeInfra, buildSetupData, completeSafeHandoff, execAsOwner, predictSafeAddress, treasurySaltNonce } from "../../scripts/hardhat/safe-provisioning";
 
 const { ethers } = hre;
 const ART = "@safe-global/safe-smart-account/build/artifacts/contracts";
@@ -468,33 +468,6 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
       error = e;
     }
     expect(String(error)).to.match(/missing TREASURY_GUARDIAN_ROLE/);
-  });
-
-  it("a rerun after an interrupted guard install stops early with the recovery path (no half stack)", async function () {
-    const first = await deploy({ initialMembershipTokens: 0n });
-    const [signer] = await ethers.getSigners();
-    const nextId = first.communityId + 1;
-    const { safe } = await provisionTreasurySafe({
-      signer,
-      infra: first.config.safeInfra!,
-      codeHashes: first.config.safeInfra!.codeHashes,
-      communityId: nextId,
-      owners: [first.deployer],
-      threshold: 1,
-    });
-    // the interrupted run got as far as installing ITS guard on the deterministic Safe
-    await installTreasuryGuard({ signer, safe, guard: first.addresses.treasuryGuard! });
-    const registry = await ethers.getContractAt("CommunityRegistry", first.addresses.communityRegistry);
-    const before = await registry.communityCount?.().catch(() => undefined);
-    let error: unknown;
-    try {
-      await deployCommunityStack({ ...first.config, initialMembershipTokens: 0n });
-    } catch (e) {
-      error = e;
-    }
-    expect(String(error)).to.match(/interrupted earlier run/);
-    expect(String(error)).to.match(/Resume that run/);
-    if (before !== undefined) expect(await registry.communityCount()).to.equal(before);
   });
 
   it("derives the Safe from the community id (deterministic address)", async function () {

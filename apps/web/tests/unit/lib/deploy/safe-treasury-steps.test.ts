@@ -73,6 +73,24 @@ describe("provisionTreasurySafeStep (SHI-245)", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it.each(["0x4a20", "0xb104"])("SHI-349: leaves a Safe with a guard (%s) alone and creates another one for the community", async (guardSlot) => {
+    const { client } = fakeClient({});
+    const first = await predicted(client as never);
+    const second = await predictSafeAddress(client as never, INFRA, buildSetupData([DEPLOYER], 1, INFRA.fallbackHandler), treasurySaltNonce(5, 1));
+    const created = new Set([first]);
+    const infra = client.getBytecode.getMockImplementation()!;
+    client.getBytecode.mockImplementation(async (args) => (created.has(args.address) ? "0x6004" : infra(args)));
+    const storage = client.getStorageAt.getMockImplementation()! as (args: { slot: string }) => Promise<string>;
+    client.getStorageAt.mockImplementation((async ({ address, slot }: { address: string; slot: string }) =>
+      address === first && slot.startsWith(guardSlot) ? word(TIMELOCK) : storage({ slot })) as never);
+    const write = vi.fn(async () => void created.add(second));
+    const provision = () =>
+      provisionTreasurySafeStep({ publicClient: client as never, write, deploy: vi.fn(), connected: DEPLOYER }, { infra: INFRA, codeHashes: HASHES, communityId: 5n });
+    expect(await provision()).toEqual({ safe: second, created: true });
+    expect(await provision()).toEqual({ safe: second, created: false });
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses a pre-deployed Safe owned by someone else, before sending anything", async () => {
     const { client, safeAddress } = fakeClient({ safeExists: true, owners: ["0x9999999999999999999999999999999999999999"] });
     safeAddress.value = await predicted(client as never);

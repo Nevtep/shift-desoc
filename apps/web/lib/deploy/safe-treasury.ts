@@ -76,9 +76,17 @@ export function loadSafeConstants(chainId: number): SafeChainConstants {
   };
 }
 
-/** Salt nonce of the community treasury Safe: uint256(keccak256(abi.encode(communityId, "treasury"))). */
-export function treasurySaltNonce(communityId: number | bigint): bigint {
-  return BigInt(keccak256(encodeAbiParameters([{ type: "uint256" }, { type: "string" }], [BigInt(communityId), "treasury"])));
+/**
+ * Salt nonce of the community treasury Safe: uint256(keccak256(abi.encode(communityId, "treasury"))), and with the number
+ * of the attempt at the end when the Safes of the earlier ones are already in use.
+ */
+export function treasurySaltNonce(communityId: number | bigint, attempt = 0): bigint {
+  const base = [{ type: "uint256" }, { type: "string" }] as const;
+  const encoded =
+    attempt === 0
+      ? encodeAbiParameters(base, [BigInt(communityId), "treasury"])
+      : encodeAbiParameters([...base, { type: "uint256" }], [BigInt(communityId), "treasury", BigInt(attempt)]);
+  return BigInt(keccak256(encoded));
 }
 
 export function buildSetupData(owners: readonly `0x${string}`[], threshold: number, fallbackHandler: `0x${string}`): `0x${string}` {

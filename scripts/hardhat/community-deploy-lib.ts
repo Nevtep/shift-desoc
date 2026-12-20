@@ -34,7 +34,6 @@ import {
   completeSafeHandoff,
   installTreasuryGuard,
   assertSafeInfraCodeHashes,
-  SAFE_GUARD_SLOT,
   loadSafeConstants,
   provisionTreasurySafe,
 } from "./safe-provisioning";
@@ -277,7 +276,7 @@ export type CommunityModuleAddresses = {
   projectFactory: string;
 };
 
-const DEPLOYMENTS_DIR = path.join(process.cwd(), "deployments");
+const deploymentsDir = () => path.join(process.cwd(), "deployments");
 const LEGACY_MODE_ENV_FLAGS = [
   "SHIFT_ENABLE_LEGACY_DEPLOY",
   "SHIFT_ENABLE_BACKFILL",
@@ -441,11 +440,11 @@ function networkName(): string {
 }
 
 function deploymentsPathFor(net: string): string {
-  return path.join(DEPLOYMENTS_DIR, `${net}.json`);
+  return path.join(deploymentsDir(), `${net}.json`);
 }
 
 function latestDeploymentsPath(): string {
-  return path.join(DEPLOYMENTS_DIR, "latest.json");
+  return path.join(deploymentsDir(), "latest.json");
 }
 
 export function loadDeploymentFile(net = networkName()): DeploymentJson | null {
@@ -464,8 +463,8 @@ export function loadDeploymentFile(net = networkName()): DeploymentJson | null {
 }
 
 export function saveDeploymentFile(payload: DeploymentJson, net = networkName()): void {
-  if (!fs.existsSync(DEPLOYMENTS_DIR)) {
-    fs.mkdirSync(DEPLOYMENTS_DIR, { recursive: true });
+  if (!fs.existsSync(deploymentsDir())) {
+    fs.mkdirSync(deploymentsDir(), { recursive: true });
   }
 
   const normalized: DeploymentJson = {
@@ -888,17 +887,6 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
       txOverrides,
     }));
     config = { ...config, treasuryVault: treasurySafe };
-    // An interrupted earlier run leaves a guard installed on this (deterministic) Safe that belongs to a stack that
-    // was never registered. A fresh stack cannot replace it without an announced admin op, so stop here, before
-    // deploying anything, with the recovery path spelled out.
-    const installedGuard = ethers.getAddress("0x" + (await ethers.provider.getStorage(treasurySafe, SAFE_GUARD_SLOT)).slice(-40));
-    if (installedGuard !== ethers.ZeroAddress) {
-      throw new Error(
-        `Treasury Safe ${treasurySafe} (community ${nextCommunityId}) already has guard ${installedGuard} installed by an interrupted earlier run. ` +
-          `Resume that run from its deployment record (deployments/*.json) instead of redeploying, or, if it is abandoned, ` +
-          `announce and execute setGuard/setModuleGuard on the Safe through that guard before retrying.`,
-      );
-    }
   }
 
   const membershipToken = await deploy<any>(
