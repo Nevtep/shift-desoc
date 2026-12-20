@@ -29,7 +29,7 @@ Marks: **[owner]** decided by the owner; **[design]** chosen while writing this 
   - The funder cannot take their own offer.
   - The worker can give the task back. Holding a task ends when it is delivered, given back or reopened.
 - S9 [design] Open offers are for members, because the limit of one task per person means nothing if anyone can take them with new wallets.
-- S10 [design] Someone who gave back, missed the deadline or was rejected cannot take the same offer again unless they are the chosen worker.
+- S10 [design] Someone who gave back, missed the deadline or was rejected cannot take the same offer again unless the funder chooses them again after that. Without that step a chosen worker could renew the deadline forever and the funder would never get the money back.
 
 ### Deliver
 
@@ -65,7 +65,7 @@ Marks: **[owner]** decided by the owner; **[design]** chosen while writing this 
 
 - S24 The indexer discovers the module, projects offers with their full history, and serves list and detail endpoints.
 - S25 The Manager lets a person list and open offers, publish (member, or treasury proposal with approve plus publish), take, give back, deliver from their submitted engagement, accept, object with evidence, settle, reopen and cancel. Each action shows only when it can work, and the next step, its date and who can do it are visible.
-- S26 Before taking, the Manager warns when the action type's cooldown or limit of open engagements would stop the worker from submitting.
+- S26 When treasury spending limits are on, the Manager says before proposing that funding an offer uses twice its amount of the period's limit, because the treasury guard counts the approval and the transfer. Before taking, the Manager warns when the action type's cooldown or limit of open engagements would stop the worker from submitting.
 - S27 The review period is shown and editable with the other parameters. Texts in Spanish and English.
 
 ### Documentation
@@ -78,12 +78,14 @@ Several winners, partial payments, tips, applications on-chain, an on-chain link
 
 ## Accepted limits
 
+- A funder who is also a verifier can be drawn for the jury. They cannot block the payment alone: the appeal panel never includes an original juror.
+- If the token refuses the recipient, that offer waits and can be retried. Other offers are not affected.
 - If governance deactivates the action type after someone took the task, they cannot submit and the offer reopens unpaid.
 - Nothing notifies the contract when a jury resolves, so someone has to send the review, settle and reopen transactions. All three are open to anyone.
 
 ## Tasks
 
-- [ ] T1 (S1, S4-S23) contract, interface, ParamController bounds and Foundry tests. High risk: its own commit. Route: delegated (long parent session).
+- [x] T1 (S1, S4-S23) contract, interface, ParamController bounds and Foundry tests. High risk: its own commit. Route: delegated (long parent session). Commit 04e21ee9.
 - [ ] T2 (S2, S3, S7) layer factory, deploy scripts, wizard, roles, access matrix, allowlists, ABIs, bundles, verification. Route: delegated after T1.
 - [ ] T3 (S24) indexer. Route: delegated after T2.
 - [ ] T4 (S25-S27) Manager. Route: delegated, in parallel with T3 once the API shape is fixed.
@@ -99,5 +101,6 @@ Several winners, partial payments, tips, applications on-chain, an on-chain link
 - L1 (2026-12-19, owner): "profundizá sobre las ofertas de trabajo puntual (SHI-337) y separar Engagements en dos. Las dos tocan contratos, no quiero tener que hacer mas redeploy mas adelante. porque separar engagement y porque no hariamos ahora las one shot?" The flow quoted in S4, S8, S11, S14 and S15 was proposed, and the owner answered: "Sí, sumalas".
 - L2 (2026-12-19): told the owner that S6 and the fee rule of S15 follow the store and investment rounds unless they say otherwise.
 - L3 (2026-12-19): mapped the precedents. Money and arbitrator follow `InvestmentCohortManager`; permissions follow `CommerceDisputes`; registration follows `MembershipInvites`.
+- L4 (2026-12-20): T1 done. RED: 70 of 73 tests failed against a stub. GREEN: 68 WorkOffers, 2 ParamController and 3 guard tests; full `forge test` 1452 passed, 0 failed, 1 skipped. Deployed size 15,594 bytes. S10 corrected after the implementer showed that the first wording could hold the money forever.
 
 Risk: high. Items 1, 2 and 3: escrowed money, roles and a new public contract. Independent verifier required.
