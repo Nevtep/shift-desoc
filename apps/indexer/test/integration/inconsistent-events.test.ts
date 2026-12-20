@@ -2,11 +2,12 @@ import { createClient, custom, encodeAbiParameters, encodeFunctionResult, keccak
 import { readContract as readWithViem } from "viem/actions";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { drafts, emitterMappingActive, investmentRounds, marketplaceOrders, paramChanges, requests, roundMilestones, treasurySafeAddresses, unmappedEmitterAlerts, valuableActions } from "../../ponder.schema";
+import { cohortInvestors, cohorts, comments, drafts, emitterMappingActive, investmentRounds, marketplaceOrders, paramChanges, requests, roundMilestones, treasurySafeAddresses, unmappedEmitterAlerts, valuableActions } from "../../ponder.schema";
 import { ALICE, MODULE, ZERO, abiOf, createChain } from "../support/chain-events";
 import { createRealStore } from "../support/real-store";
 
 import "../../src/commerce/marketplace-handlers";
+import "../../src/economy/cohort-handlers";
 import "../../src/economy/round-handlers";
 import "../../src/index";
 import "../../src/params/param-handlers";
@@ -131,6 +132,45 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       expect(once).toEqual([expect.objectContaining({ requestId: 1 })]);
       await chain.replay();
       expect(await store.rows(requests)).toEqual(once);
+    });
+  });
+
+  describe("an id beyond the last one its column holds: every event of the item is skipped", () => {
+    const LAST = 2n ** 31n - 1n;
+    const tooLarge = [LAST + 1n, LAST + 2n, 2n ** 256n - 1n];
+
+    test("a request, also as the subject of a comment", async () => {
+      await chain.register("requestHub");
+      for (const requestId of [...tooLarge, LAST]) {
+        await request(requestId, { title: String(requestId) });
+        await closeRequest(requestId);
+      }
+      const comment = (commentId: bigint, requestId: bigint) => chain.send("RequestHub:CommentPosted", { requestId, commentId, author: ALICE, cid: "c", parentCommentId: 0n });
+      await comment(1n, LAST + 1n);
+      await comment(2n, LAST);
+      expect(await store.rows(requests)).toEqual([expect.objectContaining({ id: `1:${LAST}`, requestId: Number(LAST), cid: `ipfs://${LAST}`, status: "ARCHIVED" })]);
+      expect(await store.rows(comments)).toEqual([expect.objectContaining({ commentId: 2, requestId: Number(LAST) })]);
+      expect(logged).toHaveBeenCalledTimes(2 * tooLarge.length + 1);
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining("event skipped"), expect.objectContaining({ event: "RequestHub:RequestCreated", reason: expect.stringContaining("requestId") }));
+    });
+
+    test("a cohort", async () => {
+      await chain.register("cohortRegistry");
+      for (const cohortId of [...tooLarge, LAST]) {
+        await chain.send("CohortRegistry:CohortCreated", { communityId: 1n, cohortId, projectId: 1n, shareBps: 1, targetRoiBps: 1, targetAmount: 1n, minAmount: 1n, termsHash: BYTES32 });
+        await chain.send("CohortRegistry:InvestmentAdded", { cohortId, investor: ALICE, amount: 5n, tokenId: 1n });
+      }
+      expect(await store.rows(cohorts)).toEqual([expect.objectContaining({ cohortId: Number(LAST), raised: 5n })]);
+      expect(await store.rows(cohortInvestors)).toEqual([expect.objectContaining({ cohortId: Number(LAST), invested: 5n })]);
+      expect(logged).toHaveBeenCalledTimes(2 * tooLarge.length);
+    });
+
+    test("a community, named by a contract that nobody registered", async () => {
+      await request(1n, { communityId: LAST + 1n });
+      await chain.send("TreasuryPolicyGuard:TreasuryUnpaused", { communityId: LAST + 1n, by: ALICE });
+      expect(await store.rows(requests)).toEqual([]);
+      expect(logged).toHaveBeenCalledTimes(1); // no row can have that key, so the guard is unknown and leaves the usual alert
+      expect(await store.rows(unmappedEmitterAlerts)).toHaveLength(1);
     });
   });
 

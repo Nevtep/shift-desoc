@@ -9,6 +9,7 @@ import {
   investorApprovalContracts,
   investorApprovals,
   positions,
+  positionTypes,
   proposals,
   requests,
   workOfferEvents,
@@ -152,11 +153,11 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
   });
 
   describe("number out of range", () => {
-    test("an integer is stored as the largest one, and later events still find the row", async () => {
-      await request({ requestId: UINT256_MAX });
-      await send("RequestHub:RequestStatusChanged", { requestId: UINT256_MAX, newStatus: 1, moderator: ALICE });
-      expect(await store.rows(requests)).toEqual([expect.objectContaining({ requestId: INTEGER_MAX, status: "FROZEN" })]);
-      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("RequestHub:RequestCreated"), expect.anything());
+    test("an amount is stored as the largest one", async () => {
+      await register("positionManager");
+      await send("PositionManager:PositionTypeDefined", { roleTypeId: BYTES32, communityId: 1n, points: 2 ** 32 - 1, membershipGrant: 0n, active: true });
+      expect(await store.rows(positionTypes)).toEqual([expect.objectContaining({ points: INTEGER_MAX })]);
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("PositionManager:PositionTypeDefined"), expect.anything());
     });
 
     test.each([
@@ -178,7 +179,7 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
   });
 
   test("the same events twice give the same rows", async () => {
-    await request({ requestId: UINT256_MAX, cid: "ipfs://a\u0000b", tags: ["x\u0000y"] });
+    await request({ cid: "ipfs://a\u0000b", tags: ["x\u0000y"] });
     await issueCredential();
     await revokeCredential("plagia\u0000rism");
     const all = async () => [await store.rows(requests), await store.rows(credentials)];

@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull, like, lte } from "@ponder/core";
 
 import { emitterMappingWindows } from "../../ponder.schema";
+import { checkId } from "../store/ids";
 
 export type Window = typeof emitterMappingWindows.$inferSelect;
 
@@ -28,6 +29,7 @@ export const windowsOfEmitter = async (db: any, emitter: string, blockNumber: bi
 /** The windows still open for a role in a community: from the registry, or claimed. */
 export const openWindowsOfRole = async (db: any, kind: "open" | "claim", communityId: number, moduleKey: string): Promise<Window[]> => {
   if (typeof db.__getEmitterWindows === "function") return [];
+  checkId("communityId", communityId);
   return db.sql
     .select()
     .from(emitterMappingWindows)

@@ -65,7 +65,9 @@ A contract can emit values that Postgres does not store, and one failed write st
 Handlers import `ponder` from `src/ponder.ts`, never from `@/generated`. It does this for every handler:
 
 - Removes the null character from the texts of the event, of `readContract` answers and of what the handler writes.
-- Stores the closest value when a number or a date does not fit its column, and logs a warning. Dates end in 9999.
+- Stores the closest value when an amount or a date does not fit its column, and logs a warning. Dates end in 9999.
+- Skips the event when an id does not fit (see below): the closest id is another item. An integer column holds an id unless
+  `src/store/ids.ts` lists it as an amount; `test/unit/ids.test.ts` asks to decide about a new one.
 
 `test/integration/unstorable-values.test.ts` sends such events to Ponder's own stores over an in-memory Postgres.
 
@@ -75,7 +77,7 @@ Any community admin can register any contract, and its events can say anything. 
 
 - An event writes all its rows or none. Ponder 0.7 has no transaction for one event, so `src/store/event-rows.ts` holds its
   rows in memory until the handler ends well. Handlers read with SQL only tables that the same event has not written.
-- A wrong event is skipped: it changes a row that does not exist, gives a required column no value, throws
+- A wrong event is skipped: it changes a row that does not exist, names an id above 2,147,483,647, gives a required column no value, throws
   `InconsistentEvent`, or its contract refuses a read.
 - Any other failure (the node, a rate limit, the database, a mistake in a handler) stops the indexer, which reads the event
   again when it restarts. `src/rpc/contract-refusal.ts` tells a refusal from a failure of the node.
