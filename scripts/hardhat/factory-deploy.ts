@@ -440,6 +440,7 @@ async function main() {
     await getCreationCode("WorkOffers"),
   ];
 
+  const juryRandomnessCreationCode = await getCreationCode("JuryRandomness");
   await sendTxWithProgress("CoordinationLayerFactory.deployLayer", () =>
     coordinationFactory.deployLayer(
       nextCommunityId,
@@ -453,7 +454,7 @@ async function main() {
       coordinationCreationCodes[1],
       coordinationCreationCodes[2],
       coordinationCreationCodes[3],
-      { creationCode: await getCreationCode("JuryRandomness"), ...juryVrf },
+      { creationCode: juryRandomnessCreationCode, ...juryVrf },
       txOverrides,
     )
   );
