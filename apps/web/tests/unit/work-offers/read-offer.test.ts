@@ -90,9 +90,10 @@ describe("readOfferState: the offer's own contract says what is possible", () =>
   });
 
   it.each([
-    ["no jury yet", engagement({ jurors: [] }), { isFinal: false }, { phase: "drawing" }],
+    ["no jury yet", engagement({ jurors: [] }), { isFinal: false }, { phase: "drawing", until: NOW + DAY }],
     ["voting", engagement(), { isFinal: false }, { phase: "voting", until: NOW + DAY }],
-    ["the vote expired", engagement({ deadline: NOW - 1 }), { isFinal: false }, { phase: "expired" }],
+    ["the vote expired", engagement({ deadline: NOW - 1 }), { isFinal: false }, { phase: "expired", noJury: false }],
+    ["no jury in time", engagement({ jurors: [], deadline: NOW - 1 }), { isFinal: false }, { phase: "expired", noJury: true }],
     ["approved", engagement({ status: 1, resolved: true }), { isFinal: true }, { phase: "final", approved: true }],
     ["rejected, can appeal", engagement({ status: 2, resolved: true }), { isFinal: false, appealOf: 0n, resolvedAt: BigInt(NOW - 5), APPEAL_WINDOW: 100n }, { phase: "appealOpen", until: NOW + 95 }],
     ["appealed", engagement({ status: 2, resolved: true }), { isFinal: false, appealOf: 3n, resolvedAt: BigInt(NOW - 5), APPEAL_WINDOW: 100n }, { phase: "appealed" }],

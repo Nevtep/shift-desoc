@@ -1,4 +1,5 @@
 import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
+import { deployMockVrfWrapper } from "../../scripts/hardhat/local-vrf-wrapper";
 import { expect } from "chai";
 import hre from "hardhat";
 import {
@@ -21,6 +22,7 @@ describe("Community deploy dry-run", function () {
     config.communityName = "DryRun Community";
     config.treasuryVault = deployer.address;
     config.treasuryStableToken = await deployStableToken(deployer);
+    config.juryVrfWrapper = await deployMockVrfWrapper(deployer);
     config.supportedTokens = [deployer.address];
 
     const { communityId, addresses } = await deployCommunityStack(config);

@@ -101,6 +101,14 @@ export default createConfig({
     ShiftGovernor: makeFactoryContract("ShiftGovernor.json"),
     Engagements: makeFactoryContract("Engagements.json"),
     VerifierManager: makeFactoryContract("VerifierManager.json"),
+    // Source of the random numbers of the juries. Each request names the contract it used, which still answers after the
+    // community replaces it. Index its events on any address and let the handler accept only a request that Engagements
+    // announced. AuthorityUpdated is dropped for the same reason as on the guard.
+    JuryRandomness: {
+      network,
+      abi: loadAbi("JuryRandomness.json").filter((item: any) => !(item?.type === "event" && item?.name === "AuthorityUpdated")),
+      startBlock,
+    },
     VerifierElection: makeFactoryContract("VerifierElection.json"),
     VerifierPowerToken1155: makeFactoryContract("VerifierPowerToken1155.json"),
     ValuableActionRegistry: makeFactoryContract("ValuableActionRegistry.json"),

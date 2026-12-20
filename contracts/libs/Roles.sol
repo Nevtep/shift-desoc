@@ -37,6 +37,12 @@ library Roles {
     /// @dev Opens an investor objection window for a new currency (InvestorApproval.openObjection): the Marketplace
     uint64 public constant INVESTOR_APPROVAL_OBJECTION_ROLE = 22;
 
+    /// @dev Requests the random number of a jury (JuryRandomness.request): Engagements
+    uint64 public constant JURY_RANDOMNESS_CALLER_ROLE = 23;
+
+    /// @dev Assigns a jury with its random number (Engagements.assignJury): JuryRandomness. A replaced one keeps it to finish
+    uint64 public constant ENGAGEMENTS_JURY_ASSIGNER_ROLE = 24;
+
     // CommunityRegistry roles (bytes32) kept here for single-source-of-truth
     bytes32 public constant COMMUNITY_GOVERNANCE_ROLE = keccak256("GOVERNANCE_ROLE");
     bytes32 public constant COMMUNITY_MODERATOR_ROLE = keccak256("MODERATOR_ROLE");

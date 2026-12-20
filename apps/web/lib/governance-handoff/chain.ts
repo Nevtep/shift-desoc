@@ -22,7 +22,6 @@ import type { AuthorityMode, DeploymentRunAddresses, VerificationCheckResult } f
 import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../deploy/verification";
 import coordinationLayerFactoryArtifact from "../../abis/CoordinationLayerFactory.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
-import { readSelectorBindingCheck } from "./bindings";
 import type { ArbitratorKind, HandoffAddresses, HandoffChainState, HandoffStep } from "./plan";
 
 type Address = `0x${string}`;
@@ -164,21 +163,15 @@ async function defaultReadWiring(
   const workOffers = await readExtensionModule(publicClient, addresses.communityRegistry, ctx.communityId, WORK_OFFERS_KEY).catch(
     () => undefined,
   );
+  // Every module it has, so the snapshot reads all their functions (the canonical access matrix).
+  const present = Object.fromEntries(Object.entries(m).filter(([, address]) => address));
   const run = {
+    ...present,
     accessManager: addresses.accessManager,
     membershipToken: addresses.membershipToken,
     timelock: addresses.timelock,
     governor: addresses.governor,
-    ...(m.storeCatalog ? { storeCatalog: m.storeCatalog } : {}),
-    ...(m.positionSanctions ? { positionSanctions: m.positionSanctions } : {}),
-    ...(m.sbtPermissions ? { sbtPermissions: m.sbtPermissions } : {}),
-    ...(m.treasuryAdapter ? { treasuryAdapter: m.treasuryAdapter } : {}),
-    ...(m.marketplace ? { marketplace: m.marketplace } : {}),
-    ...(m.positionManager ? { positionManager: m.positionManager } : {}),
     ...(m.engagementsManager ? { engagements: m.engagementsManager } : {}),
-    ...(m.credentialManager ? { credentialManager: m.credentialManager } : {}),
-    ...(m.investmentCohortManager ? { investmentCohortManager: m.investmentCohortManager } : {}),
-    ...(m.commerceDisputes ? { commerceDisputes: m.commerceDisputes } : {}),
     ...(workOffers ? { workOffers } : {}),
     ...(addresses.treasurySafe
       ? { treasurySafe: addresses.treasurySafe, treasuryGuard: addresses.treasuryGuard, safeHandoffHelper: addresses.safeHandoffHelper }
@@ -189,12 +182,14 @@ async function defaultReadWiring(
     ctx.chainId,
     ctx.communityId,
     run,
-    { deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true, checkAdminGrant: true },
+    {
+      deployer: ctx.wallet, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true, checkAdminGrant: true,
+      ...(ctx.formerAdmin ? { formerAdmin: ctx.formerAdmin } : {}),
+    },
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
-  // Selector bindings (canonical access matrix) are validated before the wallet drops its authority and again in the final proof.
-  const bindings = await readSelectorBindingCheck(publicClient, { ...m, ...(workOffers ? { workOffers } : {}) }, { timelockMustHoldAdmin: mode === "governance_managed" });
-  const checks = [...evaluateVerificationSnapshot(snapshot, mode), bindings];
+  // SHI-348: in admin mode the result decides if the handoff may start, so it is as strict as after it.
+  const checks = evaluateVerificationSnapshot(snapshot, mode, { beforeHandoff: true });
   if (mode !== "governance_managed") return checks;
 
   // Final proof also covers the ORIGINAL admin (creator), who may differ from the connected wallet: it must keep no authority.
@@ -218,7 +213,7 @@ async function defaultReadWiring(
     { deployer: ctx.formerAdmin, timelock: addresses.timelock, governor: addresses.governor, checkMinter: true, checkApprover: true, checkAdminGrant: true },
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
-  const FORMER_KEYS = new Set(["AUTHORITY_DEPLOYER_ADMIN", "AUTHORITY_DEPLOYER_MINTER", "AUTHORITY_DEPLOYER_APPROVER", "TIMELOCK_DEPLOYER_ADMIN"]);
+  const FORMER_KEYS = new Set(["AUTHORITY_DEPLOYER_ADMIN", "AUTHORITY_DEPLOYER_MINTER", "AUTHORITY_DEPLOYER_APPROVER", "TIMELOCK_DEPLOYER_ADMIN", "TIMELOCK_DEPLOYER_ROLES"]);
   const formerChecks = evaluateVerificationSnapshot(creatorSnapshot, mode)
     .filter((c) => FORMER_KEYS.has(c.key))
     .map((c) => ({ ...c, label: `Former admin ${ctx.formerAdmin}: ${c.label}`, ...(c.failureReason ? { failureReason: `Former admin ${ctx.formerAdmin}: ${c.failureReason}` } : {}) }));

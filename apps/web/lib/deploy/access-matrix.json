@@ -21,8 +21,36 @@
     "COMMERCE_DISPUTES_RESOLVER_ROLE": 20,
     "REVENUE_ROUTER_SANCTIONS_ROLE": 21,
     "INVESTOR_APPROVAL_OBJECTION_ROLE": 22,
+    "JURY_RANDOMNESS_CALLER_ROLE": 23,
+    "ENGAGEMENTS_JURY_ASSIGNER_ROLE": 24,
     "VPT_ELECTION_POWER_ROLE": 1001
   },
+  "_moduleRoleHolders": "The module that must hold each role, with no delay. The scripts and the Manager check this list. Not here: the optional modules (roles 16, 23 and 24), the treasury guardians and role 12, which no module holds.",
+  "moduleRoleHolders": [
+    { "role": "VERIFIER_MANAGER_CALLER_ROLE", "holder": "engagements", "who": "Engagements" },
+    { "role": "VPT_ELECTION_POWER_ROLE", "holder": "verifierElection", "who": "VerifierElection" },
+    { "role": "COHORT_REVENUE_ROUTER_ROLE", "holder": "revenueRouter", "who": "RevenueRouter" },
+    { "role": "COHORT_INVESTMENT_RECORDER_ROLE", "holder": "investmentCohortManager", "who": "InvestmentCohortManager" },
+    { "role": "REVENUE_ROUTER_POSITION_MANAGER_ROLE", "holder": "positionManager", "who": "PositionManager" },
+    { "role": "REVENUE_ROUTER_DISTRIBUTOR_ROLE", "holder": "marketplace", "who": "Marketplace" },
+    { "role": "MEMBERSHIP_TOKEN_MINTER_ROLE", "holder": "engagements", "who": "Engagements" },
+    { "role": "MEMBERSHIP_TOKEN_MINTER_ROLE", "holder": "positionManager", "who": "PositionManager" },
+    { "role": "VALUABLE_ACTION_SBT_MANAGER_ROLE", "holder": "valuableActionRegistry", "who": "ValuableActionRegistry" },
+    { "role": "VALUABLE_ACTION_SBT_MANAGER_ROLE", "holder": "positionManager", "who": "PositionManager" },
+    { "role": "VALUABLE_ACTION_SBT_MANAGER_ROLE", "holder": "investmentCohortManager", "who": "InvestmentCohortManager" },
+    { "role": "VALUABLE_ACTION_SBT_MANAGER_ROLE", "holder": "credentialManager", "who": "CredentialManager" },
+    { "role": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE", "holder": "engagements", "who": "Engagements" },
+    { "role": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE", "holder": "positionManager", "who": "PositionManager" },
+    { "role": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE", "holder": "investmentCohortManager", "who": "InvestmentCohortManager" },
+    { "role": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE", "holder": "credentialManager", "who": "CredentialManager" },
+    { "role": "VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE", "holder": "timelock", "who": "Timelock" },
+    { "role": "COMMERCE_DISPUTES_HOLDER_ROLE", "holder": "commerceDisputes", "who": "CommerceDisputes" },
+    { "role": "COMMERCE_DISPUTES_RESOLVER_ROLE", "holder": "commerceDisputes", "who": "CommerceDisputes" },
+    { "role": "STORE_CHECKOUT_CALLER_ROLE", "holder": "marketplace", "who": "Marketplace" },
+    { "role": "REVENUE_ROUTER_SANCTIONS_ROLE", "holder": "positionSanctions", "who": "PositionSanctions" },
+    { "role": "HOUSING_MARKETPLACE_CALLER_ROLE", "holder": "marketplace", "who": "Marketplace" },
+    { "role": "INVESTOR_APPROVAL_OBJECTION_ROLE", "holder": "marketplace", "who": "Marketplace" }
+  ],
   "entries": [
     {
       "target": "valuableActionRegistry",
@@ -69,7 +97,24 @@
       "role": "ADMIN",
       "signatures": [
         "updateContracts(address,address)",
-        "setVerificationAction(uint256)"
+        "setVerificationAction(uint256)",
+        "setJuryRandomness(address)"
+      ]
+    },
+    {
+      "target": "engagements",
+      "contract": "Engagements",
+      "role": "ENGAGEMENTS_JURY_ASSIGNER_ROLE",
+      "signatures": [
+        "assignJury(uint256,uint256)"
+      ]
+    },
+    {
+      "target": "juryRandomness",
+      "contract": "JuryRandomness",
+      "role": "JURY_RANDOMNESS_CALLER_ROLE",
+      "signatures": [
+        "request(uint256,uint256)"
       ]
     },
     {
@@ -91,9 +136,9 @@
       "contract": "VerifierManager",
       "role": "VERIFIER_MANAGER_CALLER_ROLE",
       "signatures": [
-        "selectJurors(uint256,uint256,uint256,bool,address)",
+        "freezeJury(uint256,uint256,address[])",
         "reportFraud(uint256,address[],string)",
-        "selectJurorsExcluding(uint256,uint256,uint256,bool,address[])"
+        "drawJury(uint256,uint256)"
       ]
     },
     {

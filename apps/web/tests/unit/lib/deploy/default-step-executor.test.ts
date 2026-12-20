@@ -5,7 +5,7 @@ import { encodeAbiParameters, encodeEventTopics } from "viem";
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
-import { boundTo } from "./community-binding-fixture";
+import { boundTo, wiredJury, grantLogs } from "./community-binding-fixture";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -59,7 +59,10 @@ function registrationReceipt(communityId: bigint) {
 }
 
 /** What a fully wired community reads back from the registry and ParamController. */
-function wiringReads(functionName: string): unknown {
+function wiringReads(functionName: string, args?: readonly unknown[]): unknown {
+  const jury = wiredJury(makeSession().deploymentAddresses)(functionName, args);
+  if (jury !== undefined) return jury;
+  if (functionName === "authority") return makeSession().deploymentAddresses.accessManager;
   if (functionName === "getCommunityModules") {
     const expected = expectedModules();
     return new Proxy({}, { get: (_t, key) => expected[key as string] ?? "0x4000000000000000000000000000000000000001" });
@@ -90,6 +93,7 @@ function makeSession() {
       draftsManager: "0x1000000000000000000000000000000000000007",
       membershipInvites: "0x1000000000000000000000000000000000000031",
       workOffers: "0x1000000000000000000000000000000000000038",
+      juryRandomness: "0x1000000000000000000000000000000000000039",
       engagements: "0x1000000000000000000000000000000000000008",
       positionManager: "0x1000000000000000000000000000000000000018",
       credentialManager: "0x1000000000000000000000000000000000000028",
@@ -187,6 +191,7 @@ describe("factory-step-executor strict staging guards", () => {
       readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
         const bound = boundTo(1n)(functionName);
         if (bound !== undefined) return bound;
+        if (functionName === "authority") return makeSession().deploymentAddresses.accessManager;
         switch (functionName) {
           case "ADMIN_ROLE":
             return 0n;
@@ -240,15 +245,16 @@ describe("factory-step-executor strict staging guards", () => {
   it("uses run-scoped addresses for FINALIZE_AUTHORITY_MODE without static lookup", async () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
+      getBytecode: vi.fn().mockResolvedValue("0x1234"),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
         if (bound !== undefined) return bound;
-        const wired = wiringReads(functionName);
+        const wired = wiringReads(functionName, args);
         if (wired !== undefined) return wired;
         // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
         if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
-          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
-          return `0x${"11".repeat(32)}`;
+          if (functionName === "hasRole") return args?.[0] !== "DEFAULT_ADMIN_ROLE" && args?.[1] === makeSession().deploymentAddresses.governor;
+          return functionName; // the id of each role
         }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "hasRole") {
@@ -280,36 +286,34 @@ describe("factory-step-executor strict staging guards", () => {
   it("revokes bootstrap coordinator admin during FINALIZE_AUTHORITY_MODE when configured", async () => {
     process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = "0x2000000000000000000000000000000000000002";
 
-    let timelockHasRoleChecks = 0;
-    let deployerHasRoleChecks = 0;
-    let coordinatorHasRoleChecks = 0;
 
+    /** Was this call sent for this account? */
+    const sent = (name: string, account: string) =>
+      writeContractAsync.mock.calls.some(([call]: any[]) => call.functionName === name && String(call.args[1]).toLowerCase() === account);
     const publicClient = {
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"])),
       getTransactionCount: vi.fn().mockResolvedValue(5n),
       readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
         const bound = boundTo(77n)(functionName);
         if (bound !== undefined) return bound;
-        const wired = wiringReads(functionName);
+        const wired = wiringReads(functionName, args);
         if (wired !== undefined) return wired;
         // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
         if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
-          if (functionName === "hasRole") return String(args?.[1]).toLowerCase() !== "0xabc1230000000000000000000000000000000000";
-          return `0x${"11".repeat(32)}`;
+          if (functionName === "hasRole") return args?.[0] !== "DEFAULT_ADMIN_ROLE" && args?.[1] === makeSession().deploymentAddresses.governor;
+          return functionName; // the id of each role
         }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "hasRole") {
           const account = String(args?.[1] ?? "").toLowerCase();
           if (account === "0x1000000000000000000000000000000000000005") {
-            timelockHasRoleChecks += 1;
-            return [timelockHasRoleChecks > 1, 0]; // false before grant, true after
+            return [args?.[0] !== 0n || sent("grantRole", account), 0]; // false before grant, true after
           }
           if (account === "0xabc1230000000000000000000000000000000000") {
-            deployerHasRoleChecks += 1;
-            return [deployerHasRoleChecks === 1, 0]; // true before revoke, false after
+            return [!sent("revokeRole", account), 0]; // true before revoke, false after
           }
           if (account === "0x2000000000000000000000000000000000000002") {
-            coordinatorHasRoleChecks += 1;
-            return [coordinatorHasRoleChecks === 1, 0]; // true before revoke, false after
+            return [!sent("revokeRole", account), 0]; // true before revoke, false after
           }
           return [false, 0];
         }

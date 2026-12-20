@@ -75,9 +75,10 @@ describe("availableActions, an offer paid by a member", () => {
   it("anyone starts the review, only once the jury's decision is final", () => {
     const offer = offerIn("DELIVERED");
     expect(availableActions(offer, facts(roles.member, { jury: { phase: "final", approved: true } }))).toEqual(["startReview"]);
-    for (const phase of ["drawing", "voting", "expired", "appealOpen", "appealed", "unknown"] as const) {
+    for (const phase of ["drawing", "voting", "appealOpen", "appealed", "unknown"] as const) {
       expect(availableActions(offer, facts(roles.member, { jury: { phase } }))).toEqual([]);
     }
+    expect(availableActions(offer, facts(roles.member, { jury: { phase: "expired", noJury: true } }))).toEqual([]);
   });
 
   it("a pause stops taking and nothing else", () => {
@@ -198,9 +199,13 @@ describe("nextSteps: what comes next, until when and who", () => {
   });
   it("DELIVERED follows the jury", () => {
     const offer = offerIn("DELIVERED");
-    expect(nextSteps(offer, f({ jury: { phase: "drawing" } }))).toEqual([{ step: "juryDraw", who: "anyone" }]);
+    expect(nextSteps(offer, f({ jury: { phase: "drawing", until: NOW + 9 } }))).toEqual([
+      { step: "juryDraw", who: "jury", until: NOW + 9 },
+      { step: "juryMissing", who: "anyone", from: NOW + 9 },
+    ]);
     expect(nextSteps(offer, f())).toEqual([{ step: "juryVote", who: "jury", until: NOW + DAY }]);
-    expect(nextSteps(offer, f({ jury: { phase: "expired" } }))).toEqual([{ step: "juryExpired", who: "anyone" }]);
+    expect(nextSteps(offer, f({ jury: { phase: "expired", noJury: false } }))).toEqual([{ step: "juryExpired", who: "anyone" }]);
+    expect(nextSteps(offer, f({ jury: { phase: "expired", noJury: true } }))).toEqual([{ step: "juryMissing", who: "anyone" }]);
     expect(nextSteps(offer, f({ jury: { phase: "appealOpen", until: NOW + 5 } }))).toEqual([
       { step: "appeal", who: "worker", until: NOW + 5 },
       { step: "startReview", who: "anyone", from: NOW + 5 },

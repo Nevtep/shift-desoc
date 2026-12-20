@@ -26,6 +26,14 @@ describe("valuable action form preview", () => {
     expect(errors.length).toBeGreaterThan(0);
   });
 
+  it.each([[3599, true], [3600, false]])("a time to vote of %i seconds is refused: %s", (verifyWindow, refused) => {
+    const errors = validateValuableActionForm({
+      title: "Review", metadataCid: "", ruleSummary: "r", evidenceSummary: "s", evidenceRequirements: "url", verificationChecklist: "", referenceLinks: "",
+      category: "ENGAGEMENT_ONE_SHOT", verifierPolicy: "JURY", membershipTokenReward: 1, jurorsMin: 1, panelSize: 1, verifyWindow, cooldownPeriod: 1,
+    });
+    expect(errors).toEqual(refused ? ["Verify window must be at least 1 hour (3600 seconds)"] : []);
+  });
+
   it("renders payload summary", () => {
     render(
       <ValuableActionSubmitPreview

@@ -61,6 +61,9 @@ export type VerificationCheckKey =
   | "WORK_OFFERS_REGISTERED"
   | "WORK_OFFERS_TREASURY_CALL"
   | "WORK_OFFERS_ARBITRATOR_SET"
+  | "JURY_PROVIDER_SET"
+  | "JURY_VRF_NETWORK"
+  | "JURY_ROLES"
   | "ADMIN_APPROVER_ROLE"
   | "REVENUE_ROUTER_TREASURY_SET"
   | "AUTHORITY_DEPLOYER_ADMIN"
@@ -68,11 +71,14 @@ export type VerificationCheckKey =
   | "AUTHORITY_BOOTSTRAP_ADMIN"
   | "AUTHORITY_DEPLOYER_MINTER"
   | "ACCESS_SELECTOR_BINDINGS"
+  | "AUTHORITY_OTHER_HOLDERS"
+  | "CHAIN_READS"
   | "AUTHORITY_DEPLOYER_APPROVER"
   | "TIMELOCK_GOVERNOR_PROPOSER"
   | "TIMELOCK_GOVERNOR_EXECUTOR"
   | "TIMELOCK_GOVERNOR_CANCELLER"
   | "TIMELOCK_DEPLOYER_ADMIN"
+  | "TIMELOCK_DEPLOYER_ROLES"
   | "FOUNDER_VOTING_POWER";
 
 export type DeploymentRunAddresses = {
@@ -88,6 +94,8 @@ export type DeploymentRunAddresses = {
   membershipInvites?: `0x${string}`;
   /** SHI-337: one-off work paid from escrow (absent in runs deployed before SHI-337). */
   workOffers?: `0x${string}`;
+  /** SHI-348: the community's Chainlink VRF provider (absent in runs deployed before SHI-348). */
+  juryRandomness?: `0x${string}`;
   engagements: `0x${string}`;
   positionManager?: `0x${string}`;
   credentialManager?: `0x${string}`;
@@ -193,6 +201,8 @@ export type VerificationCheckResult = {
   label: string;
   passed: boolean;
   failureReason?: string;
+  /** The check passed, and the reader still has to know this. Always shown. */
+  warning?: string;
   /** Set on authority-mode checks: positive = must hold ADMIN, negative = must not. */
   polarity?: "positive" | "negative";
 };
@@ -221,6 +231,8 @@ export type TimelockRoleHolders = {
   governorCanceller: boolean;
   /** The deployer must NOT keep the timelock's DEFAULT_ADMIN_ROLE after a governance handoff. */
   deployerTimelockAdmin: boolean;
+  /** SHI-348: proposer, executor or canceller roles of the deployer. The design gives it none, in either mode. */
+  deployerOtherRoles?: string[];
 };
 
 export type VerificationSnapshot = {
@@ -288,6 +300,14 @@ export type VerificationSnapshot = {
     /** Only when the run configured a work offers arbitrator (it is optional). */
     arbitratorSet?: boolean;
   };
+  /** SHI-348: what stops the community from drawing juries, read from chain. Absent when Engagements predates the provider. */
+  juryRandomness?: { provider: string[]; network: string[]; roles: string[]; historyGap?: string };
+  /** SHI-348: what differs from the access matrix (function roles, closed modules, admins and holders of the roles). */
+  accessWiring?: string[];
+  /** SHI-348: other wallets with the powers of the timelock. Read with the authority probe when the Governor is known. */
+  otherAuthority?: { problems: string[]; historyGap?: string };
+  /** SHI-348: reads the node never answered. Any check can fail because of them, so the result is not final. */
+  unansweredReads?: number;
   /** SHI-327 (R-07): does the admin wallet hold role 16? Checked in admin-managed mode only. */
   adminApprover?: { held: boolean; accessManager: string; account: string };
   /** MembershipToken totalSupply when readable (SHI-231); governance-managed needs it above zero. */

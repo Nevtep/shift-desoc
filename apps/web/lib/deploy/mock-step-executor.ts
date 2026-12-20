@@ -103,6 +103,8 @@ export async function mockReadVerificationSnapshot(
     revenueTreasurySet: true,
     commerce: { paymentTokenSet: true, paymentTokenRoutable: true, housingStockProvider: true, disputeReceiverSet: true },
     workOffers: { registered: true, treasuryCallAllowed: true },
+    juryRandomness: { provider: [], network: [], roles: [] },
+    otherAuthority: { problems: [] },
     adminApprover: { held: true, accessManager: "0x0000000000000000000000000000000000000000", account: "0x0000000000000000000000000000000000000000" },
     membershipTokenSupply: 10n ** 18n
   };
@@ -117,6 +119,7 @@ export function mockAuthorityHolders(mode: AuthorityMode): AuthorityAdminHolders
         timelock: true,
         bootstrapCoordinator: false,
         timelockRoles: {
+          deployerOtherRoles: [],
           governorProposer: true,
           governorExecutor: true,
           governorCanceller: true,

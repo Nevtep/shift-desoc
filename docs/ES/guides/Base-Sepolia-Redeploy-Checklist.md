@@ -8,8 +8,8 @@ Todas las cifras salen de un ensayo local con las mismas funciones de la librer�
 
 | Capa | Antes | Después |
 | --- | --- | --- |
-| Infra compartida (ParamController, CommunityRegistry, BootstrapCoordinator, cinco fábricas de capas) | Despliegue anterior en `deployments/base_sepolia.json` | Direcciones nuevas; las viejas se abandonan, no se actualizan. Hay que redesplegarlas: `CoordinationLayerFactory.deployLayer` tiene una firma nueva (también crea WorkOffers), y ParamController tiene el nuevo período de revisión |
-| Stack de la comunidad (28 contratos más el helper de traspaso del Safe: el catálogo de la tienda, los permisos SBT, las sanciones de posición, el InvestorApproval y WorkOffers forman parte) | Comunidad anterior | Comunidad nueva; el `communityId` sale del registro nuevo |
+| Infra compartida (ParamController, CommunityRegistry, BootstrapCoordinator, cinco fábricas de capas) | Despliegue anterior en `deployments/base_sepolia.json` | Direcciones nuevas; las viejas se abandonan, no se actualizan. Hay que redesplegarlas: `CoordinationLayerFactory.deployLayer` tiene una firma nueva (también crea WorkOffers y [JuryRandomness](../contracts/JuryRandomness.md)), y ParamController tiene el nuevo período de revisión |
+| Stack de la comunidad (30 contratos más el helper de traspaso del Safe: el catálogo de la tienda, los permisos SBT, las sanciones de posición, InvestorApproval, WorkOffers y JuryRandomness forman parte) | Comunidad anterior | Comunidad nueva; el `communityId` sale del registro nuevo |
 | Tesorería | EOA del deployer o un Safe anterior | Safe v1.5.0 (SafeL2) aprovisionado por el script, protegido por `TreasuryPolicyGuard` y con el Timelock de la comunidad como dueño tras el traspaso |
 | Indexador | Indexa el registro viejo | Debe apuntar al nuevo `CommunityRegistry` y reprocesar desde el nuevo bloque inicial |
 | Manager | Lee las direcciones compartidas viejas | Debe configurarse con las direcciones compartidas nuevas |
@@ -56,10 +56,12 @@ Defínelas en tu shell o en el `.env` sin versionar que cargan los scripts. No p
 | `INITIAL_MEMBERSHIP_TOKENS` | stack, cableado | Monto en wei acuñado al fundador. `> 0` elige **gobernanza** (traspaso al Timelock); `0` deja la comunidad administrada. |
 | `HANDOFF_TO_GOVERNANCE` | stack, cableado | Opcional `true`/`false`. `true` exige `INITIAL_MEMBERSHIP_TOKENS > 0`. |
 | `COMMUNITY_NAME`, `COMMUNITY_DESCRIPTION`, `COMMUNITY_METADATA_URI` | stack, cableado | Identidad de la comunidad. |
-| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, cableado | El token de pago de la tienda (USDC de Base Sepolia; es el token con el que se paga cada pedido del Marketplace) y los tokens aceptados. **Definí `TREASURY_STABLE_TOKEN`:** si falta, toma la dirección de la wallet del deployer, el Marketplace la conserva para siempre y VERIFY igual pasa. |
+| `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | stack, cableado | El token de pago de la tienda (USDC de Base Sepolia; es el token con el que se paga cada pedido del Marketplace) y los tokens aceptados. **Se debe definir `TREASURY_STABLE_TOKEN`:** si falta, toma la dirección de la wallet del deployer, el Marketplace la conserva para siempre y VERIFY igual pasa. |
 | `COMMERCE_ARBITRATOR` | cableado, verify | Contrato árbitro ERC-792 para los reclamos de la tienda. Si falta, no se puede reclamar ningún pedido, y después del traspaso solo lo fija una propuesta de gobernanza. |
 | `INVESTMENT_ARBITRATOR` | cableado, verify | Contrato árbitro ERC-792 opcional para los hitos de inversión (`InvestmentCohortManager.setArbitrator`). Si falta, no se pueden crear rondas con hitos (las rondas de un solo tramo sí), y después del traspaso solo lo fija una propuesta de gobernanza. Kleros V2 todavía no tiene gateway en Base: el contrato que se configure aquí **no es un jurado externo** y así debe describirse en los términos de inversión. El script rechaza una dirección sin código. |
 | `WORK_OFFERS_ARBITRATOR` | cableado, verify | Contrato árbitro ERC-792 opcional para las ofertas de trabajo (`WorkOffers.setArbitrator`). Si falta, no se puede publicar ninguna oferta de trabajo, y después del traspaso solo lo fija una propuesta de gobernanza. El script rechaza una dirección sin código. Ver "Árbitros" más abajo. |
+| `JURY_VRF_WRAPPER` | stack, cableado, verify | Opcional. El Wrapper de Chainlink, que da el número aleatorio de cada jurado. Si falta, los scripts usan la dirección configurada para la red. En una red sin dirección configurada y sin esta variable, el despliegue se detiene antes de la primera transacción. Ver [el Wrapper de cada red](../contracts/JuryRandomness.md#ajustes). |
+| `JURY_VRF_CONFIRMATIONS` | stack, cableado, verify | Opcional. Bloques que Chainlink espera antes de responder, un número entero de 0 a 200. Si falta, los scripts usan el valor configurado para la red. El contrato JuryRandomness lo conserva para siempre. |
 | `EXECUTION_DELAY`, `PROPOSAL_THRESHOLD` | stack, cableado | Retraso del timelock en segundos, y umbral. El retraso (1 día) y el período de votación (5 días) no son variables: vienen de `contracts/libs/GovernanceTiming.sol`, y `VOTING_DELAY` y `VOTING_PERIOD` ya no se leen. |
 | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD`, `VPT_METADATA_URI` | stack, cableado | Parámetros de verificación. |
 | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` | stack, cableado | Política de ingresos, en bps (0 a 10000). El tope es lo máximo de cada venta comprometido con cohortes de inversores; la parte de trabajo reparte el resto entre posiciones y tesorería. Valores por defecto `5000` y `5000`; la gobernanza puede cambiarlos después. |
@@ -77,6 +79,8 @@ export SUPPORTED_TOKENS=<dirección de USDC en Base Sepolia>
 export COMMERCE_ARBITRATOR=<dirección del contrato árbitro>   # sin definir = despliegue sin reclamos
 export INVESTMENT_ARBITRATOR=<dirección del contrato árbitro> # sin definir = despliegue sin rondas con hitos
 export WORK_OFFERS_ARBITRATOR=<dirección del contrato árbitro> # sin definir = despliegue sin ofertas de trabajo
+# export JURY_VRF_WRAPPER=<dirección del Wrapper de VRF>     # solo para reemplazar la configurada para la red
+# export JURY_VRF_CONFIRMATIONS=<bloques>                     # solo para reemplazar el valor configurado para la red
 export INVESTOR_SHARE_CAP_BPS=5000                            # valor por defecto
 export WORK_SHARE_BPS=5000                                    # valor por defecto
 unset SHIFT_ENABLE_LEGACY_DEPLOY SHIFT_ENABLE_BACKFILL SHIFT_ENABLE_MIXED_MODE                          # cualquiera de estas hace fallar todos los pasos del despliegue
@@ -126,7 +130,7 @@ En orden: `AccessManager`, el Safe (`SafeProxyFactory.createProxyWithNonce`, det
 
 Escribe el registro completo (`communityId`, todas las direcciones de módulos, más `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
-Comprobá el token de pago antes de seguir; después no se puede cambiar:
+Comprobar el token de pago antes de seguir; después no se puede cambiar:
 
 ```bash
 cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc()(address)" --rpc-url $RPC_BASE_SEPOLIA
@@ -140,7 +144,7 @@ Tiene que imprimir la dirección de USDC en Base Sepolia.
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
 ```
 
-Aplica cada fila de la matriz de acceso (`apps/web/lib/deploy/access-matrix.json`, 140 filas de selectores), otorga el rol de guardián y `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) al Marketplace, cablea los contratos de inversores (InvestorApproval fijado una vez en el CohortRegistry y en el Marketplace, el router y el cohort manager del CohortRegistry, el router del Marketplace y el árbitro de inversión cuando `INVESTMENT_ARBITRATOR` está definido), cablea las ofertas de trabajo (registra WorkOffers como módulo de extensión `workOffers`, permite `WorkOffers.publish` como llamada de la tesorería y fija su árbitro cuando `WORK_OFFERS_ARBITRATOR` está definido), acuña los tokens del fundador, vincula el guard al Timelock y, en modo gobernanza, traspasa el Safe al Timelock (`SafeHandoffHelper.completeHandoff`), transfiere el admin del registro, rota el verificador del curso de miembro de la comunidad y revoca el ADMIN del deployer. Imprime `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
+Aplica cada fila de la matriz de acceso (`apps/web/lib/deploy/access-matrix.json`, 143 filas de selectores), otorga el rol de guardián y `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) al Marketplace, cablea los contratos de inversores (InvestorApproval fijado una vez en el CohortRegistry y en el Marketplace, el router y el cohort manager del CohortRegistry, el router del Marketplace y el árbitro de inversión cuando `INVESTMENT_ARBITRATOR` está definido), cablea las ofertas de trabajo (registra WorkOffers como módulo de extensión `workOffers`, permite `WorkOffers.publish` como llamada de la tesorería y fija su árbitro cuando `WORK_OFFERS_ARBITRATOR` está definido), cablea los sorteos de jurados (rol 23 a Engagements, rol 24 a JuryRandomness y `Engagements.setJuryRandomness`; hasta entonces nadie puede enviar trabajo), acuña los tokens del fundador, vincula el guard al Timelock y, en modo gobernanza, traspasa el Safe al Timelock (`SafeHandoffHelper.completeHandoff`), transfiere el admin del registro, rota el verificador del curso de miembro de la comunidad y revoca el ADMIN del deployer. Imprime `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
 
 **3.4 VERIFY** (solo lectura)
 
@@ -182,6 +186,8 @@ SAFE=$(jq -r .addresses.treasurySafe $D);  GUARD=$(jq -r .addresses.treasuryGuar
 TL=$(jq -r .addresses.timelock $D);        AM=$(jq -r .addresses.accessManager $D)
 REG=$(jq -r .addresses.communityRegistry $D); CID=$(jq -r .communityId $D)
 DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER}
+ENG=$(jq -r .addresses.engagements $D);    JR=$(jq -r .addresses.juryRandomness $D)
+VM=$(jq -r .addresses.verifierManager $D)
 ```
 
 | Comprobación | Comando | Esperado |
@@ -205,32 +211,62 @@ DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER
 | Ofertas de trabajo registradas | `cast call $REG "extensionModules(uint256,bytes32)(address)" $CID $(cast keccak workOffers) --rpc-url $RPC` | el `workOffers` registrado |
 | La tesorería puede publicar ofertas | `TreasuryAdapter.callAllowed(<workOffers>, <selector de publish>)`; el selector es `cast sig "publish(uint256,address,uint256,uint32,address,string)"` | `true` |
 | Árbitro de ofertas de trabajo | `WorkOffers.arbitrator()` | `WORK_OFFERS_ARBITRATOR`, o cero si no está definido |
+| Sorteos de jurados: proveedor | `cast call $ENG "juryRandomness()(address)" --rpc-url $RPC` | `$JR` |
+| Sorteos de jurados: Wrapper | `cast call $JR "wrapper()(address)" --rpc-url $RPC` | el [Wrapper de la red](../contracts/JuryRandomness.md#ajustes), o `JURY_VRF_WRAPPER` |
+| Sorteos de jurados: confirmaciones | `cast call $JR "confirmations()(uint16)" --rpc-url $RPC` | el valor configurado para la red, o `JURY_VRF_CONFIRMATIONS` |
+| Sorteos de jurados: roles de Engagements | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 23 $ENG --rpc-url $RPC`, y lo mismo con `15` | `true, 0` en los dos |
+| Sorteos de jurados: rol de JuryRandomness | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 24 $JR --rpc-url $RPC` | `true, 0` |
+| Sorteos de jurados: funciones restringidas | `cast call $AM "getTargetFunctionRole(address,bytes4)(uint64)" <contrato> $(cast sig "<función>") --rpc-url $RPC`, para `$JR` `request(uint256,uint256)`, `$ENG` `assignJury(uint256,uint256)`, `$VM` `freezeJury(uint256,uint256,address[])` y `$VM` `drawJury(uint256,uint256)` | `23`, `24`, `15`, `15` |
 | Política de ingresos | `ParamController.getRevenuePolicy(cid)(uint16,uint16)` | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` (por defecto `5000`, `5000`) |
 | Interruptores de pausa | `paused()(bool)` en cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter, workOffers; `pausedUntil()(uint256)` en el guard | `false`; `0` |
 
-`verify-community-deployment.ts` exige la mayoría de estos puntos, incluido el cableado de inversores, el rol de objeción y el árbitro de inversión cuando `INVESTMENT_ARBITRATOR` está definido, el cableado de las ofertas de trabajo y su árbitro cuando `WORK_OFFERS_ARBITRATOR` está definido, además de los code hashes del guard y del helper y la rotación del verificador del curso de miembro. No comprueba los interruptores de pausa, la tesorería de `HousingManager` ni que ninguna dirección fuera de los guardianes esperados tenga el rol (es decir, tampoco la fila del deployer cuando espera `false`), así que ejecuta tú esos comandos `cast`. Tampoco comprueba las filas de selectores de la matriz de acceso ni el rol de acuñación del MembershipToken (`11`), y si ese rol falta las posiciones se asignan sin tokens y sin error: para Engagements y PositionManager ejecuta `cast call $AM "hasRole(uint64,address)(bool,uint32)" 11 <dirección del módulo> --rpc-url $RPC` (se espera `true, 0`), y revisa las filas de selectores de una comunidad en modo gobernanza con el comando de abajo (`"ok": true`). El resto son una lectura independiente de la cadena para el registro de la ejecución.
+`verify-community-deployment.ts` se detiene en el primer problema y lo nombra. Comprueba:
+
+- **Registro de despliegue:** cada módulo que lista CommunityRegistry es el del registro de despliegue y tiene código. Si la tesorería es un contrato, el registro de despliegue debe nombrarla como `treasurySafe` junto con su `treasuryGuard`; `ALLOW_MISSING_MODULES` no omite esta comprobación. Una tesorería que es una wallet no se comprueba. Un contrato se rechaza en una comunidad desplegada sin un Safe con guard (flujo anterior), que solo acepta una wallet.
+- **Funciones:** cada fila de la matriz de acceso tiene su rol en el AccessManager, ningún contrato del registro de despliegue está cerrado y solo `ADMIN_ROLE` administra cada rol.
+- **Roles:** cada módulo tiene sus roles sin demora, incluidos el de acuñación (`11`) y el rol `15` de Engagements. Nadie más tiene los roles 15, 23 y 24. Si el RPC no entrega el historial de roles, VERIFY lo advierte y revisa solo las cuentas conocidas. Lo mismo vale para el punto siguiente.
+- **Otras wallets con poder:** nadie más tiene `ADMIN_ROLE`, ni el rol de administrador, proponente o cancelador del Timelock. El mensaje nombra la wallet y el comando que revoca el rol. VERIFY falla en una comunidad en modo gobernanza y solo advierte en una administrada.
+- **Timelock:** el Governor tiene sus tres roles. El deployer tiene solo `DEFAULT_ADMIN_ROLE` en una comunidad administrada, y ninguno en una en modo gobernanza.
+- **Cableado:** inversores, ofertas de trabajo, sorteos de jurados (proveedor, Wrapper y confirmaciones), los árbitros que definas, los code hashes del guard y del helper, y el verificador del curso de miembro.
+
+El traspaso (paso 3.3 o `handoff-community-governance.ts`) comprueba los mismos puntos antes de su primera transacción y no empieza si otra wallet tiene uno de esos poderes. El asistente de despliegue y la página "Mover a gobernanza" del Manager también los comprueban. Si el nodo de la red no responde, lo dicen y piden intentarlo de nuevo; nunca siguen con algo que no pudieron leer.
+
+Los dos traspasos necesitan el historial completo de roles otorgados, porque una wallet que no aparezca en él podría conservar su poder sin que nadie lo vea:
+
+- **Manager y asistente de despliegue:** si el nodo limita el rango de una consulta, leen el historial por partes desde el bloque en que se creó el AccessManager, y muestran el progreso y los minutos que faltan. Con 500 bloques por consulta, una comunidad de una semana tarda unos 7 minutos. Si la lectura va a tardar más de 10 minutos, la pantalla lo avisa al empezar: para este paso conviene usar un RPC que entregue un rango mayor. Si la lectura se detiene, volver a intentarlo sin recargar la página sigue desde donde quedó. El traspaso se detiene si falta alguna parte. La verificación posterior, y la de una comunidad administrada, muestran en cambio una advertencia. Un nodo que limita el rango también debe conservar el estado antiguo, para encontrar ese bloque; el asistente no lo necesita para una comunidad que acaba de desplegar. Si no, hay que usar otro RPC.
+- **`handoff-community-governance.ts`:** se detiene si el RPC rechaza el historial. Para aceptarlo, primero hay que revisar a mano cada evento `RoleGranted` del AccessManager y del Timelock, y luego definir `ALLOW_UNREAD_ROLE_HISTORY=true`. `ALLOW_MISSING_MODULES` no lo acepta.
+
+No comprueba estos puntos, así que ejecuta tú sus comandos `cast`:
+
+- Los interruptores de pausa y la tesorería de `HousingManager`.
+- Si una dirección fuera de los guardianes esperados tiene el rol de guardián. Esto incluye la fila del deployer cuando espera `false`.
+- Otras cuentas que tengan los roles restantes, y funciones fuera de la matriz que hayan recibido un rol.
+
+El resto de los comandos son una lectura independiente de la cadena para el registro de la ejecución. En una comunidad en modo gobernanza, este también lee la matriz sin usar los scripts (se espera `"ok": true`):
 
 ```bash
 pnpm --filter @shift/web verify:access-wiring --rpcUrl $RPC --chain base_sepolia $(jq -r '.addresses | to_entries[] | "--\(.key) \(.value)"' $D)
 ```
 
-Después ejecuta la validación de administración en Base Sepolia de [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md). Partes de ese runbook todavía describen el token de comunidad eliminado; salteá esos pasos.
+Después ejecuta la validación de administración en Base Sepolia de [BaseSepolia-Admin-Validation-Runbook.md](BaseSepolia-Admin-Validation-Runbook.md).
 
 ## 6b. Prueba de humo de la tienda (después de VERIFY)
 
-El paso de cableado abre la tienda (`StoreCatalog.setCommunityActive(true)`). Esta prueba recorre de punta a punta la compra, la entrega y los reclamos con una oferta de prueba chica. Se hace desde el Manager; cada escritura se simula primero y avisa si tu wallet puede hacerla directamente o necesita una propuesta.
+El paso de cableado abre la tienda (`StoreCatalog.setCommunityActive(true)`). Esta prueba recorre de punta a punta la compra, la entrega y los reclamos con una oferta de prueba pequeña. Se hace desde el Manager; cada escritura se simula primero y avisa si la wallet puede hacerla directamente o necesita una propuesta.
 
 En una comunidad en **modo gobernanza** ninguna wallet es "el admin": los pasos que dicen "como admin" pasan por una propuesta, o por el titular de una posición que la gobernanza haya autorizado. El Manager todavía no permite proponer `createOffer`, así que esta prueba es más simple en una comunidad en modo admin.
 
-1. **Oferta.** Abrí `/communities/<id>/commerce/marketplace/admin` como admin y creá una oferta: tipo de stock `0` (contado), precio base `1000000` (1 USDC, 6 decimales), stock `3`, rol cero como rol de entrega y id de token de posición `0` (actuando como autoridad). La oferta aparece en `/communities/<id>/commerce/marketplace` cuando el indexer se pone al día.
-2. **Compra.** Desde una segunda wallet con USDC de Base Sepolia, presioná Aprobar USDC y luego Comprar. El pedido queda En custodia y el stock de la oferta baja a `2`.
-3. **Entrega.** En la página de administración, marcá el pedido como entregado (id de token de posición `0`). El pedido pasa a Entregado y empieza la ventana de reclamo (3 días por defecto).
-4. **Cancelar sin entrega.** Comprá una vez más y no entregues; pasado el plazo de entrega (14 días por defecto, `STORE_DELIVERY_PERIOD` en ParamController) aparece el botón Cancelar del comprador en Mis pedidos, y el botón Reembolsar al comprador en la gestión de la tienda. El segundo se prueba desde una wallet del admin: el pago completo vuelve al comprador.
-5. **Liquidación.** Cuando termina la ventana de reclamo, liquidá el pedido desde cualquier wallet; el USDC llega al RevenueRouter. Para probar más rápido, la gobernanza puede fijar `STORE_CLAIM_WINDOW` en hasta 1 día.
-6. **Reclamos (solo con árbitro).** Sin `CommerceDisputes.setArbitrator` el comprador no puede reclamar y la oferta lo avisa antes de comprar. Si hay un árbitro configurado, reclamá desde la wallet compradora, respondé desde la del admin (aceptar, contraoferta o mandar al jurado) y revisá el estado final del pedido.
-7. **Sanciones.** En `/communities/<id>/commerce/sanctions`, sancioná un token de posición de prueba y levantá la sanción. Mientras está suspendida, su parte de ingresos va a la tesorería.
+1. **Oferta.** Abrir `/communities/<id>/commerce/marketplace/admin` como admin y crear una oferta: tipo de stock `0` (contado), precio base `1000000` (1 USDC, 6 decimales), stock `3`, rol cero como rol de entrega y id de token de posición `0` (actuando como autoridad). La oferta aparece en `/communities/<id>/commerce/marketplace` cuando el indexer se pone al día.
+2. **Compra.** Desde una segunda wallet con USDC de Base Sepolia, presionar Aprobar USDC y luego Comprar. El pedido queda En custodia y el stock de la oferta baja a `2`.
+3. **Entrega.** En la página de administración, marcar el pedido como entregado (id de token de posición `0`). El pedido pasa a Entregado y empieza la ventana de reclamo (3 días por defecto).
+4. **Cancelar sin entrega.** Comprar una vez más y no entregar; pasado el plazo de entrega (14 días por defecto, `STORE_DELIVERY_PERIOD` en ParamController) aparece el botón Cancelar del comprador en Mis pedidos, y el botón Reembolsar al comprador en la gestión de la tienda. El segundo se prueba desde una wallet del admin: el pago completo vuelve al comprador.
+5. **Liquidación.** Cuando termina la ventana de reclamo, liquidar el pedido desde cualquier wallet; el USDC llega al RevenueRouter. Para probar más rápido, la gobernanza puede fijar `STORE_CLAIM_WINDOW` en un mínimo de 1 día.
+6. **Reclamos (solo con árbitro).** Sin `CommerceDisputes.setArbitrator` el comprador no puede reclamar y la oferta lo avisa antes de comprar. Si hay un árbitro configurado, reclamar desde la wallet compradora, responder desde la del admin (aceptar, contraoferta o enviar al jurado) y revisar el estado final del pedido.
+7. **Sanciones.** En `/communities/<id>/commerce/sanctions`, sancionar un token de posición de prueba y levantar la sanción. Mientras está suspendida, su parte de ingresos va a la tesorería.
 
 Esperado: cada paso muestra su estado en la lista de transacciones y ninguno toca fondos que no sean los del pedido de prueba.
+
+Para probar el sorteo de un jurado, seguir la [sección 2.7 del runbook de validación de administración](BaseSepolia-Admin-Validation-Runbook.md#27-probar-el-sorteo-de-un-jurado). Quien envía trabajo o una apelación paga el sorteo en la moneda nativa de la red, así que esas wallets también necesitan fondos.
 
 Para probar las ofertas de trabajo, seguir la sección 2.6 del [runbook de validación de administración](BaseSepolia-Admin-Validation-Runbook.md). Antes de reemplazar el contrato Engagements de una comunidad, leer las notas de operación de [WorkOffers](../contracts/WorkOffers.md): el anterior debe conservar sus roles hasta que se decida el trabajo ya tomado.
 
@@ -262,7 +298,7 @@ Los cuatro scripts pueden detenerse tras cualquier transacción; ninguno reviert
 | 3.2 antes de instalar el guard | Contratos nuevos sin comunidad registrada | Repite 3.2. Crea un `AccessManager` y una comunidad nuevos; el Safe determinista de ese id de comunidad solo se reutiliza si no tiene guard. |
 | 3.2 con el guard ya instalado en el Safe | La siguiente ejecución se niega: `Treasury Safe ... already has guard ... installed by an interrupted earlier run` | El guard pertenece al stack inconcluso. Reanuda ese stack desde su registro en lugar de redesplegar, o anuncia y ejecuta `setGuard`/`setModuleGuard` en el Safe a través de ese guard antes de reintentar. No intentes saltar la comprobación: el Safe está atado a ese guard. Este camino no está ensayado. |
 | 3.3 antes de revocar el ADMIN del deployer | Comunidad registrada, faltan roles o pasos del traspaso | Repite 3.3 con el mismo entorno. Las asignaciones de rol omiten los roles ya otorgados y cada paso del traspaso (Safe, verificador del curso de miembro, admin del registro, ADMIN) comprueba su propio estado primero. |
-| 3.3 tras revocar el ADMIN del deployer | `Role wiring requires the signer to hold AccessManager ADMIN_ROLE` | Ejecuta la sección 6. Lo único que puede quedar es el `DEFAULT_ADMIN_ROLE` del deployer en el Timelock: renúncialo con `cast send $TL "renounceRole(bytes32,address)" 0x0000000000000000000000000000000000000000000000000000000000000000 $DEPLOYER --private-key ...` (usa tu herramienta de billetera; nunca pegues la clave en un lugar compartido) y vuelve a ejecutar VERIFY. |
+| 3.3 después de que el timelock recibió el ADMIN | VERIFY informa un estado de autoridad ambiguo, que el deployer tiene un rol en el timelock o que sigue siendo dueño del Safe de la tesorería | Repite 3.3 con el mismo entorno, o ejecuta `handoff-community-governance.ts`. Cualquiera de los dos termina lo que falta, también cuando el deployer ya entregó su ADMIN. Si el Safe quedó atrás porque el registro de despliegue no lo nombraba, agrega antes `treasurySafe` y `treasuryGuard` al registro. Si un paso que falta solo lo puede hacer la gobernanza, el mensaje nombra el contrato y la llamada para la propuesta. Después vuelve a ejecutar VERIFY. |
 | 3.4 VERIFY falla | El mensaje nombra el invariante | Corrige la brecha indicada y vuelve a ejecutar VERIFY. `handoff-community-governance.ts` termina el traspaso de una comunidad administrada que debe pasar a gobernanza; `fix-admin-handoff.ts` solo mueve el ADMIN del AccessManager (no mueve el Safe ni el admin del registro), así que conviene repetir 3.3. Nunca edites a mano el registro de despliegue para que VERIFY pase. |
 | Nonce o transacción atascada | Las siguientes transacciones quedan en cola | `MAX_FEE_PER_GAS_GWEI=0.05 MAX_PRIORITY_FEE_PER_GAS_GWEI=0.01 npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia` reemplaza el nonce pendiente con una autotransferencia de valor cero. En `base_sepolia` usa por defecto 0,05 / 0,01 gwei y rechaza valores por encima de 0,1 / 0,02; en otras redes los valores por defecto son 20 / 5 gwei. |
 

@@ -29,13 +29,13 @@ La tesorería de la comunidad es un **Safe v1.5.0 (SafeL2)**. El Timelock de la 
 
 1. **Administrado (staging).** Safe creado con el deployer como único dueño; guard instalado **primero el module guard y después el de transacciones** (la primera instalación no está protegida porque el slot está vacío); `setGuard` en el adapter; tokens, destinos y llamadas registradas configurados.
 2. **Gobernanza.** El traspaso con el helper deja dueños `[Timelock]`, umbral 1. El gasto pasa por una propuesta: el Timelock llama `execTransaction` con firma pre-validada (`TreasuryAdapter.buildSafeExecTx`).
-3. **Canje.** El token de la comunidad es un token permitido y `CommunityToken.redeem(uint256)` es una llamada registrada, así que el Safe puede canjear tokens por USDC. El token es solo reserva.
+3. **Ingresos.** El Safe cobra su parte de las ventas con `RevenueRouter.withdrawTreasury`. La comunidad registra esa llamada una vez, con `TreasuryAdapter.setCallAllowed`; el despliegue no lo hace. Recibe cada moneda tal como se pagó, y no hay nada que canjear.
 
 ## Cómo llega el dinero al Safe
 
 - **Ingresos por ventas.** Cada venta de la vitrina se enruta al RevenueRouter en la moneda de su oferta; las cohortes de inversores cobran primero en la moneda de inversión, y el resto se reparte entre posiciones y tesorería. La parte de la tesorería se acumula en el router; el Safe (fijado con `RevenueRouter.setCommunityTreasury`) la retira con `withdrawTreasury(token, amount, safe)`. Solo la dirección de tesorería registrada puede llamarla, está limitada por el acumulado de tesorería y no puede tocar los derechos de trabajadores ni inversores, y el guard solo acepta la llamada cuando el receptor es el Safe (`ROUTER_TO_NOT_SAFE` en otro caso). `TreasuryAdapter.buildRouterTreasuryWithdrawTx` arma el payload.
 - **Inversores.** `InvestmentCohortManager.invest` retiene el dinero del inversor en el escrow de la ronda, dentro del cohort manager; nada llega al Safe (`treasuryVault`) antes de que la ronda cierre. Al cierre el primer tramo va al Safe, y cada hito cumplido libera el siguiente. Los inversores solo retiran dinero que sigue en escrow (una ronda fracasada, un hito resuelto a su favor o un hito no presentado a tiempo); ver la [guía de inversión por cohortes](COHORT_MANAGEMENT.md).
-- **Comisión del token de la comunidad.** La comisión de canje de `CommunityToken.redeem` se paga a `treasury`, que debe ser el Safe (un EOA solo se acepta como interino de staging etiquetado).
+- **Devoluciones de ofertas de trabajo.** Cuando una oferta pagada por la tesorería termina sin pagar al trabajador, su dinero vuelve al Safe (ver [WorkOffers](../contracts/WorkOffers.md)).
 
 ## Gasto
 
@@ -43,7 +43,7 @@ El Safe gasta solo lo que permite la política del adapter: `transfer` ERC-20 a 
 
 ## Fuera de alcance
 
-Cambiar guard, módulos o dueños solo es posible mediante una operación administrativa anunciada. El token de la comunidad no tiene retiro de emergencia (guarda solo la reserva 1:1); ver el [runbook de emergencia](Treasury-Emergency-Runbook.md) para los controles de tesorería.
+Cambiar guard, módulos o dueños solo es posible mediante una operación administrativa anunciada. Ver el [runbook de emergencia](Treasury-Emergency-Runbook.md) para los controles de tesorería.
 
 ## Notas de endurecimiento (revisión independiente del PR #186)
 
@@ -51,7 +51,7 @@ Cambiar guard, módulos o dueños solo es posible mediante una operación admini
 - **Helper fijado.** El guard guarda el code hash de `SafeHandoffHelper` y lo vuelve a verificar antes del único delegatecall permitido; el deploy rechaza un helper distinto del artefacto compilado.
 - **Los parámetros de tiempo están acotados** (mínimo 1 hora; demora administrativa hasta 30 días, pausa hasta 14 días, enfriamiento hasta 30 días). Una pausa nunca acorta una pausa activa.
 - **Los anuncios se consumen solo si la llamada al Safe tiene éxito.** Una llamada interna fallida (con `safeTxGas`) deja el anuncio utilizable hasta que termine su gracia.
-- **Las llamadas permitidas** no pueden apuntar al registry, Governor, Timelock, ParamController, adapter, guard, helper ni al Safe, y un token de la comunidad solo se puede llamar mediante `redeem`.
+- **Las llamadas permitidas** no pueden apuntar al registry, Governor, Timelock, ParamController, adapter, guard, helper ni al Safe, y un token permitido no se puede registrar para ninguna otra llamada: solo se mueve con `transfer` y `approve`.
 - **Casos límite de la contabilidad.** Un allowance otorgado con los límites apagados sigue siendo utilizable cuando se encienden, y un `approve` se cobra completo al momento de aprobarlo (no cuando se gasta). Por eso financiar una [oferta de trabajo](../contracts/WorkOffers.md) usa el doble de su monto del límite por ventana: una vez por la aprobación y otra por la transferencia.
 - **Un solo firmante.** Los scripts de traspaso asumen que el deployer es el único dueño con umbral 1; un Safe administrado con varios dueños necesita su propio flujo de firmas.
 - **Congelamiento por guardián.** Un guardián puede congelar las salidas hasta 7 de cada 10 días (7 días de pausa, 3 de enfriamiento). ADMIN puede reanudar en cualquier momento y revocar el rol del guardián en la misma propuesta; usar varios guardianes independientes para tener disponibilidad.

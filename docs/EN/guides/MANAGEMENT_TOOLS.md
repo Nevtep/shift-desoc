@@ -50,11 +50,9 @@ The Manager has **no global mode switch for writes**. Each write surface asks th
 
 Known gaps in the current Manager (the contracts are not affected):
 
-> **Planned ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)):** one shared write-surface pattern for every Manager write. Today, in an Admin-managed community, a wallet without the role can still be offered "create proposal" that no timelock can execute; the role-change form does not check `canCall` and has no draft for AccessManager; community-token admin has raw calldata only (no governance path); the generic module form writes without simulating first; the Params banner reads a single setter; and valuable-action create assumes a governance path exists.
+> **Planned ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)):** one shared write-surface pattern for every Manager write. Today, in an Admin-managed community, a wallet without the role can still be offered "create proposal" that no timelock can execute; the role-change form does not check `canCall` and has no draft for AccessManager; the generic module form writes without simulating first; the Params banner reads a single setter; and valuable-action create assumes a governance path exists.
 
-> **Planned ([SHI-305](https://linear.app/phantom-cortex/issue/SHI-305)):** AccessManager delayed grants. A grant with a delay is treated as "not allowed to call now"; there is no schedule/execute flow in the Manager.
-
-> **Planned ([SHI-304](https://linear.app/phantom-cortex/issue/SHI-304)):** a "Move to governance" action. Today the Admin-managed to Governance-managed handoff is done with the `scripts/hardhat/handoff-community-governance.ts` script (it refuses to run while the MembershipToken total supply is 0).
+Two flows have their own page in the Manager: operations with an AccessManager delay (schedule, execute, cancel) at `/communities/<id>/governance/delayed-operations`, and "Move to governance" at `/communities/<id>/governance/handoff`. The script `scripts/hardhat/handoff-community-governance.ts` does the same handoff; it refuses to run while the MembershipToken total supply is 0.
 
 #### Verify Access Wiring (No Deployments JSON Dependency)
 
@@ -316,7 +314,7 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier <communityId> <panel
 **Arguments:**
 - `panelSize` - Verifiers selected per claim (3-9 recommended)
 - `minApprovals` - Stored as `VERIFIER_MIN` but **not consumed** (quorum comes from the action's `jurorsMin`)
-- `maxPanels` - `MAX_PANELS_PER_EPOCH`: per-epoch cap on verification credits per juror (read by `Engagements.sol:490`)
+- `maxPanels` - `MAX_PANELS_PER_EPOCH`: per-epoch cap on verification credits per juror (read by `Engagements`)
 - `useWeighting` - Use VPT amounts as weights: `true` | `false`
 - `maxWeight` - Maximum weight per verifier
 - `cooldown` - Stored as `COOLDOWN_AFTER_FRAUD` but **not consumed** by any contract
@@ -361,6 +359,8 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:timelock renounce admin
 ---
 
 # System Management CLI
+
+> **Not available.** `package.json` has no `manage` command, and the script behind it is in `scripts/legacy/`. Use the Manager or `cast`. To submit work and pay the draw of its jury, see [section 2.7 of the validation runbook](BaseSepolia-Admin-Validation-Runbook.md#27-test-a-jury-draw).
 
 **Script:** `scripts/manage-system.ts`
 
@@ -868,13 +868,11 @@ HARDHAT_NETWORK=base_sepolia pnpm deploy:base-sepolia
 
 **Fix:**
 ```bash
-# Check current ParamController governance
-cast call <PARAM_CONTROLLER> "governance()(address)" --rpc-url <RPC_URL>
-
-# Update governance if needed (requires current governance signature)
-cast send <PARAM_CONTROLLER> "updateGovernance(address)" <NEW_GOV> \
-  --private-key $PRIVATE_KEY --rpc-url <RPC_URL>
+# The address that can set the parameters of the community
+cast call <COMMUNITY_REGISTRY> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
 ```
+
+Only the community's timelock can set them, so create a governance proposal that calls the ParamController.
 
 ### "Insufficient funds for gas"
 

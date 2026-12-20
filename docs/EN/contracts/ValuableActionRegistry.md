@@ -27,7 +27,7 @@ struct ValuableAction {
     bytes32 metadataSchemaId;       // metadata schema identifier
     uint32 jurorsMin;               // M in M-of-N (must be > 0 and <= panelSize)
     uint32 panelSize;               // N in M-of-N (must be > 0)
-    uint32 verifyWindow;            // time limit for verification, seconds (must be > 0)
+    uint32 verifyWindow;            // time the jury has to vote, seconds (at least 1 hour)
     uint32 cooldownPeriod;          // minimum time between approved engagements (must be > 0)
     uint32 maxConcurrent;           // maximum pending engagements per person
     address proposer;               // who proposed it
@@ -95,7 +95,9 @@ Read the derived ref back with `pendingValuableActions(id)` and pass it to `acti
 - Restricted through the AccessManager (`ADMIN`, i.e. governance); the registry's `isModerator` flag is recorded but not used as an authorization check
 - Validates all parameters before applying changes
 - Only active actions can be updated
-- `jurorsMin`, `panelSize` and `verifyWindow` apply to juries drawn after the update; a jury already drawn keeps its own quorum and deadline (SHI-343)
+- `jurorsMin`, `panelSize` and `verifyWindow` apply to work and appeals submitted after the update. A jury that was already requested keeps its size, its quorum and its time to vote
+- `verifyWindow` is at least 1 hour. The time starts when the jury is assigned, and the same time limits how long the work waits for its jury
+- `panelSize` has a practical limit that depends on the number of verifiers: see [JuryRandomness](JuryRandomness.md#accepted-limits). The registry does not check it
 
 ### State Management
 
@@ -129,8 +131,8 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
         revert Errors.InvalidInput("Minimum jurors cannot exceed panel size");
     }
 
-    // Time windows must be reasonable
-    if (params.verifyWindow == 0) revert Errors.InvalidInput("Verify window cannot be zero");
+    // The jury needs time to vote
+    if (params.verifyWindow < 1 hours) revert Errors.InvalidInput("Verify window under 1 hour");
 
     // Panel and cooldown
     if (params.jurorsMin == 0) revert Errors.InvalidInput("Minimum jurors cannot be zero");
@@ -164,7 +166,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Rewards
 
-Each approved engagement mints the action's `membershipTokenReward` (governance weight) and a typed soulbound record. The community token is never minted by actions: it is always 1:1 backed by USDC and cannot be a reward. Paying people money for ongoing roles goes through POSITIONS in PositionManager and the RevenueRouter.
+Each approved engagement mints the action's `membershipTokenReward` (governance weight) and a typed soulbound record. An action never pays money. Paying people money for ongoing roles goes through POSITIONS in PositionManager and the RevenueRouter.
 
 ### Verifier Incentives
 
@@ -190,7 +192,7 @@ Participant checks ValuableAction requirements → Submits engagement → Verifi
 ### 3. Verification Parameter Usage
 
 ```
-Engagements contract reads ValuableAction → Configures M-of-N verification → Selects jurors
+Engagements contract reads ValuableAction → Requests an M-of-N jury → Assigns it when its random number arrives
 ```
 
 ### 4. Economic Integration

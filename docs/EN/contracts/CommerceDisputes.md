@@ -2,130 +2,126 @@
 
 ## 🎯 Purpose & Role
 
-**CommerceDisputes** handles disputes between a buyer and the community about a Marketplace order (housing reservations are Marketplace orders too). It is deployed once per community (constructor `(manager, communityId)`, `communityId` is immutable) and is separate from [Engagements](Engagements.md), which verifies work.
+**CommerceDisputes** handles the claim of a buyer about an order of the community store (housing reservations are store orders too). It is separate from [Engagements](Engagements.md), which verifies work.
 
-Commerce disputes are **not judged by community jurors**: the community is the seller, so it cannot also be the judge. The contract offers two layers instead:
+The buyer says how much they want back. The community answers, and an external arbitrator decides only if the two sides do not agree. Community jurors never judge a claim: the community is the seller, so it cannot also be the judge.
 
-1. **Cancellation before delivery**: the only refund a buyer takes alone. After delivery there is only the claim, which needs a configured arbitrator. See [Marketplace](Marketplace.md).
-2. **Optional external arbitrator**: governance (or the admin in Admin-managed mode) plugs an arbitrator that implements the ERC-792 style `IArbitratorV2` interface with `setArbitrator`. Rulings come back through the `IArbitrableV2.rule` callback and evidence uses ERC-1497 events. **No provider is hardcoded**, integrated or recommended in the contract. Appeal rounds, if any, live inside the external court; Shift builds none.
+- **The arbitrator is optional.** The authority sets one with `setArbitrator`. It must implement `IArbitratorV2` (ERC-792 style). No provider is built into the contract.
+- **Without an arbitrator no order can be claimed.** The buyer then has no remedy after the delivery, and the store says so before the purchase. The refund of an order that nobody delivered does not need an arbitrator; see [Marketplace](Marketplace.md).
+- **The money stays in the Marketplace** until the claim is closed. This contract only holds native currency to pay arbitration.
 
-Without an arbitrator, no dispute can be opened and a buyer has no remedy after delivery; the store says so before the purchase.
+One CommerceDisputes is deployed per community (constructor `(manager, _communityId, _permissions, _paramController)`). Code: `contracts/modules/CommerceDisputes.sol`.
 
-Status: implemented (code: `contracts/modules/CommerceDisputes.sol`). The internal jury (`setJuryConfig`, `requestJury`, `drawJury`, `castVote`) was removed.
+## How a Claim Works
 
-## 🏗️ Data Structures
+```mermaid
+sequenceDiagram
+    participant B as Buyer
+    participant CD as CommerceDisputes
+    participant M as Marketplace
+    participant C as Community
+    participant A as Arbitrator
 
-```solidity
-enum DisputeType { MARKETPLACE_ORDER, HOUSING_RESERVATION }
-
-enum DisputeOutcome { NONE, REFUND_BUYER, PAY_SELLER, REFUSED }
-
-enum DisputeStatus { OPEN, RESOLVED, CANCELLED }
-
-struct DisputeRecord {
-    uint256 disputeId;
-    DisputeType disputeType;
-    uint256 relatedId;          // orderId for MARKETPLACE_ORDER
-    address buyer;
-    address seller;             // the offer operator
-    uint256 amount;             // escrowed amount in dispute
-    string evidenceURI;
-    DisputeOutcome outcome;
-    DisputeStatus status;
-    uint64 createdAt;
-    uint64 resolvedAt;
-    address arbitrator;         // arbitrator used FOR THIS dispute
-    uint256 arbitratorDisputeId;
-}
+    B->>CD: claimOrder(orderId, amount, evidenceURI)
+    CD->>M: holdOrder(orderId)
+    alt The community accepts
+        C->>CD: acceptClaim
+    else The community offers less
+        C->>CD: offerClaim
+        B->>CD: acceptClaimOffer, or rejectClaimOffer with the fee
+    else The community disagrees
+        C->>CD: sendClaimToJury with the fee
+    end
+    opt Sent to the arbitrator
+        A->>CD: rule(disputeId, ruling)
+    end
+    CD->>M: onDisputeResolved(orderId, refundAmount)
 ```
 
-Other state: `disputeReceiver` (the Marketplace), `arbitrator` and `arbitratorExtraData`, `disputeTemplateId` / `disputeTemplateUri`, `activeDisputeFor[type][relatedId]` (one open dispute per resource), `ARBITRATION_TIMEOUT = 90 days`.
+1. The buyer claims all or part of the payment, with evidence, inside the claim window. An order has **one claim**.
+2. The community has `STORE_CLAIM_ANSWER_PERIOD` to answer: 3 days by default, 1 to 30 days. It accepts, offers a smaller amount or sends the claim to the arbitrator.
+3. After an offer, the buyer has the same time to accept it or to send the claim to the arbitrator.
+4. If a side stays silent, anyone closes the claim with `closeExpiredClaim`. A silent community pays the claim. A silent buyer takes the offer.
 
-Today only the Marketplace opens disputes (it holds the caller role); `HousingManager` is not a dispute receiver. A housing reservation is disputed through its Marketplace order.
+### Who pays the arbitrator
+
+Whoever sends the claim to the arbitrator pays the whole fee, in the network's native currency.
+
+- The community pays with the value it sends and, if that is not enough, with the balance of this contract.
+- The buyer pays the full fee in the same transaction (`FeeUnderpaid` otherwise).
+- The excess goes back to the sender.
+
+## Rulings
+
+The arbitrator chooses one of the two amounts and never another one.
+
+| Ruling | Outcome | Refund to the buyer |
+| --- | --- | --- |
+| `1` | `REFUND_BUYER` | The claimed amount |
+| `2` | `PAY_SELLER` | The community's offer, or nothing if there was none |
+| Any other | `REFUSED` | The community's offer, or the claimed amount if there was none |
+
+`rule` accepts only the arbitrator the dispute was created with (`NotArbitrator`, `DisputeNotFound`), and never fails because of an unknown ruling. Appeals, if any, happen inside the external court.
+
+### If the arbitrator does not rule
+
+- `finalizeDispute(disputeId, outcome)`: the authority decides, only after `ARBITRATION_TIMEOUT`, 90 days from the dispute (`ArbitrationInProgress` before).
+- `cancelDispute(disputeId)`: the authority cancels the dispute. The claim opens again, with a new deadline for the side that had to answer.
 
 ## ⚙️ Key Functions
 
-### Opening a dispute
+| Function | Who can call it |
+| --- | --- |
+| `claimOrder(orderId, amount, evidenceURI)` | The buyer |
+| `acceptClaim(orderId, positionTokenId)`, `offerClaim(orderId, offer, positionTokenId)`, `sendClaimToJury(orderId, evidenceURI, positionTokenId)` | Position or credential chosen in [SBTPermissions](SBTPermissions.md), or the authority. Never the buyer of the order |
+| `acceptClaimOffer(orderId)`, `rejectClaimOffer(orderId, evidenceURI)` | The buyer |
+| `closeExpiredClaim(orderId)` | Anyone, after the deadline |
+| `rule(arbitratorDisputeId, ruling)` | The arbitrator of the dispute |
+| `submitEvidence(disputeId, evidenceURI)` | The buyer, whoever delivered the order and whoever answered for the community |
+| `submitCommunityEvidence(disputeId, evidenceURI)` | `ADMIN` |
+| `finalizeDispute(disputeId, outcome)`, `cancelDispute(disputeId)` | `ADMIN` |
+| `fundArbitration()` | Anyone. Adds native currency for the fees of the community |
+| `withdrawNative(to, amount)` | `ADMIN` |
+| `setArbitrator(newArbitrator, extraData)`, `setDisputeTemplate(templateId, templateUri)`, `setDisputeReceiver(receiver)` | `ADMIN` |
+| `pause()`, `unpause()` | `ADMIN` |
+| `getClaim`, `getDispute`, `hasActiveDispute`, `arbitrationCost`, `openClaims` | Views |
 
-```solidity
-function openDispute(
-    DisputeType disputeType,
-    uint256 relatedId,
-    address buyer,
-    address seller,
-    uint256 amount,
-    string calldata evidenceURI
-) external payable restricted nonReentrant returns (uint256 disputeId)
-```
+### Settings
 
-There is **no `communityId` argument**: the contract is scoped to its own community. Only the account holding `COMMERCE_DISPUTES_CALLER_ROLE` (the Marketplace) can call it; buyers go through `Marketplace.openOrderDispute`. The function reverts `NoArbitrator` without an arbitrator and `DisputeAlreadyExists` for a resource that already has an open dispute. It creates the dispute at the arbitrator (`createDispute(2, extraData)`, two choices), emits `DisputeOpened`, `DisputeRequest`, `Dispute` and the first `Evidence`, pays the arbitration fee from `msg.value` first and then from the contract's native balance, and returns any excess to the buyer.
-
-### Rulings
-
-The arbitrator calls `rule(arbitratorDisputeId, ruling)` (the `IArbitrableV2` callback; only the arbitrator the dispute was created with, else `NotArbitrator` / `DisputeNotFound`). It never reverts for an out-of-range ruling:
-
-| Ruling | Outcome | Marketplace effect |
-| --- | --- | --- |
-| `1` | `REFUND_BUYER` (receiver code `1`) | Full escrow back to the buyer. |
-| `2` | `PAY_SELLER` (receiver code `2`) | Whole amount routed to the RevenueRouter: the community is paid, not an individual seller. |
-| `0` or any other | `REFUSED` (the jury declined to rule) | The buyer gets the community's offer if there was one, otherwise the claimed amount. |
-
-Each resolution sets the dispute `RESOLVED`, emits `DisputeResolved`, and calls `IDisputeReceiver.onDisputeResolved(disputeId, code)`. Receivers must implement both callbacks of `IDisputeReceiver`: `onDisputeResolved` and `onDisputeCancelled`. A dispute cannot be resolved while no receiver is set (`NoReceiver`).
-
-### Governance escape hatches (restricted)
-
-- `finalizeDispute(disputeId, outcome)`: only after `ARBITRATION_TIMEOUT` (90 days from creation) so it cannot pre-empt the arbitrator (`ArbitrationInProgress` before). `outcome` cannot be `NONE`.
-- `cancelDispute(disputeId)`: cancels an open dispute and calls `onDisputeCancelled`; the Marketplace puts the order back to `FULFILLED` with a fresh dispute window.
-
-### Evidence (ERC-1497)
-
-- `submitEvidence(disputeId, evidenceURI)`: the buyer or the operator, while the dispute is open.
-- `submitCommunityEvidence(disputeId, evidenceURI)` (restricted): governance/admin on behalf of the community.
-- `setDisputeTemplate(templateId, templateUri)` (restricted): template used in `DisputeRequest` and `MetaEvidence`.
-
-### Configuration and funding (restricted)
-
-- `setDisputeReceiver(receiver)`: must be the Marketplace.
-- `setArbitrator(arbitrator, extraData)`: `address(0)` disables the hook. Disputes already open keep the arbitrator they were created with. `extraData` is arbitrator specific. The limit is a safety net for an arbitrator that never answers; the normal duration depends on the court chosen in `extraData`, so choose one with short periods. With Kleros, some courts resolve in about a week, and the general one can take several weeks with appeals.
-- `arbitrationCost()`: view, native cost at the current arbitrator (reverts `NoArbitrator` if none).
-- `fundArbitration()` and the `receive` function top up the native balance that pays the arbitration fee when the offer policy says `COMMUNITY` or `SPLIT`. `withdrawNative(to, amount)` (restricted) takes back balance that is not needed.
+- `setArbitrator`: the zero address disables claims. Disputes already open keep their arbitrator. `extraData` belongs to the arbitrator, for example the court and the number of jurors. The usual duration depends on that court, so choose one with short periods. With Kleros, some courts resolve in about a week, and the general one can take several weeks with appeals.
+- `setDisputeReceiver`: the Marketplace. It cannot change while claims are open (`OpenClaims`), because their money is in the current one.
+- `setDisputeTemplate`: the text the arbitrator shows to its jurors.
 
 ## 🛡️ Security Features
 
-- `openDispute` is role-gated; `rule` is accepted only from the dispute's own arbitrator.
-- **Pause (SHI-284)**: `pause()` blocks `rule`, `finalizeDispute` and `cancelDispute`, so no outcome is applied while paused (a `rule` call made during a pause reverts, so whether and how the ruling is delivered again after `unpause()` depends on the arbitrator). Opening disputes and submitting evidence are not paused. `pause` and `unpause` are `restricted` (ADMIN). The Marketplace pause also blocks `onDisputeResolved`.
-- Funds never sit here: the escrow stays in the Marketplace until an outcome is applied.
-- Fee accounting only touches native currency; the contract never holds the buyer's order funds.
+- Nobody answers their own claim (`OwnClaim`).
+- The buyer cannot claim more than the order paid.
+- **Pause**: blocks `rule`, `finalizeDispute` and `cancelDispute`. Claims and answers stay available. A ruling sent during a pause fails, and whether it is sent again depends on the arbitrator. The pause of the Marketplace also stops a claim from closing.
 
 ## 🔗 Integration and Deployment
 
-- **Marketplace**: the only opener and the dispute receiver.
-- **Roles**: the Marketplace holds `COMMERCE_DISPUTES_CALLER_ROLE`; every other function above is ADMIN (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
-- **Deploy**: `scripts/hardhat/community-deploy-lib.ts` calls `setDisputeReceiver(marketplace)`. No deploy path sets an arbitrator: governance chooses one with `setArbitrator`.
-
-> **Deploy wizard:** the Manager deploy wizard calls `setDisputeReceiver(marketplace)` when needed, and `setArbitrator` only when the admin provides an arbitrator; with no arbitrator there are no claims.
-
-> **Indexer:** the indexer projects `DisputeOpened`, `DisputeRequest`, `Ruling`, `Evidence`, `MetaEvidence`, `DisputeResolved` and `DisputeCancelled`; the removed jury events are not projected. `ArbitratorUpdated` is not projected (the current arbitrator is readable on chain).
-
-## 🎛️ Configuration Example
+- **Roles**: this contract holds two roles of the Marketplace: `COMMERCE_DISPUTES_HOLDER_ROLE` (13) for `holdOrder` and `COMMERCE_DISPUTES_RESOLVER_ROLE` (20) for `onDisputeResolved`. When it is replaced, the old one loses the role 13 and keeps the role 20 until its claims are closed. See the [Access Role Matrix](../guides/Access-Role-Matrix.md).
+- **Deploy scripts**: they set the Marketplace as `disputeReceiver`. They set an arbitrator when `COMMERCE_ARBITRATOR` has an address, with empty `extraData`.
+- **Deploy wizard of the Manager**: it sets an arbitrator only when the admin gives one.
+- **Later**: the authority sets or changes it with `setArbitrator`.
 
 ```typescript
-// Governance or the admin wires the module (restricted functions)
-await commerceDisputes.setDisputeReceiver(marketplaceAddress);
-
-// Optional: plug an ERC-792 style arbitrator
+// The authority plugs an arbitrator and funds the fees the community may pay
 await commerceDisputes.setDisputeTemplate(templateId, "ipfs://<dispute-template>");
 await commerceDisputes.setArbitrator(arbitratorAddress, extraData);
-
-// Optional: fund the arbitration fee for offers whose policy says COMMUNITY or SPLIT
 await commerceDisputes.fundArbitration({ value: parseEther("0.05") });
 
-// Buyer side (through the Marketplace, payable with the buyer's fee share)
-await marketplace.openOrderDispute(orderId, "ipfs://<evidence>", { value: fee });
+// The buyer claims part of an order, then refuses the community's offer
+await commerceDisputes.claimOrder(orderId, amount, "ipfs://<evidence>");
+await commerceDisputes.rejectClaimOffer(orderId, "ipfs://<evidence>", {
+  value: await commerceDisputes.arbitrationCost(),
+});
 ```
 
-## 🔍 Business Value
+## 📡 Events
 
-- **Buyers** get an independent ruling when a court is configured; without one they can only cancel before delivery, and are told so before buying.
-- **The community** is protected from judging its own case and keeps a bounded governance fallback (timeout finalization, cancellation).
-- **Neutrality**: the hook follows the market standard instead of a custom interface, so a community can change arbitrator without a contract change.
+- Claims: `OrderClaimed`, `OrderClaimOffered`, `OrderClaimClosed`, `OrderDisputeCancelled`.
+- Disputes: `DisputeOpened`, `DisputeResolved`, `DisputeCancelled`, and the standard `DisputeRequest`, `Dispute`, `Ruling`, `Evidence` and `MetaEvidence`.
+- Settings and funds: `DisputeReceiverUpdated`, `ArbitratorUpdated`, `DisputeTemplateUpdated`, `ArbitrationFunded`, `NativeWithdrawn`.
+
+The indexer does not project the settings and funds events, nor `Dispute`. Read the current arbitrator from the contract.

@@ -64,7 +64,7 @@ La ruta del Manager `/communities/[communityId]` es el punto de entrada canónic
 **Suite de contratos (se excluyen librerías e interfaces):**
 - **Infraestructura Central**: CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions
 - **Gobernanza**: ShiftGovernor (conteo multi-opción nativo), TimelockController, MembershipTokenERC20Votes
-- **Verificación y Reputación**: VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
+- **Verificación y Reputación**: VerifierPowerToken1155, VerifierElection, VerifierManager, JuryRandomness, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
 - **Capa Económica**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper, InvestmentCohortManager
 - **Comercio y Módulos de Coordinación**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers
 
@@ -220,7 +220,7 @@ struct ValuableAction {
     bytes32 metadataSchemaId;       // Identificador del esquema de metadatos
     uint32 jurorsMin;               // M (aprobaciones mínimas, debe ser > 0)
     uint32 panelSize;               // N (jurados totales, debe ser >= jurorsMin)
-    uint32 verifyWindow;            // Límite de tiempo para la decisión del jurado (debe ser > 0)
+    uint32 verifyWindow;            // Tiempo para votar, desde que se asigna el jurado (al menos 1 hora)
     uint32 cooldownPeriod;          // Tiempo mínimo entre compromisos de este tipo (debe ser > 0)
     uint32 maxConcurrent;           // Máximo de compromisos activos por persona
     address proposer;               // Quién propuso la acción
@@ -659,10 +659,15 @@ event MultiChoiceWinnerSelected(uint256 indexed proposalId, uint256 winnerIndex,
 ```solidity
 // contracts/modules/Engagements.sol
 event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
+event JuryRequested(uint256 indexed engagementId, uint256 indexed appealId, uint256 indexed requestId, address randomness, uint256 price);
 event JurorsAssigned(uint256 indexed engagementId, address[] jurors);
+event AppealJurorsAssigned(uint256 indexed appealId, uint256 indexed engagementId, address[] jurors);
 event EngagementVerified(uint256 indexed engagementId, address indexed verifier, bool approve);
 event EngagementResolved(uint256 indexed engagementId, Types.EngagementStatus status, uint32 finalApprovals, uint32 finalRejections);
 event AppealSubmitted(uint256 indexed appealId, uint256 indexed engagementId, address indexed appellant, string reason);
+// contracts/modules/JuryRandomness.sol
+event NumberReceived(uint256 indexed requestId, uint256 indexed selectionId, uint256 number);
+event AssignmentFailed(uint256 indexed requestId, uint256 indexed selectionId);
 // contracts/modules/VerifierManager.sol
 event JurorsSelected(uint256 indexed engagementId, uint256 indexed communityId, address[] jurors, uint256[] powers, uint256 seed, bool weighted);
 event FraudReported(uint256 indexed engagementId, uint256 indexed communityId, address[] offenders, string evidenceCID);
@@ -796,7 +801,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 #### Objetivos de Latencia
 
 - **Casting de Votos**: <5 segundo tiempos de confirmación
-- **Envío de Compromisos**: <10 segundo procesamiento incluyendo selección de jurados
+- **Envío de Compromisos**: se confirma en una transacción; el jurado se asigna en una posterior, cuando llega su número aleatorio
 - **Actualización de Estado**: El estado de elegibilidad y de tokens se actualiza en la misma transacción que resuelve el compromiso (no hay puntaje de reputación on-chain)
 
 ## 🔮 Evolución Futura de Arquitectura
@@ -878,13 +883,14 @@ Los tiempos de gobernanza, la política de ingresos y los ajustes de elegibilida
 
 ```solidity
 // contracts/modules/Engagements.sol (resumido)
-function submit(uint256 typeId, string calldata evidenceCID) external returns (uint256 engagementId);
-function selectJurors(uint256 engagementId) external;
+function submit(uint256 typeId, string calldata evidenceCID) external payable returns (uint256 engagementId);
+function juryPrice(uint256 typeId, uint256 gasPrice) external view returns (uint256);  // lo que cuesta enviar o apelar
+function assignJury(uint256 selectionId, uint256 number) external;      // solo JuryRandomness, cuando llega el número
 function verify(uint256 engagementId, bool approve) external;          // solo jurados asignados
 function resolveExpired(uint256 engagementId) external;
-function submitAppeal(uint256 engagementId, string calldata reason) external returns (uint256 appealId);
+function submitAppeal(uint256 engagementId, string calldata reason) external payable returns (uint256 appealId);
 function voteAppeal(uint256 appealId, bool approve) external;
-function resolveExpiredAppeal(uint256 appealId) external;             // cualquiera: vencido su plazo, o 7 días después del envío si no se sorteó un panel
+function resolveExpiredAppeal(uint256 appealId) external;             // cualquiera: vencido su plazo, o 7 días después del envío si no se asignó un panel
 ```
 
 #### **Sistema de Verificación Elegido por Gobernanza**
@@ -900,11 +906,18 @@ function setVerifierSet(...) / addVerifier(...) / removeVerifier(...) / adjustVe
 function banVerifiers(...) / unbanVerifier(...)                         // vía de autoridad
 ```
 
-**Selección de jurados (`VerifierManager`)**
+**Sorteo del jurado (`VerifierManager` y `JuryRandomness`)**
+
+Engagements fija los candidatos y paga un número aleatorio cuando se envía el trabajo o la apelación. Chainlink VRF entrega el número, y el jurado se sortea y se asigna. Ver [JuryRandomness](./contracts/JuryRandomness.md).
 
 ```solidity
-function selectJurors(...) external;           // panel M-de-N de verificadores elegibles (uniforme o ponderado por poder)
-function selectJurorsExcluding(...) external;  // usada para paneles de apelación
+// VerifierManager, llamado por Engagements
+function freezeJury(uint256 selectionId, uint256 panelSize, address[] calldata excluded) external returns (uint256 candidates);
+function drawJury(uint256 selectionId, uint256 seed) external returns (address[] memory selectedJurors);  // uniforme o ponderado por poder
+// JuryRandomness
+function request(uint256 selectionId, uint256 callbackGas) external payable returns (uint256 requestId);  // solo Engagements
+function finishAssignment(uint256 requestId) external;   // cualquiera, cuando el número llegó y el jurado no se asignó
+// VerifierManager
 function reportFraud(...) external;            // emite FraudReported; sin penalidad on-chain ni puntaje de reputación
 ```
 
@@ -913,7 +926,7 @@ function reportFraud(...) external;            // emite FraudReported; sin penal
 **Optimización Base L2**
 
 - Costos de transacción: <$0.01 por operación
-- Confirmación de bloque: ~2 segundos
+- Un bloque cada 0,2 segundos
 - Compatibilidad EVM: Soporte completo de herramientas Ethereum
 - Confiabilidad del sequencer: Infraestructura Coinbase
 

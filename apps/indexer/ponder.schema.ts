@@ -187,6 +187,40 @@ export const engagementAppeals = schema.table("engagement_appeals", (t) => ({
   lastVoteTxHash: t.text(),
 }));
 
+/**
+ * The random number requested to draw each jury (SHI-348), one per engagement and one per appeal. `status` comes from
+ * the three dates below, so it does not depend on the order in which they arrive (see jury-requests.ts).
+ */
+export const juryRequests = schema.table("jury_requests", (t) => ({
+  id: t.text().primaryKey(), // engagementsAddress:engagement|appeal:subjectId
+  communityId: t.integer().notNull(),
+  engagementsAddress: t.text().notNull(),
+  engagementKey: t.text().notNull(), // engagements.id
+  engagementId: t.integer().notNull(),
+  appealId: t.integer(), // null for the first jury
+  /** WAITING_NUMBER | NUMBER_RECEIVED | ASSIGNED | CLOSED_WITHOUT_JURY */
+  status: t.text().notNull(),
+  /** The JuryRandomness that was asked, also after the community replaces it: `finishAssignment(requestId)` goes there. */
+  randomness: t.text().notNull(),
+  requestId: t.bigint().notNull(),
+  price: t.bigint().notNull(), // wei of the native currency
+  requestedAt: t.timestamp({ withTimezone: true }).notNull(),
+  requestedAtBlock: t.bigint().notNull(),
+  requestTxHash: t.text().notNull(),
+  numberReceivedAt: t.timestamp({ withTimezone: true }),
+  /** The time to vote starts here. */
+  assignedAt: t.timestamp({ withTimezone: true }),
+  assignedTxHash: t.text(),
+  /** First resolution of the engagement, or resolution of the appeal. */
+  resolvedAt: t.timestamp({ withTimezone: true }),
+}));
+
+/** Provider request -> juries that named it, so `NumberReceived` can find its jury without a scan. */
+export const juryRequestRefs = schema.table("jury_request_refs", (t) => ({
+  id: t.text().primaryKey(), // randomness:requestId
+  juryIds: t.jsonb().$type<string[]>().notNull(),
+}));
+
 /** Appeal panel members and their votes (SHI-309); `appealId` is the small id, never the 2^128 selection id. */
 export const appealJurors = schema.table("appeal_jurors", (t) => ({
   id: t.text().primaryKey(), // communityId:appealId:juror
@@ -1218,6 +1252,8 @@ export const schemaTables = {
   proposalVotes,
   engagements,
   engagementAppeals,
+  juryRequests,
+  juryRequestRefs,
   appealJurors,
   verifierPanels,
   verifierReputation,

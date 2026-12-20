@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test, console, Vm} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Engagements} from "../contracts/modules/Engagements.sol";
@@ -14,6 +14,7 @@ import {MembershipTokenERC20Votes} from "../contracts/tokens/MembershipTokenERC2
 import {Types} from "../contracts/libs/Types.sol";
 import {Errors} from "../contracts/libs/Errors.sol";
 import {Roles} from "../contracts/libs/Roles.sol";
+import {JuryDraws} from "./mocks/JuryDraws.sol";
 
 contract CommunityRegistryMock {
     struct ModuleAddresses {
@@ -119,7 +120,7 @@ contract MockValuableActionSBT {
 
 /// @title Engagements Test Suite - VPT Integration
 /// @notice Tests Engagements contract with VerifierManager and ValuableActionRegistry wiring
-contract EngagementsTest is Test {
+contract EngagementsTest is JuryDraws {
     Engagements public engagements;
     AccessManager public accessManager;
     VerifierManager public verifierManager;
@@ -162,7 +163,6 @@ contract EngagementsTest is Test {
         uint32 finalRejections
     );
     event CooldownUpdated(address indexed participant, uint256 indexed typeId, uint64 nextAllowed);
-    event JurySeedCommitted(uint256 indexed engagementId, uint64 seedBlock);
     event JurorsNonParticipation(uint256 indexed engagementId, address[] jurors);
     event AppealResolved(uint256 indexed appealId, Types.EngagementStatus status);
     event MembershipRewardSkipped(uint256 indexed engagementId, address indexed participant, uint256 amount);
@@ -219,22 +219,6 @@ contract EngagementsTest is Test {
         electionSelectors[3] = verifierElection.adjustVerifierPower.selector;
         accessManager.setTargetFunctionRole(address(verifierElection), electionSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory managerCallerSelectors = new bytes4[](3);
-            managerCallerSelectors[0] = bytes4(
-                keccak256("selectJurors(uint256,uint256,uint256,bool,address)")
-            );
-            managerCallerSelectors[1] = bytes4(
-                keccak256("reportFraud(uint256,address[],string)")
-            );
-            managerCallerSelectors[2] = bytes4(
-                keccak256("selectJurorsExcluding(uint256,uint256,uint256,bool,address[])")
-            );
-        accessManager.setTargetFunctionRole(
-            address(verifierManager),
-            managerCallerSelectors,
-            Roles.VERIFIER_MANAGER_CALLER_ROLE
-        );
-
         // Configure VPT selectors (default admin role sufficient)
         bytes4[] memory vptSelectors = new bytes4[](3);
         vptSelectors[0] = bytes4(keccak256("initializeCommunity(string)"));
@@ -263,7 +247,8 @@ contract EngagementsTest is Test {
         bytes4[] memory adminSelectors = new bytes4[](1);
         adminSelectors[0] = engagements.updateContracts.selector;
         accessManager.setTargetFunctionRole(address(engagements), adminSelectors, accessManager.ADMIN_ROLE());
-        accessManager.grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, address(engagements), 0);
+        _wireVerifierManager(accessManager, address(verifierManager), address(engagements));
+        _wireJuryRandomness(accessManager, engagements);
         // SHI-284: engagement SBTs are issued through the registry so issuancePaused is honored
         actionRegistry.setValuableActionSBT(address(valuableActionSBT));
         bytes4[] memory verifiedIssuer = new bytes4[](1);
@@ -461,84 +446,36 @@ contract EngagementsTest is Test {
         }
     }
 
-    /// @dev Mine past the committed seed block and draw the jury (SHI-190)
+    /// @dev The oracle answers and the jury is drawn (SHI-348)
     function _select(uint256 engagementId) internal {
-        vm.roll(engagements.jurySeedBlock(engagementId) + 1);
-        engagements.selectJurors(engagementId);
+        _answerJury(engagementId);
     }
 
-    function testSubmitCommitsSeedBlockAndAssignsNoJurors() public {
-        vm.expectEmit(true, false, false, true);
-        emit JurySeedCommitted(1, uint64(block.number) + 2);
+    function testSubmitRequestsANumberAndAssignsNoJurors() public {
+        vm.expectEmit(address(engagements));
+        emit Engagements.JuryRequested(1, 0, 1, address(randomness), 0);
         vm.prank(worker1);
         uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
 
-        assertEq(engagements.jurySeedBlock(id), block.number + engagements.JUROR_SEED_DELAY());
         assertEq(engagements.getEngagementJurors(id).length, 0);
     }
 
-    function testSelectJurorsRevertsBeforeSeedBlockMined() public {
-        vm.prank(worker1);
-        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
-
-        vm.expectRevert(Engagements.SeedBlockNotReached.selector);
-        engagements.selectJurors(id);
-
-        vm.roll(engagements.jurySeedBlock(id));
-        vm.expectRevert(Engagements.SeedBlockNotReached.selector);
-        engagements.selectJurors(id);
-    }
-
-    function testSelectJurorsIsPermissionlessAndOneShot() public {
-        vm.prank(worker1);
-        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
-        vm.roll(engagements.jurySeedBlock(id) + 1);
-
-        vm.prank(address(0xCAFE));
-        engagements.selectJurors(id);
-        assertEq(engagements.getEngagementJurors(id).length, 3);
-
-        vm.expectRevert(Engagements.JurorsAlreadyAssigned.selector);
-        engagements.selectJurors(id);
-    }
-
-    function testJurySeedDoesNotDependOnCallerOrCallTiming() public {
+    function testTheJuryDoesNotDependOnWhenTheNumberArrives() public {
         vm.prank(worker1);
         uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
         uint256 snap = vm.snapshotState();
-        uint256 seedBlock = engagements.jurySeedBlock(id);
 
-        vm.roll(seedBlock + 1);
-        vm.prank(address(0xA1));
-        engagements.selectJurors(id);
+        _answerJury(id);
         address[] memory first = engagements.getEngagementJurors(id);
 
         vm.revertToState(snap);
-        vm.roll(seedBlock + 40);
+        vm.roll(vm.getBlockNumber() + 40);
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
         vm.prevrandao(bytes32(uint256(999)));
-        vm.prank(address(0xB2));
-        engagements.selectJurors(id);
+        _answerJury(id);
         address[] memory second = engagements.getEngagementJurors(id);
 
-        // blockhash(seedBlock) is identical in both runs, so the draw is too
-        assertEq(first.length, second.length);
-        for (uint256 i = 0; i < first.length; i++) assertEq(first[i], second[i]);
-    }
-
-    function testSelectJurorsRearmsWhenSeedBlockhashExpired() public {
-        vm.prank(worker1);
-        uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
-        uint64 oldSeed = uint64(engagements.jurySeedBlock(id));
-
-        vm.roll(oldSeed + 257);
-        engagements.selectJurors(id);
-
-        assertEq(engagements.getEngagementJurors(id).length, 0);
-        assertEq(engagements.jurySeedBlock(id), oldSeed + 257 + 2);
-
-        vm.roll(engagements.jurySeedBlock(id) + 1);
-        engagements.selectJurors(id);
-        assertEq(engagements.getEngagementJurors(id).length, 3);
+        assertEq(first, second);
     }
 
     function testSelectJurorsStartsVerificationWindowAtSelection() public {
@@ -563,7 +500,6 @@ contract EngagementsTest is Test {
     }
 
     function testSubmitEngagementRevertsWhenJurorSelectionFails() public {
-        // Selection is deferred: submit succeeds, selectJurors reverts while the pool is too small
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 50,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
@@ -587,10 +523,8 @@ contract EngagementsTest is Test {
         vm.stopPrank();
 
         vm.prank(worker1);
-        uint256 engagementId = engagements.submit(actionId, EVIDENCE_CID);
-        vm.roll(engagements.jurySeedBlock(engagementId) + 1);
-        vm.expectRevert();
-        engagements.selectJurors(engagementId);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InsufficientVerifiers.selector, 5, 6));
+        engagements.submit(actionId, EVIDENCE_CID);
     }
 
     function testActiveEngagementCounterTracksPendingState() public {
@@ -854,10 +788,8 @@ contract EngagementsTest is Test {
         _setVerifierSet(verifiers);
 
         vm.prank(worker1);
-        uint256 engagementId = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
-        vm.roll(engagements.jurySeedBlock(engagementId) + 1);
         vm.expectRevert(abi.encodeWithSelector(Errors.InsufficientVerifiers.selector, 0, 3));
-        engagements.selectJurors(engagementId);
+        engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
     }
 
     function testNonJurorCannotVerify() public {
@@ -1009,8 +941,7 @@ contract EngagementsTest is Test {
     function _appealWithPanel(uint256 id) internal returns (uint256 appealId, address[] memory panel) {
         vm.prank(worker1);
         appealId = engagements.submitAppeal(id, "wrongly rejected");
-        vm.roll(block.number + 3);
-        engagements.selectAppealJurors(appealId);
+        _answerAppealJury(appealId);
         (, , , , , , panel, , , ) = engagements.getAppeal(appealId);
     }
 
@@ -1055,11 +986,7 @@ contract EngagementsTest is Test {
 
         vm.prank(worker1);
         uint256 appealId = engagements.submitAppeal(id, "reason");
-        vm.expectRevert(Engagements.SeedBlockNotReached.selector);
-        engagements.selectAppealJurors(appealId);
-
-        vm.roll(block.number + 3);
-        engagements.selectAppealJurors(appealId);
+        _answerAppealJury(appealId);
         (, , , , , uint64 deadline, address[] memory panel, , , ) = engagements.getAppeal(appealId);
 
         assertEq(panel.length, 3);
@@ -1068,9 +995,6 @@ contract EngagementsTest is Test {
             assertTrue(panel[i] != worker1);
             for (uint256 j = 0; j < original.length; j++) assertTrue(panel[i] != original[j]);
         }
-
-        vm.expectRevert(Engagements.JurorsAlreadyAssigned.selector);
-        engagements.selectAppealJurors(appealId);
     }
 
     function testAppealWinApprovesEngagementWithNormalEffects() public {
@@ -1238,16 +1162,14 @@ contract EngagementsTest is Test {
             id2 = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
             _select(id2);
             address[] memory panel = engagements.getEngagementJurors(id2);
-            uint256 votes;
-            for (uint256 i; i < panel.length && votes < 2; i++) {
+            for (uint256 i; i < panel.length; i++) {
                 if (panel[i] == repeated) found = true;
             }
             if (found) {
-                for (uint256 i; i < panel.length && votes < 2; i++) {
-                    vm.prank(panel[i]);
-                    engagements.verify(id2, true);
-                    votes++;
-                }
+                vm.prank(repeated);
+                engagements.verify(id2, true);
+                vm.prank(panel[0] == repeated ? panel[1] : panel[0]);
+                engagements.verify(id2, true);
             }
         }
         assertTrue(found, "the same juror was drawn again");
@@ -1401,7 +1323,7 @@ contract EngagementsTest is Test {
     }
 
     /*//////////////////////////////////////////////////////////////
-              SHI-343: EACH PANEL KEEPS THE QUORUM IT WAS DRAWN WITH
+           SHI-343, SHI-348: EACH PANEL KEEPS THE QUORUM OF ITS REQUEST
     //////////////////////////////////////////////////////////////*/
 
     function _updateQuorum(uint32 jurorsMin, uint32 panelSize) internal {
@@ -1467,16 +1389,16 @@ contract EngagementsTest is Test {
         _assertEngagementStatus(id, Types.EngagementStatus.Approved);
     }
 
-    function testPanelDrawnAfterAnUpdateUsesTheNewQuorum() public {
+    function testPanelDrawnAfterAnUpdateKeepsTheQuorumOfItsRequest() public {
         _eightVerifiers();
         vm.prank(worker1);
         uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
         _updateQuorum(4, 5); // after the submission, before the draw
         _select(id);
         address[] memory jurors = engagements.getEngagementJurors(id);
-        assertEq(jurors.length, 5);
+        assertEq(jurors.length, 3);
 
-        for (uint256 i = 0; i < 4; i++) {
+        for (uint256 i = 0; i < 2; i++) {
             _assertEngagementStatus(id, Types.EngagementStatus.Pending);
             vm.prank(jurors[i]);
             engagements.verify(id, true);
@@ -1503,7 +1425,7 @@ contract EngagementsTest is Test {
         _assertEngagementStatus(id, Types.EngagementStatus.Approved);
     }
 
-    function testAppealPanelUsesTheQuorumInForceWhenItIsDrawn() public {
+    function testAppealPanelUsesTheQuorumInForceWhenItIsFiled() public {
         uint256 id = _rejectedEngagement(); // first panel: 2 of 3
         _updateQuorum(1, 3);
         (uint256 appealId, address[] memory panel) = _appealWithPanel(id);
@@ -1595,12 +1517,12 @@ contract EngagementsTest is Test {
         assertEq(engagements.incorrectVoteCount(approver), 0);
     }
 
-    function testApprovalsRequiredIsReadableOncePanelsAreDrawn() public {
+    function testApprovalsRequiredIsReadableFromTheSubmission() public {
         _eightVerifiers();
         vm.prank(worker1);
         uint256 id = engagements.submit(ACTION_TYPE_1, EVIDENCE_CID);
         (, , , , , , , , , uint32 required) = engagements.engagements(id);
-        assertEq(required, 0);
+        assertEq(required, 2);
         _select(id);
         (, , , , , , , , , required) = engagements.engagements(id);
         assertEq(required, 2);
@@ -1789,8 +1711,7 @@ contract EngagementsTest is Test {
     function testAppealPanelCanStillBeDrawnAfterTheWindow() public {
         (, uint256 appealId, uint256 closableAfter) = _undrawnAppeal();
         vm.warp(closableAfter + 1);
-        vm.roll(vm.getBlockNumber() + 3);
-        engagements.selectAppealJurors(appealId);
+        _answerAppealJury(appealId);
 
         (, , , , , uint64 deadline, address[] memory panel, , , ) = engagements.getAppeal(appealId);
         assertEq(panel.length, 3);
@@ -1807,11 +1728,11 @@ contract EngagementsTest is Test {
     function testNoPanelIsDrawnForAClosedAppeal() public {
         (, uint256 appealId, uint256 closableAfter) = _undrawnAppeal();
         vm.warp(closableAfter + 1);
-        vm.roll(vm.getBlockNumber() + 3);
         engagements.resolveExpiredAppeal(appealId);
 
-        vm.expectRevert(Engagements.AppealAlreadyResolved.selector);
-        engagements.selectAppealJurors(appealId);
+        _answerAppealJury(appealId);
+        (, , , , , , address[] memory panel, , , ) = engagements.getAppeal(appealId);
+        assertEq(panel.length, 0);
     }
 
     function testClosingAnUndrawnAppealSettlesTheOriginalJury() public {

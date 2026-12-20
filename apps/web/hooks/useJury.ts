@@ -17,11 +17,12 @@ export const FRAUD_ADMIN_CONFIG: ModuleAdminConfig<"reportFraud"> = {
   invalidate: ["engagement-jury", "fraud-reports"]
 };
 
-export function useEngagementJury(communityId: number, engagementId: number) {
-  return useApiQuery<{ selection: JurySelectionDto | null; jurors: JurorDto[] }>(
+export function useEngagementJury(communityId: number, engagementId: number, options: { enabled?: boolean; refetchInterval?: number } = {}) {
+  const { enabled = true, refetchInterval } = options;
+  return useApiQuery<{ selection: JurySelectionDto | null; jurors: JurorDto[]; juryRequest?: unknown }>(
     ["engagement-jury", communityId, engagementId],
     `/communities/${communityId}/engagements/${engagementId}/jury`,
-    { staleTime: 15_000, retry: false, enabled: valid(communityId) && Number.isInteger(engagementId) && engagementId >= 0 }
+    { staleTime: 15_000, retry: false, refetchInterval, enabled: enabled && valid(communityId) && Number.isInteger(engagementId) && engagementId >= 0 }
   );
 }
 

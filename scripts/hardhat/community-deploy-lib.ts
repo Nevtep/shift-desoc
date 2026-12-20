@@ -5,6 +5,22 @@ import { Roles } from "../roles";
 import { accessRoleId, roleWiringPlan } from "./access-matrix";
 import { runsCompiledCode } from "./compiled-code";
 import {
+  MODULE_ROLE_HOLDERS,
+  accountsEverGranted,
+  assertAccessWiring,
+  assertGovernorInTimelock,
+  assertHoldsRole,
+  assertRecordMatchesRegistry,
+  assertTreasuryRecorded,
+  dropTimelockRoles,
+  findExtraPowers,
+  grantWithoutDelay,
+  timelockRolesToDrop,
+  wireGovernorInTimelock,
+} from "./access-verification";
+import { JuryVrfOverrides, configuredJuryVrf, juryVrfOverridesFromEnv, resolveJuryVrf } from "./jury-vrf";
+import { assertNotMockVrfWrapper } from "./local-vrf-wrapper";
+import {
   SafeInfra,
   assertSafeConfig,
   completeSafeHandoff,
@@ -71,6 +87,8 @@ export type CommunityStackAddresses = SharedInfra & {
   membershipInvites: string;
   /** SHI-337: one-off work paid from escrow; an extension module of the CommunityRegistry. */
   workOffers: string;
+  /** SHI-348: random numbers for the juries; found through Engagements.juryRandomness. */
+  juryRandomness: string;
 };
 
 export type DeploymentJson = {
@@ -97,6 +115,10 @@ export type CommunityDeployConfig = {
   investmentArbitrator?: string;
   /** SHI-337: optional ERC-792 arbitrator for work offers. Unset = none (no offer can be published until one is set). */
   workOffersArbitrator?: string;
+  /** SHI-348: VRF Wrapper other than the one in jury-vrf.json; the local chain always needs it. */
+  juryVrfWrapper?: string;
+  /** SHI-348: blocks to wait before the jury number is revealed, instead of those in jury-vrf.json. */
+  juryVrfConfirmations?: number;
   /**
    * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE (may pause treasury outflows, nothing else).
    * `undefined` = default to the founder; an empty list is valid (no guardian).
@@ -300,7 +322,6 @@ export type CommunityModuleAddresses = {
 };
 
 const DEPLOYMENTS_DIR = path.join(process.cwd(), "deployments");
-const VPT_ELECTION_POWER_ROLE = accessRoleId("VPT_ELECTION_POWER_ROLE");
 const STRICT_STAGING_NETWORKS = new Set(["base_sepolia", "hardhat"]);
 const LEGACY_MODE_ENV_FLAGS = [
   "SHIFT_ENABLE_LEGACY_DEPLOY",
@@ -867,6 +888,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   assertStrictStagingMode(networkName());
   // Fail on an invalid authority configuration before spending any gas.
   resolveAuthorityMode(config);
+  const juryVrf = await resolveJuryVrf(ethers.provider, config);
   await syncDeploymentSignerNonce();
   const signer = await getDeploymentSigner();
   const deployer = await signer.getAddress();
@@ -1112,6 +1134,12 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     await sbtPermissions.getAddress(),
     shared.communityRegistry,
   );
+  const juryRandomness = await deploy<any>(
+    "JuryRandomness",
+    accessManagerAddress,
+    juryVrf.wrapper,
+    juryVrf.confirmations,
+  );
 
   const moduleAddresses: CommunityModuleAddresses = {
     accessManager: accessManagerAddress,
@@ -1198,6 +1226,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     projectFactory: await projectFactory.getAddress(),
     membershipInvites: await membershipInvites.getAddress(),
     workOffers: await workOffers.getAddress(),
+    juryRandomness: await juryRandomness.getAddress(),
   };
 
   const currentBlock = await ethers.provider.getBlockNumber();
@@ -1221,6 +1250,16 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   return { communityId, addresses };
 }
 
+/** What VERIFY expects of a community that was wired with this config. */
+const handoffExpectations = (config: CommunityDeployConfig): CommunityExpectations => ({
+  treasuryGuardians: resolveTreasuryGuardians(config),
+  commerceArbitrator: config.commerceArbitrator,
+  investmentArbitrator: config.investmentArbitrator,
+  workOffersArbitrator: config.workOffersArbitrator,
+  allowMissingModules: false,
+  juryVrf: config,
+});
+
 export async function wireCommunityRoles(
   communityId: number,
   addresses: CommunityStackAddresses,
@@ -1228,6 +1267,7 @@ export async function wireCommunityRoles(
 ): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
   const authorityMode = resolveAuthorityMode(config);
+  await assertTreasuryRecorded(communityId, addresses); // before it sets the treasury of every module
   await syncDeploymentSignerNonce();
   const signer = await getDeploymentSigner();
   const deployer = await signer.getAddress();
@@ -1237,13 +1277,17 @@ export async function wireCommunityRoles(
   const adminRole = await accessManager.ADMIN_ROLE();
   const [signerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
   if (!signerIsAdmin) {
+    const [timelockIsAdmin] = await accessManager.hasRole(adminRole, addresses.timelock);
+    if (timelockIsAdmin && authorityMode === "governance-managed") {
+      // An earlier run was interrupted after giving ADMIN_ROLE up: only what does not need it can be left.
+      await handoffCommunityToGovernance(addresses, communityId, handoffExpectations(config));
+      return authorityMode;
+    }
     throw new Error(
       "Role wiring requires the signer to hold AccessManager ADMIN_ROLE; this community looks already handed off to governance.",
     );
   }
 
-  const timelock = await ethers.getContractAt("ShiftTimelockController", addresses.timelock, signer);
-  const governor = await ethers.getContractAt("ShiftGovernor", addresses.governor, signer);
   const verifierPowerToken = await ethers.getContractAt("VerifierPowerToken1155", addresses.verifierPowerToken, signer);
   const valuableActionRegistry = await ethers.getContractAt("ValuableActionRegistry", addresses.valuableActionRegistry, signer);
   const positionManager = await ethers.getContractAt("PositionManager", addresses.positionManager, signer);
@@ -1251,16 +1295,12 @@ export async function wireCommunityRoles(
   const treasuryAdapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter, signer);
   const marketplace = await ethers.getContractAt("Marketplace", addresses.marketplace, signer);
   const commerceDisputes = await ethers.getContractAt("CommerceDisputes", addresses.commerceDisputes, signer);
-  const membershipToken = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken, signer);
 
   const setRole = async (targetAddress: string, selectors: string[], roleId: bigint) => {
     await (await accessManager.setTargetFunctionRole(targetAddress, selectors, roleId, txOverrides)).wait();
   };
 
-  const grantRole = async (roleId: bigint, account: string) => {
-    const [hasRole] = await accessManager.hasRole(roleId, account);
-    if (!hasRole) await (await accessManager.grantRole(roleId, account, 0, txOverrides)).wait();
-  };
+  const grantRole = (roleId: bigint, account: string) => grantWithoutDelay(accessManager, roleId, account, txOverrides);
 
   // The timelock receives AccessManager ADMIN_ROLE only at handoff time (Admin-managed -> Governance-managed).
 
@@ -1271,41 +1311,7 @@ export async function wireCommunityRoles(
     await setRole(step.target, step.signatures.map((signature) => iface.getFunction(signature)!.selector), step.role);
   }
 
-  await grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, addresses.engagements);
-
-  await grantRole(VPT_ELECTION_POWER_ROLE, addresses.verifierElection);
-
-  await grantRole(Roles.COHORT_REVENUE_ROUTER_ROLE, addresses.revenueRouter);
-  await grantRole(Roles.COHORT_INVESTMENT_RECORDER_ROLE, addresses.investmentCohortManager);
-
-  await grantRole(Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE, addresses.positionManager);
-  await grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, addresses.marketplace);
-
-  await grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, addresses.engagements);
-  await grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, addresses.positionManager);
-
-  await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.valuableActionRegistry);
-  await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.positionManager);
-  await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.investmentCohortManager);
-  await grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, addresses.credentialManager);
-
-  // SHI-284: verified engagements mint their SBT through ValuableActionRegistry.issueVerifiedEngagement
-  await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.engagements);
-  await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.positionManager);
-  await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.investmentCohortManager);
-  await grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, addresses.credentialManager);
-  await grantRole(Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE, addresses.timelock);
-
-  // The disputes module holds an order and closes it; the Marketplace is its only entry point for both
-  await grantRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, addresses.commerceDisputes);
-  await grantRole(Roles.COMMERCE_DISPUTES_RESOLVER_ROLE, addresses.commerceDisputes);
-  // The checkout takes and restores store units; sanctions suspend positions in the router
-  await grantRole(Roles.STORE_CHECKOUT_CALLER_ROLE, addresses.marketplace);
-  await grantRole(Roles.REVENUE_ROUTER_SANCTIONS_ROLE, addresses.positionSanctions);
-
-  await grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, addresses.marketplace);
-  // SHI-333: the Marketplace opens the investor objection window when it proposes a new currency
-  await grantRole(Roles.INVESTOR_APPROVAL_OBJECTION_ROLE, addresses.marketplace);
+  for (const { role, holder } of MODULE_ROLE_HOLDERS) await grantRole(accessRoleId(role), addresses[holder] as string);
 
   // Freeze wiring: policy readers and the housing treasury are set once, while the deployer still holds ADMIN_ROLE.
   const cohortRegistry = await ethers.getContractAt("CohortRegistry", addresses.cohortRegistry, signer);
@@ -1326,12 +1332,8 @@ export async function wireCommunityRoles(
   // SHI-246: guardians can pause treasury outflows (never unpause, never spend); the grant is ordinary AccessManager.
   for (const guardian of resolveTreasuryGuardians(config)) await grantRole(Roles.TREASURY_GUARDIAN_ROLE, guardian);
 
-  const proposerRole = await timelock.PROPOSER_ROLE();
-  const executorRole = await timelock.EXECUTOR_ROLE();
-  const cancellerRole = await timelock.CANCELLER_ROLE();
-  await (await timelock.grantRole(proposerRole, addresses.governor, txOverrides)).wait();
-  await (await timelock.grantRole(executorRole, addresses.governor, txOverrides)).wait();
-  await (await timelock.grantRole(cancellerRole, addresses.governor, txOverrides)).wait();
+  await wireGovernorInTimelock(addresses, signer, txOverrides);
+  await dropTimelockRoles(addresses, signer, true, txOverrides);
 
   // A re-run of the wiring finds it already initialized.
   if (!(await verifierPowerToken.communityInitialized())) {
@@ -1375,6 +1377,7 @@ export async function wireCommunityRoles(
   await wireInvestorContracts(addresses, signer, txOverrides, config.investmentArbitrator);
   await wireMembershipInvites(communityId, addresses, signer, txOverrides, grantRole);
   await wireWorkOffers(communityId, addresses, signer, txOverrides, config.workOffersArbitrator);
+  await wireJuryRandomness(addresses, signer, txOverrides, grantRole, config);
 
   // Founder power is minted BEFORE any handoff so governance never takes over a community with zero votes.
   if (config.initialMembershipTokens > 0n) {
@@ -1387,13 +1390,7 @@ export async function wireCommunityRoles(
   await ensureCommunityMembers(addresses, [deployer, config.founderAddress], config.founderAddress);
 
   if (authorityMode === "governance-managed") {
-    await handoffCommunityToGovernance(addresses, communityId, {
-      treasuryGuardians: resolveTreasuryGuardians(config),
-      commerceArbitrator: config.commerceArbitrator,
-      investmentArbitrator: config.investmentArbitrator,
-      workOffersArbitrator: config.workOffersArbitrator,
-      allowMissingModules: false,
-    });
+    await handoffCommunityToGovernance(addresses, communityId, handoffExpectations(config));
   } else {
     // SHI-327 (R-07): the admin wallet approves credential applications itself while the community is Admin-managed.
     await grantRole(accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), deployer);
@@ -1429,8 +1426,6 @@ async function verifyInvestorWiring(
   if (!same(await marketplace.revenueRouter(), addresses.revenueRouter)) {
     throw new Error("Marketplace revenue router is not the community RevenueRouter");
   }
-  const [objectionRole] = await accessManager.hasRole(Roles.INVESTOR_APPROVAL_OBJECTION_ROLE, addresses.marketplace);
-  if (!objectionRole) throw new Error("Marketplace missing INVESTOR_APPROVAL_OBJECTION_ROLE");
   if (investmentArbitrator) {
     const manager = await ethers.getContractAt("InvestmentCohortManager", addresses.investmentCohortManager);
     if (!same(await manager.arbitrator(), investmentArbitrator)) {
@@ -1484,10 +1479,13 @@ async function wireInvestorContracts(
 }
 
 /**
- * Opt-in for a community deployed before MembershipInvites or WorkOffers existed: the handoff may continue without them
+ * Opt-in for a community deployed before MembershipInvites, WorkOffers or JuryRandomness existed: the handoff may continue without them
  * and VERIFY reports them as warnings.
  */
 const allowMissingModulesFromEnv = () => isTruthyEnvFlag(process.env.ALLOW_MISSING_MODULES);
+
+/** Opt-in to hand off with an RPC that does not serve the role history: a wallet that keeps some power may go unseen. */
+const allowUnreadRoleHistoryFromEnv = () => isTruthyEnvFlag(process.env.ALLOW_UNREAD_ROLE_HISTORY);
 
 /**
  * True when the record has no such module and that was explicitly accepted. Never accepted while the registry lists one:
@@ -1558,8 +1556,9 @@ async function verifyMembershipInvitesWiring(communityId: number, addresses: Com
   ) {
     throw new Error("MembershipInvites belongs to another community, CredentialManager or ParamController");
   }
-  const [isApprover] = await accessManager.hasRole(Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, addresses.membershipInvites);
-  if (!isApprover) throw new Error("MembershipInvites missing CREDENTIAL_MANAGER_APPROVER_ROLE");
+  await assertHoldsRole(
+    accessManager, Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, "CREDENTIAL_MANAGER_APPROVER_ROLE", addresses.membershipInvites, "MembershipInvites",
+  );
 }
 
 /** CommunityRegistry extension key of WorkOffers. */
@@ -1631,6 +1630,116 @@ async function verifyWorkOffersWiring(
   }
   if (arbitrator && !same(await offers.arbitrator(), arbitrator)) {
     throw new Error("WorkOffers arbitrator differs from WORK_OFFERS_ARBITRATOR");
+  }
+}
+
+type JuryAddresses = Pick<CommunityStackAddresses, "accessManager" | "engagements" | "juryRandomness">;
+
+/**
+ * SHI-348: the deployed provider answers to this community's AccessManager (one per community, so it proves the provider
+ * belongs to it) and asks the Wrapper of this network. A local chain has no settings: any Wrapper is accepted there.
+ */
+async function assertJuryProvider(addresses: JuryAddresses, overrides: JuryVrfOverrides): Promise<void> {
+  if (!addresses.juryRandomness) {
+    throw new Error("JuryRandomness is not deployed for this community (stack predates SHI-348): redeploy the community.");
+  }
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const provider = await ethers.getContractAt("JuryRandomness", addresses.juryRandomness);
+  if (!same(await provider.authority(), addresses.accessManager)) {
+    throw new Error("JuryRandomness belongs to another community: its authority is not this AccessManager");
+  }
+  const chainId = Number((await ethers.provider.getNetwork()).chainId);
+  const expected = configuredJuryVrf(chainId, overrides);
+  if (!expected && chainId !== 31337) throw new Error(`Chain ${chainId} has no Chainlink VRF wrapper`);
+  const wrapper = await provider.wrapper();
+  if (expected && !same(wrapper, expected.wrapper)) {
+    throw new Error(`JuryRandomness uses the VRF wrapper ${wrapper}, expected ${expected.wrapper}`);
+  }
+  if (expected && Number(await provider.confirmations()) !== expected.confirmations) {
+    throw new Error(`JuryRandomness waits ${await provider.confirmations()} confirmations, expected ${expected.confirmations}`);
+  }
+  const code = await ethers.provider.getCode(wrapper);
+  if (code === "0x") throw new Error(`VRF wrapper ${wrapper} has no contract code`);
+  assertNotMockVrfWrapper(chainId, code);
+}
+
+/**
+ * SHI-348: Engagements may ask for the number, JuryRandomness may assign the jury, and Engagements knows its provider.
+ * Until then every submission reverts. Safe to re-run: a setting already in place is not sent again.
+ */
+async function wireJuryRandomness(
+  addresses: CommunityStackAddresses,
+  signer: any,
+  txOverrides: TxOverrides,
+  grantRole: (roleId: bigint, account: string) => Promise<void>,
+  overrides: JuryVrfOverrides,
+): Promise<void> {
+  await assertJuryProvider(addresses, overrides);
+  await grantRole(Roles.JURY_RANDOMNESS_CALLER_ROLE, addresses.engagements);
+  await grantRole(Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE, addresses.juryRandomness);
+  const engagements = await ethers.getContractAt("Engagements", addresses.engagements, signer);
+  if ((await engagements.juryRandomness()).toLowerCase() !== addresses.juryRandomness.toLowerCase()) {
+    await (await engagements.setJuryRandomness(addresses.juryRandomness, txOverrides)).wait();
+  }
+}
+
+/** Where the role history of this community starts, when the record of the deploy is at hand. */
+function deploymentStartBlock(addresses: Pick<CommunityStackAddresses, "accessManager">): number | undefined {
+  const record = loadDeploymentFile();
+  return record?.addresses.accessManager?.toLowerCase() === addresses.accessManager.toLowerCase() ? record.startBlock : undefined;
+}
+
+const recordedAccounts = (addresses: object): string[] =>
+  Object.values(addresses).filter((value): value is string => typeof value === "string" && ethers.isAddress(value) && value !== ethers.ZeroAddress);
+
+/** SHI-348: what `wireJuryRandomness` leaves in place, read from the chain, with nobody else holding either role. */
+async function verifyJuryRandomnessWiring(
+  addresses: CommunityStackAddresses,
+  overrides: JuryVrfOverrides,
+  allowMissing: boolean,
+): Promise<void> {
+  if (allowMissing && (!addresses.juryRandomness || addresses.juryRandomness === ethers.ZeroAddress)) {
+    // Only an Engagements that predates the provider may go without it: otherwise the record is incomplete.
+    const engagements = await ethers.getContractAt("Engagements", addresses.engagements);
+    const selector = engagements.interface.getFunction("setJuryRandomness").selector.slice(2);
+    if ((await ethers.provider.getCode(addresses.engagements)).toLowerCase().includes(selector)) {
+      throw new Error("Deployment record has no JuryRandomness, but this Engagements draws its juries with one: add it to the record");
+    }
+    console.warn("⚠️  Deployment record has no JuryRandomness: accepted with ALLOW_MISSING_MODULES, not verified.");
+    return;
+  }
+  await assertJuryProvider(addresses, overrides);
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const engagements = await ethers.getContractAt("Engagements", addresses.engagements);
+  if (!same(await engagements.juryRandomness(), addresses.juryRandomness)) {
+    throw new Error("Engagements does not use JuryRandomness: no work can be submitted");
+  }
+  const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+  const expected = [
+    { role: Roles.VERIFIER_MANAGER_CALLER_ROLE, name: "VERIFIER_MANAGER_CALLER_ROLE", holder: addresses.engagements, who: "Engagements" },
+    { role: Roles.JURY_RANDOMNESS_CALLER_ROLE, name: "JURY_RANDOMNESS_CALLER_ROLE", holder: addresses.engagements, who: "Engagements" },
+    { role: Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE, name: "ENGAGEMENTS_JURY_ASSIGNER_ROLE", holder: addresses.juryRandomness, who: "JuryRandomness" },
+  ];
+  const history = await accountsEverGranted(accessManager, expected.map((e) => e.role), deploymentStartBlock(addresses));
+  if (!history) {
+    console.warn("The RPC does not serve the role history: only the known accounts were checked for the jury roles.");
+  }
+  const signer = (await ethers.getSigners())[0]?.address;
+  const known = recordedAccounts(addresses);
+  for (const { role, name, holder, who } of expected) {
+    await assertHoldsRole(accessManager, role, name, holder, who);
+    for (const account of new Set([...known, ...(signer ? [signer] : []), ...(history ?? [])])) {
+      // A grant that is not active yet counts too: it would become active after the handoff
+      if (!same(account, holder) && (await accessManager.getAccess(role, account))[0] !== 0n) {
+        const revoke = `cast send ${addresses.accessManager} "revokeRole(uint64,address)" ${role} ${account}`;
+        throw new Error(
+          `${account} holds ${name}, which only ${who} may hold. ` +
+            (role === Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE
+              ? `If it is a replaced provider, wait until none of its requests is pending. Then revoke the role with: ${revoke}`
+              : `Revoke it with: ${revoke}`),
+        );
+      }
+    }
   }
 }
 
@@ -1848,6 +1957,8 @@ export type CommunityExpectations = {
   investmentArbitrator?: string;
   workOffersArbitrator?: string;
   allowMissingModules?: boolean;
+  allowUnreadRoleHistory?: boolean;
+  juryVrf?: JuryVrfOverrides;
 };
 
 /**
@@ -1861,11 +1972,29 @@ export async function assertReadyForHandoff(
   expected: CommunityExpectations = {},
 ): Promise<void> {
   const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
-  const [deployerIsAdmin] = await accessManager.hasRole(await accessManager.ADMIN_ROLE(), deployer);
-  if (!deployerIsAdmin) {
-    throw new Error("Handoff requires the signer to hold AccessManager ADMIN_ROLE (community already handed off?)");
+  const adminRole = await accessManager.ADMIN_ROLE();
+  const [deployerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
+  // A handoff interrupted after the deployer gave ADMIN_ROLE up can still be finished.
+  const [timelockIsAdmin] = await accessManager.hasRole(adminRole, addresses.timelock);
+  if (!deployerIsAdmin && !timelockIsAdmin) {
+    throw new Error("Handoff requires the signer to hold AccessManager ADMIN_ROLE");
   }
   await verifyCommunityWiring(communityId, addresses, deployer, expected, true);
+  // Once the deployer gave everything up there is nothing left to protect: the run finishes, and VERIFY names the wallet.
+  if (deployerIsAdmin) {
+    const { found: extra, unread } = await findExtraPowers(addresses, {
+      startBlock: deploymentStartBlock(addresses), known: recordedAccounts(addresses), apart: deployer,
+    });
+    if (extra.length > 0) {
+      throw new Error(`Refusing governance handoff: another wallet would keep the powers of the timelock. ${extra.join("; ")}`);
+    }
+    if (unread && !(expected.allowUnreadRoleHistory ?? allowUnreadRoleHistoryFromEnv())) {
+      throw new Error(
+        "Refusing governance handoff: the RPC does not serve the role history, so another wallet could keep the powers of the timelock unseen. " +
+          "Try again or use another RPC. If you checked every RoleGranted event of the AccessManager and the Timelock yourself, set ALLOW_UNREAD_ROLE_HISTORY=true.",
+      );
+    }
+  }
 
   const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
   const ownAdmin =
@@ -1878,8 +2007,8 @@ export async function assertReadyForHandoff(
 }
 
 /**
- * Admin-managed -> Governance-managed handoff: grants the timelock AccessManager ADMIN_ROLE, revokes the
- * signer's ADMIN_ROLE and renounces its timelock DEFAULT_ADMIN_ROLE. Refuses when the community has no
+ * Admin-managed -> Governance-managed handoff: grants the timelock AccessManager ADMIN_ROLE, renounces the signer's
+ * timelock roles and revokes its ADMIN_ROLE. Run again after an interruption, it finishes what is left. Refuses when the community has no
  * founder voting power (totalSupply == 0), which would leave nobody able to govern.
  */
 export async function handoffCommunityToGovernance(
@@ -1893,12 +2022,16 @@ export async function handoffCommunityToGovernance(
   const deployer = await signer.getAddress();
   const txOverrides = getTxOverrides();
   const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager, signer);
-  const timelock = await ethers.getContractAt("ShiftTimelockController", addresses.timelock, signer);
   const membershipToken = await ethers.getContractAt("MembershipTokenERC20Votes", addresses.membershipToken, signer);
   const adminRole = await accessManager.ADMIN_ROLE();
-  const defaultAdminRole = await timelock.DEFAULT_ADMIN_ROLE();
 
   await assertReadyForHandoff(addresses, communityId, deployer, expected);
+  if (!(await accessManager.hasRole(adminRole, deployer))[0]) {
+    // The Safe answers to its owner, not to the AccessManager, and its guard only lets it go to the timelock.
+    if (addresses.treasurySafe && addresses.treasuryGuard) await handoffTreasurySafe(signer, addresses);
+    await dropTimelockRoles(addresses, signer, false, txOverrides);
+    return;
+  }
   if ((await membershipToken.totalSupply()) === 0n) {
     throw new Error(
       "Refusing governance handoff: MembershipToken totalSupply is 0, so the founder has no voting power. " +
@@ -1926,10 +2059,7 @@ export async function handoffCommunityToGovernance(
     await (await communityRegistry.transferCommunityAdmin(communityId, addresses.timelock, txOverrides)).wait();
   }
 
-  const [timelockAlreadyAdmin] = await accessManager.hasRole(adminRole, addresses.timelock);
-  if (!timelockAlreadyAdmin) {
-    await (await accessManager.grantRole(adminRole, addresses.timelock, 0, txOverrides)).wait();
-  }
+  await grantWithoutDelay(accessManager, adminRole, addresses.timelock, txOverrides);
 
   // SHI-327: the credential approver role the admin wallet held while Admin-managed does not survive the handoff.
   const approverRole = accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE");
@@ -1938,6 +2068,8 @@ export async function handoffCommunityToGovernance(
     await (await accessManager.revokeRole(approverRole, deployer, txOverrides)).wait();
   }
 
+  await dropTimelockRoles(addresses, signer, false, txOverrides);
+  // Last, so that a run interrupted anywhere before can repeat everything.
   await (await accessManager.revokeRole(adminRole, deployer, txOverrides)).wait();
 
   let deployerHasAdminAfterRevoke = true;
@@ -1959,13 +2091,6 @@ export async function handoffCommunityToGovernance(
   if (!timelockHasAdmin) {
     throw new Error("AccessManager handoff failed: timelock missing admin role");
   }
-
-  if (await timelock.hasRole(defaultAdminRole, deployer)) {
-    await (await timelock.renounceRole(defaultAdminRole, deployer, txOverrides)).wait();
-  }
-  if (await timelock.hasRole(defaultAdminRole, deployer)) {
-    throw new Error("Timelock handoff failed: deployer still has DEFAULT_ADMIN_ROLE");
-  }
 }
 
 /** The part of VERIFY that does not depend on who governs. `handoffPending` accepts a Safe already given to the timelock. */
@@ -1982,6 +2107,7 @@ async function verifyCommunityWiring(
     investmentArbitrator = process.env.INVESTMENT_ARBITRATOR || undefined,
     workOffersArbitrator = process.env.WORK_OFFERS_ARBITRATOR || undefined,
     allowMissingModules = allowMissingModulesFromEnv(),
+    juryVrf = juryVrfOverridesFromEnv(),
   } = expected;
   const accessManager = await ethers.getContractAt("AccessManager", addresses.accessManager);
   const verifierPowerToken = await ethers.getContractAt("VerifierPowerToken1155", addresses.verifierPowerToken);
@@ -1989,13 +2115,9 @@ async function verifyCommunityWiring(
   const marketplace = await ethers.getContractAt("Marketplace", addresses.marketplace);
   const communityRegistry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
 
+  // First: every other check reads the modules of the record.
+  await assertRecordMatchesRegistry(communityId, addresses);
   const modules = await communityRegistry.getCommunityModules(communityId);
-  if (modules.valuableActionRegistry.toLowerCase() !== addresses.valuableActionRegistry.toLowerCase()) {
-    throw new Error("CommunityRegistry module wiring mismatch for ValuableActionRegistry");
-  }
-  if (modules.marketplace && modules.marketplace !== undefined) {
-    // no-op: older ABI may not expose this field
-  }
 
   let isCommunityInitialized = false;
   try {
@@ -2008,30 +2130,20 @@ async function verifyCommunityWiring(
     throw new Error("VerifierPowerToken community is not initialized");
   }
 
-  const [rrPosRole] = await accessManager.hasRole(Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE, addresses.positionManager);
-  if (!rrPosRole) throw new Error("PositionManager missing REVENUE_ROUTER_POSITION_MANAGER_ROLE");
-
-  const [rrDistRole] = await accessManager.hasRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, addresses.marketplace);
-  if (!rrDistRole) throw new Error("Marketplace missing REVENUE_ROUTER_DISTRIBUTOR_ROLE");
-
-  const [disputesHolder] = await accessManager.hasRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, addresses.commerceDisputes);
-  if (!disputesHolder) throw new Error("CommerceDisputes missing COMMERCE_DISPUTES_HOLDER_ROLE");
-  const [disputesResolver] = await accessManager.hasRole(Roles.COMMERCE_DISPUTES_RESOLVER_ROLE, addresses.commerceDisputes);
-  if (!disputesResolver) throw new Error("CommerceDisputes missing COMMERCE_DISPUTES_RESOLVER_ROLE");
-  const [checkoutCaller] = await accessManager.hasRole(Roles.STORE_CHECKOUT_CALLER_ROLE, addresses.marketplace);
-  if (!checkoutCaller) throw new Error("Marketplace missing STORE_CHECKOUT_CALLER_ROLE");
-  const [sanctionsRole] = await accessManager.hasRole(Roles.REVENUE_ROUTER_SANCTIONS_ROLE, addresses.positionSanctions);
-  if (!sanctionsRole) throw new Error("PositionSanctions missing REVENUE_ROUTER_SANCTIONS_ROLE");
-
-  const [housingCaller] = await accessManager.hasRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, addresses.marketplace);
-  if (!housingCaller) throw new Error("Marketplace missing HOUSING_MARKETPLACE_CALLER_ROLE");
-
   // SHI-245 S8: every consumer of the treasury points at the guarded Safe.
   if (addresses.treasurySafe && addresses.treasuryGuard) {
     await assertSafeFlowChainAllowed();
     const safeAddr = addresses.treasurySafe.toLowerCase();
     if (String(modules.treasuryVault).toLowerCase() !== safeAddr) throw new Error("Registry treasuryVault is not the treasury Safe");
-    if ((await revenueRouter.communityTreasuries()).toLowerCase() !== safeAddr) throw new Error("RevenueRouter treasury is not the Safe");
+    const [timelockAdmin] = await accessManager.hasRole(await accessManager.ADMIN_ROLE(), addresses.timelock);
+    /** Both settings are restricted to ADMIN_ROLE. */
+    const manualStep = (contract: string, call: string) =>
+      `${timelockAdmin ? "Pass a governance proposal that calls" : "From the admin wallet, call"} ${contract} ${call}, and run this again.`;
+    if ((await revenueRouter.communityTreasuries()).toLowerCase() !== safeAddr) {
+      throw new Error(
+        "RevenueRouter treasury is not the Safe. " + manualStep(addresses.revenueRouter, `setCommunityTreasury(${addresses.treasurySafe})`),
+      );
+    }
     const adapter = await ethers.getContractAt("TreasuryAdapter", addresses.treasuryAdapter);
     if ((await adapter.guard()).toLowerCase() !== addresses.treasuryGuard.toLowerCase()) throw new Error("TreasuryAdapter guard is not set");
     const infra = expectedSafeInfra(addresses);
@@ -2059,13 +2171,18 @@ async function verifyCommunityWiring(
       ["function getOwners() view returns (address[])", "function getThreshold() view returns (uint256)"],
       ethers.provider,
     );
-    const [timelockAdmin] = await accessManager.hasRole(await accessManager.ADMIN_ROLE(), addresses.timelock);
     // governance-managed: exactly [timelock], threshold 1; admin-managed: exactly the known deployer (never the live value)
     if (!timelockAdmin && !deployerAddress) throw new Error("VERIFY of an admin-managed Safe needs the deployer address");
     const liveOwners: string[] = await safeRead.getOwners();
     const alreadyMoved =
       handoffPending && liveOwners.length === 1 && liveOwners[0].toLowerCase() === addresses.timelock.toLowerCase();
-    const owners = timelockAdmin || alreadyMoved ? [addresses.timelock] : [deployerAddress!];
+    // The timelock governs but the Safe stayed with the deployer: only a new run of the handoff may go on from here.
+    const leftBehind =
+      timelockAdmin && Boolean(deployerAddress) && liveOwners.length === 1 && liveOwners[0].toLowerCase() === deployerAddress!.toLowerCase();
+    if (leftBehind && !handoffPending) {
+      throw new Error("The deployer still owns the treasury Safe. Run the governance handoff again: it finishes what is left.");
+    }
+    const owners = (timelockAdmin && !leftBehind) || alreadyMoved ? [addresses.timelock] : [deployerAddress!];
     const threshold = 1;
     await assertSafeConfig(ethers.provider, addresses.treasurySafe, {
       singleton: infra.singleton,
@@ -2079,7 +2196,10 @@ async function verifyCommunityWiring(
     // the guard must be bound to the real Timelock and pin the audited helper code
     const guardRead = await ethers.getContractAt("TreasuryPolicyGuard", addresses.treasuryGuard);
     if ((await guardRead.timelock()).toLowerCase() !== addresses.timelock.toLowerCase()) {
-      throw new Error("TreasuryPolicyGuard is not bound to the community Timelock");
+      throw new Error(
+        "TreasuryPolicyGuard is not bound to the community Timelock. " +
+          manualStep(addresses.treasuryGuard, `bindTimelock(${addresses.timelock})`),
+      );
     }
     const helperArtifact = await hre.artifacts.readArtifact("SafeHandoffHelper");
     if ((await guardRead.handoffHelperCodehash()) !== ethers.keccak256(helperArtifact.deployedBytecode)) {
@@ -2130,6 +2250,9 @@ async function verifyCommunityWiring(
   await verifyInvestorWiring(addresses, accessManager, investmentArbitrator);
   await verifyMembershipInvitesWiring(communityId, addresses, allowMissingModules);
   await verifyWorkOffersWiring(communityId, addresses, workOffersArbitrator, allowMissingModules);
+  await verifyJuryRandomnessWiring(addresses, juryVrf, allowMissingModules);
+  await assertAccessWiring(addresses, allowMissingModules);
+  await assertGovernorInTimelock(addresses);
 
   const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;
 
@@ -2158,13 +2281,14 @@ export async function verifyCommunityDeployment(
   investmentArbitrator: string | undefined = process.env.INVESTMENT_ARBITRATOR || undefined,
   workOffersArbitrator: string | undefined = process.env.WORK_OFFERS_ARBITRATOR || undefined,
   allowMissingModules: boolean = allowMissingModulesFromEnv(),
+  juryVrf: JuryVrfOverrides = juryVrfOverridesFromEnv(),
 ): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
   await verifyCommunityWiring(
     communityId,
     addresses,
     deployerAddress,
-    { treasuryGuardians, commerceArbitrator, investmentArbitrator, workOffersArbitrator, allowMissingModules },
+    { treasuryGuardians, commerceArbitrator, investmentArbitrator, workOffersArbitrator, allowMissingModules, juryVrf },
     false,
   );
   const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;
@@ -2178,9 +2302,29 @@ export async function verifyCommunityDeployment(
   const totalSupply = await membershipToken.totalSupply();
 
   if (deployerIsAdmin && timelockIsAdmin) {
-    throw new Error("Ambiguous authority state: both deployer and timelock hold AccessManager ADMIN_ROLE");
+    throw new Error(
+      "Ambiguous authority state: both deployer and timelock hold AccessManager ADMIN_ROLE. " +
+        "If a governance handoff was interrupted, run it again: it finishes what is left.",
+    );
+  }
+  const extraTimelockRoles = await timelockRolesToDrop(addresses, deployer, deployerIsAdmin);
+  if (extraTimelockRoles.length > 0) {
+    throw new Error(
+      `The deployer holds ${extraTimelockRoles.join(", ")} on the timelock. Run the ${deployerIsAdmin ? "role wiring" : "governance handoff"} ` +
+        "again: it finishes what is left.",
+    );
+  }
+  const { found: extraPowers } = await findExtraPowers(addresses, {
+    startBlock: deploymentStartBlock(addresses), known: [...recordedAccounts(addresses), deployer], apart: deployerIsAdmin ? deployer : undefined,
+  });
+  if (extraPowers.length > 0 && !deployerIsAdmin && timelockIsAdmin) {
+    throw new Error(
+      `Governance-managed community: another wallet keeps the powers of the timelock. ${extraPowers.join("; ")} ` +
+        "(through a governance proposal, or that wallet gives the role up with renounceRole)",
+    );
   }
   if (deployerIsAdmin) {
+    for (const power of extraPowers) console.warn(`⚠️  ${power}. The governance handoff refuses until it is revoked.`);
     const [isApprover] = await accessManager.hasRole(accessRoleId("CREDENTIAL_MANAGER_APPROVER_ROLE"), deployer);
     if (!isApprover) {
       throw new Error(

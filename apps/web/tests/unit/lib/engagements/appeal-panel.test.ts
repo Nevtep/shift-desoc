@@ -1,14 +1,10 @@
-import { encodeAbiParameters, encodeEventTopics } from "viem";
 import { describe, expect, it } from "vitest";
-
-import abiJson from "../../../../abis/Engagements.json";
 
 import {
   appealDetailPath,
   evaluateAppealPhase,
   classifyAppealActionError,
   closeWithoutPanelState,
-  didDrawAppealPanel,
   mergeAppealPanel,
   parseAppealDetail,
   type ChainAppeal
@@ -29,15 +25,12 @@ const chainAppeal = (over: Partial<ChainAppeal> = {}): ChainAppeal => ({
   approvals: 0,
   rejections: 0,
   resolved: false,
-  seedBlock: 100n,
   ...over
 });
 
 describe("parseChainAppeal", () => {
-  it("joins getAppeal (deadline, jurors) with the public appeals getter (seedBlock)", () => {
-    const getAppealRaw = [5n, A, "why", 2, 1000n, 2000n, [A, B], 1, 0, false];
-    const appealsRaw = [5n, A, "why", 1000n, 2, 1, 0, false, 321n, 2000n];
-    expect(parseChainAppeal(getAppealRaw, appealsRaw)).toEqual({
+  it("reads getAppeal", () => {
+    expect(parseChainAppeal([5n, A, "why", 2, 1000n, 2000n, [A, B], 1, 0, false])).toEqual({
       engagementId: 5,
       appellant: A,
       status: "REJECTED",
@@ -46,47 +39,34 @@ describe("parseChainAppeal", () => {
       jurors: [A, B],
       approvals: 1,
       rejections: 0,
-      resolved: false,
-      seedBlock: 321n
+      resolved: false
     });
   });
-  it("is null for malformed reads and keeps seedBlock null when the getter is unavailable", () => {
-    expect(parseChainAppeal(undefined, undefined)).toBeNull();
-    expect(parseChainAppeal([5n, A, "why", 0, 1000n, 0n, [], 0, 0, false], undefined)?.seedBlock).toBeNull();
+  it("is null for malformed reads", () => {
+    expect(parseChainAppeal(undefined)).toBeNull();
   });
 });
 
 describe("evaluateAppealPhase", () => {
   it("is loading while the chain read is missing and the indexer says pending", () => {
-    expect(evaluateAppealPhase({ indexedStatus: "PENDING", chain: null, nowMs: NOW, currentBlock: 1n })).toEqual({ phase: "loading" });
+    expect(evaluateAppealPhase({ indexedStatus: "PENDING", chain: null, nowMs: NOW })).toEqual({ phase: "loading" });
   });
-  it("needs a draw when no jurors exist, waiting for the seed with blocks left", () => {
-    expect(evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal(), nowMs: NOW, currentBlock: 99n })).toEqual({
-      phase: "needs-draw",
-      readiness: { state: "waiting", blocksLeft: 2 }
-    });
-    expect(evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal(), nowMs: NOW, currentBlock: 101n })).toEqual({
-      phase: "needs-draw",
-      readiness: { state: "ready" }
-    });
-  });
-  it("is unknown readiness when the seed block could not be read", () => {
-    expect(
-      evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal({ seedBlock: null }), nowMs: NOW, currentBlock: 101n })
-    ).toEqual({ phase: "needs-draw", readiness: { state: "unknown" } });
+  it("waits for its panel when no jurors exist, even long after it was filed", () => {
+    expect(evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal(), nowMs: NOW })).toEqual({ phase: "no-panel" });
+    expect(evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal({ createdAt: new Date(0) }), nowMs: NOW })).toEqual({ phase: "no-panel" });
   });
   it("is voting before the chain deadline and expired after it, using only the chain deadline", () => {
     const base = { jurors: [A], deadline: new Date(NOW + 5_000) };
-    expect(evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal(base), nowMs: NOW, currentBlock: 1n }).phase).toBe("voting");
+    expect(evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal(base), nowMs: NOW }).phase).toBe("voting");
     expect(
-      evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal({ ...base, deadline: new Date(NOW - 1) }), nowMs: NOW, currentBlock: 1n }).phase
+      evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal({ ...base, deadline: new Date(NOW - 1) }), nowMs: NOW }).phase
     ).toBe("expired");
   });
   it("is resolved when the chain or the indexer says so, with the outcome", () => {
     expect(
-      evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal({ resolved: true, status: "APPROVED", jurors: [A] }), nowMs: NOW, currentBlock: 1n })
+      evaluateAppealPhase({ indexedStatus: "PENDING", chain: chainAppeal({ resolved: true, status: "APPROVED", jurors: [A] }), nowMs: NOW })
     ).toEqual({ phase: "resolved", outcome: "APPROVED" });
-    expect(evaluateAppealPhase({ indexedStatus: "REJECTED", chain: null, nowMs: NOW, currentBlock: null })).toEqual({
+    expect(evaluateAppealPhase({ indexedStatus: "REJECTED", chain: null, nowMs: NOW })).toEqual({
       phase: "resolved",
       outcome: "REJECTED"
     });
@@ -115,8 +95,13 @@ describe("parseAppealDetail / mergeAppealPanel", () => {
       { juror: B, decision: null, decidedAt: null }
     ]);
     expect(parsed?.approvalsCount).toBeNull();
+    expect(parsed?.juryRequest).toBeNull();
     expect(parseAppealDetail(null)).toBeNull();
     expect(parseAppealDetail({ appealId: 3 })?.jurors).toEqual([]);
+  });
+  it("reads where the random number of the panel is", () => {
+    const juryRequest = { engagementsAddress: A, randomness: B, requestId: "12", status: "NUMBER_RECEIVED" };
+    expect(parseAppealDetail({ appealId: 3, juryRequest })?.juryRequest).toEqual({ engagements: A, randomness: B, requestId: 12n, status: "NUMBER_RECEIVED" });
   });
   it("accepts appealJurors as the key used by the engagement endpoint", () => {
     expect(parseAppealDetail({ appealId: 3, appealJurors: [{ juror: A, decision: "REJECT" }] })?.jurors[0]).toMatchObject({ juror: A, decision: "REJECT" });
@@ -144,29 +129,13 @@ describe("classifyAppealActionError", () => {
     ["execution reverted: Juror already voted", "already-voted"],
     ["execution reverted: Appeal deadline passed", "deadline-passed"],
     ["execution reverted: Appeal deadline not reached", "deadline-not-reached"],
-    ["execution reverted: Appeal panel not drawn", "not-drawn"],
-    ["execution reverted: Appeal already resolved", "already-resolved"],
-    ["execution reverted: Seed block not reached", "seed-not-reached"],
-    ["execution reverted: Insufficient jurors selected", "insufficient-jurors"],
-    ["execution reverted: Jurors already assigned", "already-drawn"]
+    ["execution reverted: Appeal panel not drawn", "no-panel"],
+    ["execution reverted: Appeal already resolved", "already-resolved"]
   ])("maps %s to %s", (raw, kind) => {
     expect(classifyAppealActionError(new Error(raw)).kind).toBe(kind);
   });
   it("detects a wallet cancellation and keeps unknown reverts readable", () => {
     expect(classifyAppealActionError({ shortMessage: "User rejected the request." }).kind).toBe("cancelled");
     expect(classifyAppealActionError(new Error("execution reverted: weird"))).toEqual({ kind: "other", message: "weird" });
-  });
-});
-
-describe("didDrawAppealPanel", () => {
-  const log = (appealId: bigint) => ({
-    address: "0x0000000000000000000000000000000000000008",
-    topics: encodeEventTopics({ abi: abiJson.abi, eventName: "AppealJurorsAssigned", args: { appealId, engagementId: 50n } }),
-    data: encodeAbiParameters([{ type: "address[]", name: "jurors" }], [[A]])
-  });
-  it("is true only for an AppealJurorsAssigned of this appeal", () => {
-    expect(didDrawAppealPanel([log(3n)], 3)).toBe(true);
-    expect(didDrawAppealPanel([log(4n)], 3)).toBe(false);
-    expect(didDrawAppealPanel([], 3)).toBe(false);
   });
 });

@@ -7,11 +7,16 @@ import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "js
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
-import { ACCESS_MANAGED_AUTHORITY_ABI, COHORT_REGISTRY_ABI, COMMERCE_DISPUTES_ABI, INVESTMENT_COHORT_MANAGER_ABI, COMMUNITY_REGISTRY_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI, WORK_OFFERS_ABI } from "./compiled-abis";
+import { ACCESS_MANAGED_AUTHORITY_ABI, COHORT_REGISTRY_ABI, COMMERCE_DISPUTES_ABI, ENGAGEMENTS_ABI, INVESTMENT_COHORT_MANAGER_ABI, COMMUNITY_REGISTRY_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI, WORK_OFFERS_ABI } from "./compiled-abis";
 import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { WORK_OFFERS_PUBLISH_SELECTOR } from "./work-offers";
 import { describeBindingProblems, readCommunityBindings, withRegistryModules } from "./community-binding";
+import { readAccessWiringProblems } from "./access-wiring";
+import { readOtherAuthorityHolders } from "./authority-holders";
+import { engagementsPredatesJuryRandomness, readJuryRandomnessProblems } from "./jury-randomness";
 import { assertSafeConfig, loadSafeConstants } from "./safe-treasury";
+import { readRoleGrants, type RoleGrants } from "./role-history";
+import { steadyClient, unansweredReads } from "./steady-client";
 import type { AuthorityAdminHolders, DeploymentRunAddresses, TimelockRoleHolders, VerificationSnapshot } from "./types";
 
 const communityRegistryAbi = communityRegistryArtifact.abi as Abi;
@@ -62,6 +67,8 @@ export type AuthorityProbeTargets = {
   checkAdminGrant?: boolean;
   /** Community Governor: probed for the TimelockController PROPOSER/EXECUTOR/CANCELLER roles (SHI-179). */
   governor?: `0x${string}`;
+  /** The original admin when it is not `deployer`: the handoff has its own steps for its ADMIN and timelock admin roles. */
+  formerAdmin?: `0x${string}`;
 };
 
 /** Canonical ADMIN_ROLE holder probe shared by wizard verification (mirrors verify-handoff-admin-role.ts). */
@@ -88,13 +95,17 @@ async function readTimelockRoleHolders(
     roleId("CANCELLER_ROLE"),
     roleId("DEFAULT_ADMIN_ROLE")
   ]);
-  const [governorProposer, governorExecutor, governorCanceller, deployerTimelockAdmin] = await Promise.all([
+  const [governorProposer, governorExecutor, governorCanceller, deployerTimelockAdmin, ...deployerOthers] = await Promise.all([
     holds(proposer, governor),
     holds(executor, governor),
     holds(canceller, governor),
-    holds(admin, deployer)
+    holds(admin, deployer),
+    holds(proposer, deployer),
+    holds(executor, deployer),
+    holds(canceller, deployer)
   ]);
-  return { governorProposer, governorExecutor, governorCanceller, deployerTimelockAdmin };
+  const deployerOtherRoles = ["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"].filter((_, index) => deployerOthers[index]);
+  return { governorProposer, governorExecutor, governorCanceller, deployerTimelockAdmin, deployerOtherRoles };
 }
 
 export async function readAuthorityAdminHolders(
@@ -148,7 +159,7 @@ export async function readAuthorityAdminHolders(
 }
 
 export async function readVerificationSnapshot(
-  publicClient: PublicClient,
+  source: PublicClient,
   chainId: number,
   communityId: number,
   deploymentAddresses?: DeploymentRunAddresses,
@@ -157,8 +168,9 @@ export async function readVerificationSnapshot(
    * What this run must prove. `eoaTreasury` is the explicit opt-out of the Safe flow; `guardians` are the accounts that
    * must hold TREASURY_GUARDIAN_ROLE (the wizard passes the ones it granted).
    */
-  expectations?: { eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}`; investmentArbitrator?: `0x${string}`; workOffersArbitrator?: `0x${string}` }
+  expectations?: { /** Asks only once for the history of role grants, for a check that nothing depends on. */ quickHistory?: boolean; eoaTreasury?: boolean; /** Mid-handoff: the Safe already belongs to this account (the timelock) while the wallet still holds ADMIN. */ safeOwner?: `0x${string}`; guardians?: readonly `0x${string}`[]; arbitrator?: `0x${string}`; investmentArbitrator?: `0x${string}`; workOffersArbitrator?: `0x${string}` }
 ): Promise<VerificationSnapshot> {
+  const publicClient = steadyClient(source);
   const unreadable: NonNullable<VerificationSnapshot["unreadable"]> = [];
   const communityRegistry = getContractAddress("communityRegistry", chainId);
   const modules = (await publicClient.readContract({
@@ -620,6 +632,7 @@ export async function readVerificationSnapshot(
   // SHI-333 investor wiring: read only when the run has a cohort registry; each fact fails closed.
   const cohortRegistry = nonZero(modules.cohortRegistry) ?? nonZero(deploymentAddresses?.cohortRegistry);
   let investors: VerificationSnapshot["investors"];
+  let investorApproval = nonZero(deploymentAddresses?.investorApproval);
   if (cohortRegistry) {
     const registryAt = (functionName: string) => () =>
       publicClient.readContract({ address: cohortRegistry, abi: COHORT_REGISTRY_ABI, functionName });
@@ -629,6 +642,7 @@ export async function readVerificationSnapshot(
     const expectedApproval =
       nonZero(deploymentAddresses?.investorApproval) ??
       nonZero(String(await registryAt("investorApproval")().catch(() => ZERO_ADDRESS)));
+    investorApproval = expectedApproval;
     investors = {
       registryRouter: await holds(registryAt("revenueRouter"), revenueRouter),
       registryCohortManager: await holds(registryAt("cohortManager"), investmentCohortManager),
@@ -684,6 +698,81 @@ export async function readVerificationSnapshot(
         : {})
     };
   }
+
+  const known = [
+    ...Object.values(deploymentAddresses ?? {}),
+    ...Object.values(modules),
+    authorityProbe?.deployer,
+    authorityProbe?.timelock,
+    authorityProbe?.governor,
+    authorityProbe?.bootstrapCoordinator,
+    authorityProbe?.formerAdmin
+  ].filter((value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value));
+
+  // SHI-348 jury randomness. Skipped only when the run deployed none and the code of Engagements proves it needs none.
+  const deployedJury = nonZero(deploymentAddresses?.juryRandomness);
+  const timelock = nonZero(authorityProbe?.timelock) ?? nonZero(deploymentAddresses?.timelock);
+  const governor = nonZero(authorityProbe?.governor) ?? nonZero(deploymentAddresses?.governor);
+  const checksJury = Boolean(deployedJury) || !(await engagementsPredatesJuryRandomness(publicClient, engagements));
+  const checksAuthority = Boolean(authorityProbe && timelock && governor);
+  const grants: RoleGrants =
+    checksJury || checksAuthority
+      ? await readRoleGrants(publicClient, { accessManager, ...(timelock ? { timelock } : {}), parts: !expectations?.quickHistory })
+      : { accounts: () => [] };
+  const juryRandomness: VerificationSnapshot["juryRandomness"] =
+    !checksJury
+      ? undefined
+      : await readJuryRandomnessProblems(publicClient, {
+          chainId,
+          accessManager,
+          engagements,
+          ...(deployedJury ? { juryRandomness: deployedJury as `0x${string}` } : {}),
+          grants,
+          known
+        });
+  const otherAuthority: VerificationSnapshot["otherAuthority"] =
+    authorityProbe && timelock && governor
+      ? await readOtherAuthorityHolders(publicClient, {
+          accessManager,
+          timelock,
+          governor,
+          grants,
+          known,
+          // Their own checks cover these
+          apart: [
+            { account: authorityProbe.deployer },
+            { account: authorityProbe.bootstrapCoordinator, powers: ["ADMIN_ROLE"] },
+            { account: authorityProbe.formerAdmin, powers: ["ADMIN_ROLE", "DEFAULT_ADMIN_ROLE"] }
+          ]
+        })
+      : undefined;
+
+  // SHI-348: the functions of every module, with the registry's address first: that is the one the community uses.
+  const usedJury =
+    deployedJury ??
+    nonZero(
+      String(await publicClient.readContract({ address: engagements, abi: ENGAGEMENTS_ABI, functionName: "juryRandomness" }).catch(() => ZERO_ADDRESS))
+    );
+  const { treasuryVault: _vault, ...registered } = Object.fromEntries(
+    Object.entries(modules).filter(([, address]) => typeof address === "string" && nonZero(address))
+  );
+  const accessWiring = await readAccessWiringProblems(publicClient, {
+    accessManager,
+    targets: {
+      ...deploymentAddresses,
+      ...registered,
+      engagements,
+      marketplace,
+      positionManager,
+      credentialManager,
+      investmentCohortManager,
+      revenueRouter,
+      ...(timelock ? { timelock } : {}),
+      ...(investorApproval ? { investorApproval } : {}),
+      ...(registeredWorkOffers ? { workOffers: registeredWorkOffers } : {}),
+      ...(usedJury ? { juryRandomness: usedJury } : {})
+    }
+  });
 
   // SHI-337: every module must serve this community. One built for another id obeys whoever registered that id.
   const registeredInvites = await readExtensionModule(publicClient, communityRegistry, communityId, MEMBERSHIP_INVITES_KEY).catch(() => null);
@@ -772,6 +861,10 @@ export async function readVerificationSnapshot(
     commerce,
     ...(investors ? { investors } : {}),
     ...(workOffers ? { workOffers } : {}),
+    ...(juryRandomness ? { juryRandomness } : {}),
+    accessWiring,
+    ...(otherAuthority ? { otherAuthority } : {}),
+    unansweredReads: unansweredReads(publicClient),
     ...(adminApprover ? { adminApprover } : {}),
     revenueTreasurySet: treasury.toLowerCase() !== "0x0000000000000000000000000000000000000000"
   };

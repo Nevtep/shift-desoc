@@ -7,7 +7,6 @@
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
 - [Commands Reference](#commands-reference)
-- [Usage Examples](#usage-examples)
 - [Multi-Tenant Architecture](#multi-tenant-architecture)
 - [Common Workflows](#common-workflows)
 - [Troubleshooting](#troubleshooting)
@@ -51,14 +50,15 @@ HARDHAT_NETWORK=base_sepolia pnpm verify:addresses
 
 ### 3. Governance Authority
 
-**IMPORTANT**: To set parameters, the deployer must be:
-- **ParamController governance address** (for `set-params` commands), OR
+**IMPORTANT**: The wallet or contract that sends the transaction must be:
+- **The community's timelock** (for `set-params` commands). Once the community has a timelock, ParamController accepts changes only from it, so use a governance proposal. Before that, only the ParamController `systemAdmin` can set them, if it is also an admin of the community, OR
 - **CommunityRegistry DEFAULT_ADMIN_ROLE holder** (for `grant-role` commands)
 
 Verify with:
 ```bash
-# Check ParamController governance
-cast call <PARAM_CONTROLLER_ADDRESS> "governance()(address)" --rpc-url <RPC_URL>
+# Who can set the parameters of the community: its timelock, or the system admin while this returns the zero address
+cast call <COMMUNITY_REGISTRY_ADDRESS> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
+cast call <PARAM_CONTROLLER_ADDRESS> "systemAdmin()(address)" --rpc-url <RPC_URL>
 ```
 
 ---
@@ -241,7 +241,7 @@ pnpm admin:set-params verifier <communityId> <panelSize> <minApprovals> <maxPane
 **Arguments:**
 - `panelSize` - Stored as `VERIFIER_PANEL_SIZE` but **not consumed by any contract** (panel size comes from each action's `panelSize`)
 - `minApprovals` - Stored as `VERIFIER_MIN` but **not consumed** (quorum comes from the action's `jurorsMin`)
-- `maxPanels` - `MAX_PANELS_PER_EPOCH`: per-epoch cap on verification credits per juror (read by `Engagements.sol:490`)
+- `maxPanels` - `MAX_PANELS_PER_EPOCH`: per-epoch cap on verification credits per juror (read by `Engagements`)
 - `useWeighting` - Use VPT amounts as weights: `true` | `false`
 - `maxWeight` - Maximum weight per verifier
 - `cooldown` - Stored as `COOLDOWN_AFTER_FRAUD` but **not consumed** by any contract
@@ -291,54 +291,15 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:timelock renounce admin
 
 ## Multi-Tenant Architecture
 
-### What Does NOT Need Per-Community Deployment
+### Shared Contracts
 
-The following contracts are **shared across all communities** (keyed by `communityId`):
+`CommunityRegistry` and `ParamController` keep the data of many communities, keyed by `communityId`.
 
-✅ CommunityRegistry  
-✅ ParamController  
-✅ ShiftGovernor (shared, but each community gets its own governance instance via ID)  
-✅ RequestHub  
-✅ DraftsManager  
-✅ ValuableActionRegistry  
-✅ VerifierPowerToken1155 (ERC1155 with communityId as tokenId)  
-✅ VerifierElection  
-✅ VerifierManager  
-✅ Engagements  
-✅ ValuableActionSBT  
-✅ RevenueRouter  
-✅ TreasuryAdapter  
+### Contracts of Each Community
 
-### What DOES Need Per-Community Deployment
+Every other contract belongs to one community: the AccessManager, the Governor and its timelock, the tokens, and the verification, economic, commerce and coordination modules. Most of them fix their `communityId` in the constructor.
 
-❗ **CommunityToken** - Each community gets its own 1:1 USDC-backed stablecoin
-
-❗ **Commerce modules** - `CommerceDisputes`, `Marketplace`, `HousingManager` and `ProjectFactory` are **per community**, not shared. Each takes its `communityId` (and the AccessManager) in its constructor, which is immutable, and `CommerceLayerFactory.deployLayer(communityId, ...)` deploys the four together for one community. The Manager deploy wizard and the full community deploy script create them; the admin CLI does not.
-
-**Deployment steps for CommunityToken:**
-
-```solidity
-// Example: Deploy CommunityToken for community ID 2
-const CommunityToken = await ethers.getContractFactory("CommunityToken");
-const communityToken = await CommunityToken.deploy(
-  "0x036CbD53842c5426634e7929541eC2318f3dCF7e", // USDC Base Sepolia
-  2,                                              // communityId
-  "Pioneers Community Token",                     // name
-  "PCT",                                          // symbol
-  treasuryAddress,                                // treasury
-  ethers.parseEther("1000000"),                  // maxSupply
-  paramControllerAddress                          // paramController
-);
-
-// Then set in CommunityRegistry
-await registry.setModuleAddress(
-  2,
-  ethers.keccak256(ethers.toUtf8Bytes("communityToken")),
-  await communityToken.getAddress()
-);
-```
-
-**Note:** The current admin CLI assumes CommunityToken exists in deployments/<network>.json. You must deploy it manually first, then update the JSON or extend the CLI.
+The Manager deploy wizard and the full community deploy script create and connect them. The admin CLI does not: `admin:create` only registers a community.
 
 ---
 
@@ -356,7 +317,7 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:create \
 
 # Output shows: Community ID 2
 
-# Step 2: Deploy CommunityToken for this community (manual script or deployment)
+# Step 2: Deploy the contracts of this community (deploy wizard or full deploy script)
 # [See Multi-Tenant Architecture section above]
 
 # Step 3: Set governance parameters
@@ -428,18 +389,15 @@ cp deployments/latest.json deployments/base_sepolia.json
 
 ### Error: "NotAuthorized" when setting parameters
 
-**Cause:** Deployer is not ParamController governance address
+**Cause:** The community has a timelock, and only the timelock can set its parameters
 
 **Fix:**
 ```bash
-# Check current governance
-cast call <PARAM_CONTROLLER> "governance()(address)" --rpc-url <RPC_URL>
-
-# Update governance (requires current governance to sign)
-cast send <PARAM_CONTROLLER> "updateGovernance(address)" <NEW_GOV> \
-  --private-key $PRIVATE_KEY \
-  --rpc-url <RPC_URL>
+# The address that can set the parameters
+cast call <COMMUNITY_REGISTRY> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
 ```
+
+Create a governance proposal that calls the ParamController. That authority cannot be moved to another address.
 
 ### Error: "Missing address for X"
 
@@ -563,9 +521,9 @@ HARDHAT_NETWORK=base_sepolia pnpm admin
 
 ### Related Documentation
 
-- [Architecture Overview](./EN/Architecture.md)
-- [Whitepaper](./EN/Whitepaper.md)
-- [Contract Documentation](./EN/contracts/)
+- [Architecture Overview](../Architecture.md)
+- [Whitepaper](../Whitepaper.md)
+- [Contract Documentation](../contracts/)
 - [Deployment Guide](../README.md)
 
 ### Common Scripts

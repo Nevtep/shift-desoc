@@ -31,6 +31,7 @@ import { projectCommunityRegistered } from "./communities/projection";
 import { projectTokenIssued } from "./engagements/sbt-projection";
 import { parsePersonFilters } from "./engagements/person-filter";
 import { correlateEngagementSbts } from "./engagements/sbt-correlation";
+import { projectJuryAssigned, projectJurySubjectResolved, readJuryRequests, type JuryKind } from "./engagements/jury-requests";
 import {
   buildAppealResponse,
   projectAppealJurors,
@@ -313,7 +314,8 @@ ponder.get("/engagements", async (c) => {
     .limit(limit)
     .offset(offset);
 
-  return c.json(serialize({ items: rows, nextOffset: offset + rows.length }));
+  const juryRequest = await readJuryRequests(c, rows.map((row) => row.id));
+  return c.json(serialize({ items: rows.map((row) => ({ ...row, juryRequest: juryRequest(row.id) })), nextOffset: offset + rows.length }));
 });
 
 ponder.get("/engagements/:id", async (c) => {
@@ -370,7 +372,17 @@ ponder.get("/engagements/:id", async (c) => {
   );
 
   // Block numbers and juror weights are bigint columns: plain c.json() cannot encode them.
-  return c.json(serialize({ engagement: engagement[0], jurors, appeals, sbts, appealJurors: appealPanelRows.flat() }));
+  const juryRequest = await readJuryRequests(c, [engagementRow.id]);
+  return c.json(
+    serialize({
+      engagement: engagement[0],
+      jurors,
+      appeals: appeals.map((appeal) => ({ ...appeal, juryRequest: juryRequest(engagementRow.id, appeal.appealId) })),
+      sbts,
+      appealJurors: appealPanelRows.flat(),
+      juryRequest: juryRequest(engagementRow.id),
+    })
+  );
 });
 
 ponder.get("/communities/:communityId/valuable-actions", async (c) => {
@@ -565,7 +577,9 @@ ponder.get("/communities/:communityId/engagements/:engagementId/jury", async (c)
   if (!Number.isInteger(communityId) || communityId <= 0 || !Number.isInteger(engagementId) || engagementId < 0) {
     return c.json({ error: "invalid identifiers" }, 400);
   }
-  const [selection, jurors] = await Promise.all([
+  const engagementKey = buildEngagementId(communityId, engagementId);
+  const [juryRequest, selection, jurors] = await Promise.all([
+    readJuryRequests(c, [engagementKey]),
     c.db.select().from(jurorSelections).where(eq(jurorSelections.id, `${communityId}:${engagementId}`)).limit(1),
     c.db
       .select()
@@ -573,7 +587,7 @@ ponder.get("/communities/:communityId/engagements/:engagementId/jury", async (c)
       .where(and(eq(jurorAssignments.communityId, communityId), eq(jurorAssignments.engagementId, engagementId)))
       .orderBy(desc(jurorAssignments.weight)),
   ]);
-  return c.json(serialize({ communityId, engagementId, selection: selection[0] ?? null, jurors }));
+  return c.json(serialize({ communityId, engagementId, selection: selection[0] ?? null, jurors, juryRequest: juryRequest(engagementKey) }));
 });
 
 ponder.get("/communities/:communityId/appeals/:appealId", async (c) => {
@@ -593,7 +607,9 @@ ponder.get("/communities/:communityId/appeals/:appealId", async (c) => {
     .select()
     .from(appealJurors)
     .where(and(eq(appealJurors.communityId, communityId), eq(appealJurors.appealId, appealId)));
-  return c.json(serialize(buildAppealResponse(appeal, jurors)));
+  const engagementKey = buildEngagementId(communityId, appeal.engagementId);
+  const juryRequest = (await readJuryRequests(c, [engagementKey]))(engagementKey, appealId);
+  return c.json(serialize({ ...buildAppealResponse(appeal, jurors), juryRequest }));
 });
 
 ponder.get("/communities/:communityId/verifiers/:address", async (c) => {
@@ -1345,12 +1361,15 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
     console.warn("[indexer][jurors] selection id out of range, skipped", { selectionId: String(event.args.engagementId) });
     return;
   }
-  // `Engagements.selectAppealJurors` draws under an offset id: it is not an engagement.
+  // The jury of an appeal is drawn under an offset id: it is not an engagement.
   if (selection.kind === "appeal") {
     await projectAppealJurors(context.db, { communityId: resolved.communityId, appealId: selection.appealId, jurors });
     return;
   }
   const { engagementId } = selection;
+  // The same draw again must not erase the votes it already has.
+  const drawn = await findRow(context.db, jurorSelections, buildEngagementId(resolved.communityId, engagementId));
+  if (drawn?.selectedTxHash === getEventMeta(event).txHash) return;
 
   for (let i = 0; i < jurors.length; i += 1) {
     const juror = jurors[i]!;
@@ -1524,7 +1543,14 @@ ponder.on("VerifierElection:VerifierUnbanned", async ({ event, context }) => {
   });
 });
 
+/** The jury an Engagements event is about, for its request. Goes before the community is resolved: a replaced module still finishes its juries. */
+const juryOf = (event: any, kind: JuryKind, subjectId: unknown) => {
+  const { emitterAddress: engagementsAddress, timestamp: at, txHash } = getEventMeta(event);
+  return { engagementsAddress, kind, subjectId: Number(subjectId), at, txHash };
+};
+
 ponder.on("Engagements:JurorsAssigned", async ({ event, context }) => {
+  await projectJuryAssigned(context.db, juryOf(event, "engagement", event.args.engagementId));
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
 
@@ -1575,6 +1601,7 @@ ponder.on("Engagements:EngagementVerified", async ({ event, context }) => {
 });
 
 ponder.on("Engagements:EngagementResolved", async ({ event, context }) => {
+  await projectJurySubjectResolved(context.db, juryOf(event, "engagement", event.args.engagementId));
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
 
@@ -1616,6 +1643,7 @@ ponder.on("Engagements:AppealSubmitted", async ({ event, context }) => {
 
 // Appeal panel and votes (SHI-309). The panel draw also arrives as VerifierManager:JurorsSelected under an offset id.
 ponder.on("Engagements:AppealJurorsAssigned", async ({ event, context }) => {
+  await projectJuryAssigned(context.db, juryOf(event, "appeal", event.args.appealId));
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
 
@@ -1669,6 +1697,7 @@ ponder.on("ValuableActionSBT:TokenIssued", async ({ event, context }) => {
 // AppealResolved is emitted by Engagements.voteAppeal / resolveExpiredAppeal (SHI-131). A winning appeal also emits
 // EngagementResolved(Approved), which updates the engagement row.
 ponder.on("Engagements:AppealResolved", async ({ event, context }) => {
+  await projectJurySubjectResolved(context.db, juryOf(event, "appeal", event.args.appealId));
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
 

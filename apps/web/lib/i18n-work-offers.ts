@@ -114,9 +114,10 @@ const workOffers = {
       deliver: "tiene que enviar el trabajo y entregarlo.",
       reopen: "puede volver a abrir la oferta para otra persona.",
       cancel: "puede cancelar y recuperar el dinero.",
-      juryDraw: "puede sortear el jurado desde la página del trabajo entregado.",
+      juryDraw: "se está eligiendo al azar. Nadie tiene que hacer nada.",
       juryVote: "tiene que votar si el trabajo está bien hecho.",
       juryExpired: "puede cerrar la votación: el plazo terminó sin decisión, y eso cuenta como rechazo.",
+      juryMissing: "puede cerrar el trabajo desde su página: no llegó un jurado a tiempo, y eso cuenta como rechazo. Después, el trabajador puede apelar y, si no alcanza, ir al árbitro.",
       appeal: "puede apelar el rechazo desde la página del trabajo entregado.",
       appealVote: "tiene que decidir la apelación.",
       startReview: "puede iniciar la revisión.",
@@ -149,7 +150,7 @@ const workOffers = {
       cooldownPast: (when: string) => `No llegarías a entregar: tienes un tiempo de espera en esta acción hasta el ${when}, después del plazo de entrega.`,
       openLimit: (open: number, max: number) => `Tienes ${open} engagements abiertos de esta acción y el límite es ${max}. No puedes enviar el trabajo hasta que se resuelva alguno.`,
       fewVerifiers: (needed: number, available: number) =>
-        `El jurado necesita ${needed} verificadores y hay ${available} que podrían juzgar tu trabajo. Sin jurado, el trabajo termina rechazado y solo te quedaría ir al árbitro pagando su tarifa.`,
+        `El jurado necesita ${needed} verificadores y hay ${available} que podrían juzgar tu trabajo. Mientras sea así no puedes enviarlo, y si no entregas a tiempo pierdes la tarea.`,
       confirm: "Lo entiendo y quiero tomarla igual",
     },
     actions: {
@@ -443,9 +444,10 @@ const workOffers = {
       deliver: "has to submit the work and deliver it.",
       reopen: "can open the offer again for someone else.",
       cancel: "can cancel and get the money back.",
-      juryDraw: "can draw the jury from the page of the delivered work.",
+      juryDraw: "is being chosen at random. Nobody has to do anything.",
       juryVote: "has to vote on whether the work was done well.",
       juryExpired: "can close the vote: its time ended without a decision, and that counts as a rejection.",
+      juryMissing: "can close the work from its page: no jury arrived in time, and that counts as a rejection. The worker can then appeal and, if that is not enough, go to the arbitrator.",
       appeal: "can appeal the rejection from the page of the delivered work.",
       appealVote: "has to decide the appeal.",
       startReview: "can start the review.",
@@ -478,7 +480,7 @@ const workOffers = {
       cooldownPast: (when: string) => `You could not deliver in time: your waiting period for this action ends on ${when}, after the delivery deadline.`,
       openLimit: (open: number, max: number) => `You have ${open} open engagements of this action and the limit is ${max}. You cannot submit the work until one is resolved.`,
       fewVerifiers: (needed: number, available: number) =>
-        `The jury needs ${needed} verifiers and ${available} could judge your work. Without a jury the work ends rejected, and you could only go to the arbitrator and pay the fee.`,
+        `The jury needs ${needed} verifiers and ${available} could judge your work. While that is so you cannot submit it, and if you do not deliver in time you lose the task.`,
       confirm: "I understand and want to take it anyway",
     },
     actions: {

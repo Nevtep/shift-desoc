@@ -3,6 +3,8 @@ import type { Abi, Address, PublicClient } from "viem";
 import { getContractAddress } from "../contracts";
 import { getChromeI18n } from "../i18n-chrome";
 import { COMMUNITY_REGISTRY_ABI, PARAM_CONTROLLER_ABI } from "./compiled-abis";
+import { getWizardPrereqsI18n } from "./i18n-wizard-prereqs";
+import { juryVrfNetwork } from "./jury-randomness";
 import { getOrFetchPersistentCache } from "./persistent-cache";
 import type { FundingAssessment, PreflightAssessment, ProbeStatus, SharedInfraStatus } from "./types";
 
@@ -182,6 +184,10 @@ export function buildPreflightAssessment(input: BuildPreflightInput): PreflightA
   }
   if (supportedNetwork && input.sharedInfra.isUsable && missingRequiredFactory) {
     blockingReasons.push("One or more layer factory addresses are missing or invalid.");
+  }
+  // SHI-348: without a Chainlink VRF wrapper no jury could be drawn, so no work could be submitted.
+  if (supportedNetwork && !juryVrfNetwork(input.chainId)) {
+    blockingReasons.push(getWizardPrereqsI18n().juryVrf.missingWrapper(input.chainId));
   }
   const outdated = (Object.keys(LAYER_FACTORIES) as LayerFactoryKey[]).filter((key) => input.sharedInfra[key].outdated);
   if (supportedNetwork && outdated.length > 0 && !input.stackDeployed) {

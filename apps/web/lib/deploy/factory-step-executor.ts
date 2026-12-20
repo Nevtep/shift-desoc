@@ -25,6 +25,8 @@ import {
   VALUABLE_ACTION_REGISTRY_ABI,
   VERIFIER_POWER_TOKEN_ABI,
   WORK_OFFERS_ABI,
+  ENGAGEMENTS_ABI,
+  JURY_RANDOMNESS_ABI,
 } from "./compiled-abis";
 import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { WORK_OFFERS_PUBLISH_SELECTOR } from "./work-offers";
@@ -44,6 +46,11 @@ import {
   readCommunityIdStatus,
   requireCommunityOfThisRun,
 } from "./community-binding";
+import { readJuryRandomnessProblems, requireJuryVrfNetwork } from "./jury-randomness";
+import { readAccessWiringProblems } from "./access-wiring";
+import { readOtherAuthorityHolders } from "./authority-holders";
+import { readRoleGrants, unreadHistory, type RoleGrants } from "./role-history";
+import { isNodeFailure, listProblems, splitUnread, steadyClient } from "./steady-client";
 import { resolveRevenuePolicy, type CommunityDeploymentConfig } from "./config";
 import type {
   DeploymentRunAddresses,
@@ -157,6 +164,7 @@ const GAS_FALLBACK_BY_FUNCTION: Record<string, bigint> = {
   setDisputeReceiver: 250000n,
   setStockProvider: 250000n,
   setArbitrator: 250000n,
+  setJuryRandomness: 250000n,
   configureAccessManager: 800000n,
   bootstrapAccessAndRuntime: 1800000n,
   grantRole: 250000n,
@@ -281,12 +289,14 @@ function normalizeCoordinationDeployment(raw: unknown): {
   draftsManager: `0x${string}`;
   membershipInvites: `0x${string}`;
   workOffers: `0x${string}`;
+  juryRandomness: `0x${string}`;
 } {
   return {
     requestHub: pickAddress(raw, "requestHub", 0, "coordination.requestHub"),
     draftsManager: pickAddress(raw, "draftsManager", 1, "coordination.draftsManager"),
     membershipInvites: pickAddress(raw, "membershipInvites", 2, "coordination.membershipInvites"),
     workOffers: pickAddress(raw, "workOffers", 3, "coordination.workOffers"),
+    juryRandomness: pickAddress(raw, "juryRandomness", 4, "coordination.juryRandomness"),
   };
 }
 
@@ -505,6 +515,7 @@ function decodeCoordinationDeploymentFromReceipt(
   draftsManager: `0x${string}`;
   membershipInvites: `0x${string}`;
   workOffers: `0x${string}`;
+  juryRandomness: `0x${string}`;
 } | null {
   const logs = Array.isArray(receipt.logs) ? receipt.logs : [];
   for (const log of logs) {
@@ -520,12 +531,14 @@ function decodeCoordinationDeploymentFromReceipt(
         draftsManager?: unknown;
         membershipInvites?: unknown;
         workOffers?: unknown;
+        juryRandomness?: unknown;
       };
       return {
         requestHub: requireAddressArg(args.requestHub, "coordination.requestHub"),
         draftsManager: requireAddressArg(args.draftsManager, "coordination.draftsManager"),
         membershipInvites: requireAddressArg(args.membershipInvites, "coordination.membershipInvites"),
         workOffers: requireAddressArg(args.workOffers, "coordination.workOffers"),
+        juryRandomness: requireAddressArg(args.juryRandomness, "coordination.juryRandomness"),
       };
     } catch {
       // Ignore unrelated logs.
@@ -1014,6 +1027,7 @@ let factoryArtifactsPromise: Promise<{
     draftsManager: `0x${string}`;
     membershipInvites: `0x${string}`;
     workOffers: `0x${string}`;
+    juryRandomness: `0x${string}`;
     shiftAccessManager: `0x${string}`;
   };
 }> | null = null;
@@ -1054,6 +1068,7 @@ async function loadFactoryArtifacts() {
         draftsManager,
         membershipInvites,
         workOffers,
+        juryRandomness,
         shiftAccessManager,
       ] = await Promise.all([
         import("./bundled-contracts/GovernanceLayerFactory.json"),
@@ -1088,6 +1103,7 @@ async function loadFactoryArtifacts() {
         import("./bundled-contracts/DraftsManager.json"),
         import("./bundled-contracts/MembershipInvites.json"),
         import("./bundled-contracts/WorkOffers.json"),
+        import("./bundled-contracts/JuryRandomness.json"),
         import("./bundled-contracts/ShiftAccessManager.json"),
       ]);
 
@@ -1125,6 +1141,7 @@ async function loadFactoryArtifacts() {
           draftsManager: draftsManager.bytecode as `0x${string}`,
           membershipInvites: membershipInvites.bytecode as `0x${string}`,
           workOffers: workOffers.bytecode as `0x${string}`,
+          juryRandomness: juryRandomness.bytecode as `0x${string}`,
           shiftAccessManager: shiftAccessManager.bytecode as `0x${string}`,
         },
       };
@@ -1908,18 +1925,20 @@ async function executeDeployStackWithFactories(
       draftsManager: `0x${string}`;
       membershipInvites: `0x${string}`;
       workOffers: `0x${string}`;
+      juryRandomness: `0x${string}`;
     }
     | undefined;
 
   if (
     accessManagerFromPriorDeployProgress &&
-    hasAddresses(runAddresses, ["requestHub", "draftsManager", "membershipInvites", "workOffers"])
+    hasAddresses(runAddresses, ["requestHub", "draftsManager", "membershipInvites", "workOffers", "juryRandomness"])
   ) {
     coordination = {
       requestHub: requireAddressArg(runAddresses.requestHub, "run.requestHub"),
       draftsManager: requireAddressArg(runAddresses.draftsManager, "run.draftsManager"),
       membershipInvites: requireAddressArg(runAddresses.membershipInvites, "run.membershipInvites"),
       workOffers: requireAddressArg(runAddresses.workOffers, "run.workOffers"),
+      juryRandomness: requireAddressArg(runAddresses.juryRandomness, "run.juryRandomness"),
     };
   } else {
     if (accessManagerFromPriorDeployProgress && wasAddressTouchedInPriorTx(factories.coordination)) {
@@ -1940,6 +1959,7 @@ async function executeDeployStackWithFactories(
           draftsManager: coordination.draftsManager,
           membershipInvites: coordination.membershipInvites,
           workOffers: coordination.workOffers,
+          juryRandomness: coordination.juryRandomness,
         });
       } catch {
         // Fall through to normal deploy path.
@@ -1947,6 +1967,7 @@ async function executeDeployStackWithFactories(
     }
 
     if (!coordination) {
+    const juryNetwork = await requireJuryVrfNetwork(publicClient, context.chainId);
     const coordinationDeployResult = await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
       address: factories.coordination,
       abi: artifacts.coordinationAbi,
@@ -1963,6 +1984,11 @@ async function executeDeployStackWithFactories(
         artifacts.creationCodes.draftsManager,
         artifacts.creationCodes.membershipInvites,
         artifacts.creationCodes.workOffers,
+        {
+          creationCode: artifacts.creationCodes.juryRandomness,
+          wrapper: juryNetwork.wrapper,
+          confirmations: juryNetwork.confirmations,
+        },
       ],
     }, connectedAddress, consumeNonce(), context.onTxConfirmed);
 
@@ -1986,12 +2012,14 @@ async function executeDeployStackWithFactories(
       draftsManager: coordination.draftsManager,
       membershipInvites: coordination.membershipInvites,
       workOffers: coordination.workOffers,
+      juryRandomness: coordination.juryRandomness,
     });
     console.log("[DeployWizard] Coordination layer deployed", {
       requestHub: coordination.requestHub,
       draftsManager: coordination.draftsManager,
       membershipInvites: coordination.membershipInvites,
       workOffers: coordination.workOffers,
+      juryRandomness: coordination.juryRandomness,
     });
     }
   }
@@ -2007,6 +2035,7 @@ async function executeDeployStackWithFactories(
     draftsManager: coordination.draftsManager,
     membershipInvites: coordination.membershipInvites,
     workOffers: coordination.workOffers,
+    juryRandomness: coordination.juryRandomness,
     engagements: verification.engagements,
     positionManager: verification.positionManager,
     credentialManager: verification.credentialManager,
@@ -2359,7 +2388,7 @@ async function executeConfigureAccessPermissions(
       }
     }
 
-    const needsCoordinationHydration = [nextAddresses.membershipInvites, nextAddresses.workOffers].some(
+    const needsCoordinationHydration = [nextAddresses.membershipInvites, nextAddresses.workOffers, nextAddresses.juryRandomness].some(
       (value) => !isNonZeroAddress(value)
     );
 
@@ -2377,6 +2406,7 @@ async function executeConfigureAccessPermissions(
           draftsManager: coordination.draftsManager,
           membershipInvites: coordination.membershipInvites,
           workOffers: coordination.workOffers,
+          juryRandomness: coordination.juryRandomness,
         };
         nextAddresses = { ...nextAddresses, ...patch };
         context.onDeploymentAddresses?.(patch);
@@ -2447,6 +2477,12 @@ async function executeConfigureAccessPermissions(
   const sbtPermissions = requireAddressArg(hydratedRunAddresses.sbtPermissions, "run.sbtPermissions");
   const positionSanctions = requireAddressArg(hydratedRunAddresses.positionSanctions, "run.positionSanctions");
   const workOffers = requireAddressArg(hydratedRunAddresses.workOffers, "run.workOffers");
+  const juryRandomness = requireAddressArg(hydratedRunAddresses.juryRandomness, "run.juryRandomness");
+  // SHI-348: it stores no community id; its AccessManager, one per community, proves that it belongs to this run.
+  const juryAuthority = (await publicClient.readContract({ address: juryRandomness, abi: JURY_RANDOMNESS_ABI, functionName: "authority" })) as string;
+  if (juryAuthority.toLowerCase() !== hydratedRunAddresses.accessManager.toLowerCase()) {
+    throw new CommunityIdMismatchError(`JuryRandomness ${juryRandomness} obeys the AccessManager ${juryAuthority}, not the one of this deployment`);
+  }
   const timelock = hydratedRunAddresses.timelock;
 
   const founder = connectedAddress ?? session.deployerAddress;
@@ -2598,7 +2634,8 @@ async function executeConfigureAccessPermissions(
     storeCatalog,
     sbtPermissions,
     positionSanctions,
-    workOffers
+    workOffers,
+    juryRandomness
   };
   const selectorRoleAssignments = ACCESS_MATRIX.entries.filter((entry) => matrixTargets[entry.target] || entry.target !== "treasuryGuard").map((entry) => {
     const target = matrixTargets[entry.target];
@@ -2671,6 +2708,17 @@ async function executeConfigureAccessPermissions(
       account: account as `0x${string}`,
       executionDelay: 0
     })),
+    // SHI-348: only Engagements asks for the number of a jury, and only the provider answers with it.
+    {
+      role: ROLES.JURY_RANDOMNESS_CALLER_ROLE,
+      account: engagements as `0x${string}`,
+      executionDelay: 0
+    },
+    {
+      role: ROLES.ENGAGEMENTS_JURY_ASSIGNER_ROLE,
+      account: juryRandomness,
+      executionDelay: 0
+    },
     // SHI-284: verified engagements mint their SBT through ValuableActionRegistry.issueVerifiedEngagement.
     {
       role: ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE,
@@ -2965,6 +3013,16 @@ async function executeConfigureAccessPermissions(
     });
   }
 
+  // SHI-348: Engagements needs its provider before anybody can submit work; after the handoff only a vote could set it.
+  if (!sameAddress(await readAddress(engagements, ENGAGEMENTS_ABI, "juryRandomness"), juryRandomness)) {
+    await executeRestrictedWrite({
+      address: engagements,
+      abi: ENGAGEMENTS_ABI,
+      functionName: "setJuryRandomness",
+      args: [juryRandomness]
+    });
+  }
+
   // SHI-337 work offers: the community finds the module in the registry and the treasury may publish offers through the
   // Safe, both while this wallet still holds the authority. Reads first, so a resumed run only sends what is missing.
   const { communityRegistry } = resolveSharedInfra(context.preflight);
@@ -3101,18 +3159,21 @@ async function executeGovernanceManagedFinalization(
       }, connectedAddress, consumeNonce(), context.onTxConfirmed);
     }
   }
-  const timelockAdminRole = (await publicClient.readContract({
-    address: timelock,
-    abi: SHIFT_TIMELOCK_ABI,
-    functionName: "DEFAULT_ADMIN_ROLE"
-  })) as `0x${string}`;
-  if (await readTimelockRole(publicClient, timelock, timelockAdminRole, handoffFrom)) {
-    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+  // The design only gives the deployer the last one; any other it was given is dropped too.
+  for (const roleGetter of ["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE", "DEFAULT_ADMIN_ROLE"] as const) {
+    const roleId = (await publicClient.readContract({
       address: timelock,
       abi: SHIFT_TIMELOCK_ABI,
-      functionName: "renounceRole",
-      args: [timelockAdminRole, handoffFrom]
-    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+      functionName: roleGetter
+    })) as `0x${string}`;
+    if (await readTimelockRole(publicClient, timelock, roleId, handoffFrom)) {
+      await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
+        address: timelock,
+        abi: SHIFT_TIMELOCK_ABI,
+        functionName: "renounceRole",
+        args: [roleId, handoffFrom]
+      }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+    }
   }
 
   // SHI-245/SHI-286: the Safe and the registry admin move to the timelock while the deployer still holds both. Both
@@ -3341,7 +3402,7 @@ async function assertCommunityWiringComplete(
   context: DeployContext,
 ): Promise<void> {
   if (!session.communityId) return;
-  const { publicClient } = params;
+  const publicClient = steadyClient(params.publicClient);
   const runAddresses = requireRunScopedAddresses(session);
   const sharedInfra = resolveSharedInfra(context.preflight);
   const id = BigInt(session.communityId);
@@ -3383,18 +3444,105 @@ async function assertCommunityWiringComplete(
       args: [workOffers, WORK_OFFERS_PUBLISH_SELECTOR],
     }));
 
+  // SHI-348: the same facts VERIFY shows. Without them no work can be submitted, or a stranger could pick a jury.
+  const known = [...Object.values(runAddresses), session.deployerAddress, params.connectedAddress].filter(
+    (value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value),
+  );
+  const handsPowerOver = await stillHandsPowerOver(publicClient, params, session);
+  const accessManager = requireAddressArg(runAddresses.accessManager, "run.accessManager");
+  const grants = await readRoleGrants(publicClient, {
+    accessManager,
+    timelock: requireAddressArg(runAddresses.timelock, "run.timelock"),
+    createdAt: () => accessManagerBlock(publicClient, session, accessManager),
+    parts: handsPowerOver,
+  });
+  const jury = await readJuryRandomnessProblems(publicClient, {
+    chainId: context.chainId,
+    accessManager: requireAddressArg(runAddresses.accessManager, "run.accessManager"),
+    engagements: requireAddressArg(runAddresses.engagements, "run.engagements"),
+    juryRandomness: runAddresses.juryRandomness,
+    grants,
+    known,
+  });
+  const juryProblems = splitUnread([...jury.provider, ...jury.network, ...jury.roles]);
+  const accessProblems = splitUnread(
+    await readAccessWiringProblems(publicClient, {
+      accessManager: requireAddressArg(runAddresses.accessManager, "run.accessManager"),
+      targets: runAddresses,
+    }),
+  );
+  const others = splitUnread(handsPowerOver ? await readHoldersThatBlockTheHandoff(publicClient, params, session, known, grants) : []);
+
   const gaps = [
     ...(missingModules.length > 0 ? [`modules not registered (${missingModules.join(", ")})`] : []),
     ...(mismatchedModules.length > 0 ? [`modules registered at a different address (${mismatchedModules.join(", ")})`] : []),
     ...(revenuePolicySet ? [] : ["revenue policy not set"]),
     ...(workOffersRegistered ? [] : ["work offers module not registered"]),
     ...(workOffersRegistered && !treasuryCanPublish ? ["treasury not allowed to publish work offers"] : []),
+    ...(juryProblems.wrong.length > 0 ? [`jury draw: ${juryProblems.wrong.join(", ")}`] : []),
+    ...(accessProblems.wrong.length > 0 ? [`access: ${listProblems(accessProblems.wrong)}`] : []),
   ];
-  if (gaps.length > 0) {
-    throw new Error(
-      `Cannot finalize authority: community ${session.communityId} wiring is incomplete (${gaps.join("; ")}). No role was revoked.`,
-    );
+  const unread = [...juryProblems.unread, ...accessProblems.unread, ...others.unread];
+  const reasons = [
+    ...(gaps.length > 0 ? [`community ${session.communityId} wiring is incomplete (${gaps.join("; ")})`] : []),
+    ...(others.wrong.length > 0 ? [`another wallet would keep the powers of the timelock (${others.wrong.join("; ")})`] : []),
+    ...(unread.length > 0 ? [`the network node did not answer, so this could not be checked: ${listProblems(unread)}. Try again`] : []),
+    ...(handsPowerOver && grants.gap ? [unreadHistory(grants.gap)] : []),
+  ];
+  if (reasons.length > 0) throw new Error(`Cannot finalize authority: ${reasons.join(". Also, ")}. No role was revoked.`);
+}
+
+/**
+ * Governance mode only. Once the deployer and the coordinator gave ADMIN_ROLE up there is nothing left to protect: the
+ * step finishes, and VERIFY names the wallet.
+ */
+async function stillHandsPowerOver(publicClient: PublicClient, params: FinalizeParams, session: DeploymentWizardSession): Promise<boolean> {
+  if (session.deploymentConfig?.authorityMode !== "governance_managed") return false;
+  const run = requireRunScopedAddresses(session);
+  const deployer = params.connectedAddress ?? session.deployerAddress;
+  const coordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
+  const admins = await Promise.all(
+    [deployer, coordinator].filter(Boolean).map(
+      async (account) =>
+        ((await publicClient.readContract({
+          address: run.accessManager,
+          abi: SHIFT_ACCESS_MANAGER_ABI,
+          functionName: "hasRole",
+          args: [0n, account],
+        })) as readonly [boolean, number])[0],
+    ),
+  );
+  return admins.includes(true);
+}
+
+/** The block where this run deployed the AccessManager, when one of its receipts proves it. */
+async function accessManagerBlock(publicClient: PublicClient, session: DeploymentWizardSession, accessManager: string): Promise<bigint | undefined> {
+  for (const hash of session.steps.find((step) => step.key === "DEPLOY_STACK")?.txHashes ?? []) {
+    const receipt = await publicClient.getTransactionReceipt({ hash }).catch(() => undefined);
+    if (receipt?.contractAddress?.toLowerCase() === accessManager.toLowerCase()) return receipt.blockNumber;
   }
+  return undefined;
+}
+
+async function readHoldersThatBlockTheHandoff(
+  publicClient: PublicClient,
+  params: FinalizeParams,
+  session: DeploymentWizardSession,
+  known: readonly string[],
+  grants: RoleGrants,
+): Promise<string[]> {
+  const run = requireRunScopedAddresses(session);
+  const deployer = params.connectedAddress ?? session.deployerAddress;
+  const coordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
+  const { problems } = await readOtherAuthorityHolders(publicClient, {
+    accessManager: run.accessManager,
+    timelock: run.timelock,
+    governor: run.governor,
+    grants,
+    known,
+    apart: [{ account: deployer }, { account: coordinator, powers: ["ADMIN_ROLE"] }], // this step takes them away
+  });
+  return problems;
 }
 
 async function executeFinalizeAuthorityMode(
@@ -3407,7 +3555,12 @@ async function executeFinalizeAuthorityMode(
   if (mode !== "admin_managed" && mode !== "governance_managed") {
     throw new Error("Cannot finalize authority without a selected authority mode.");
   }
-  await assertCommunityWiringComplete(params, session, context);
+  try {
+    await assertCommunityWiringComplete(params, session, context);
+  } catch (error) {
+    if (!isNodeFailure(error)) throw error;
+    throw new Error("Cannot finalize authority: the network node did not answer. Try again in a minute. No role was revoked.", { cause: error });
+  }
   return mode === "admin_managed"
     ? executeAdminManagedFinalization(params, session, context)
     : executeGovernanceManagedFinalization(params, session, context);
@@ -3445,9 +3598,11 @@ export function createFactoryDeployStepExecutor(params: {
         return { txHashes: [] };
       case "PROVISION_TREASURY_SAFE":
         await assertArbitratorIsContract(params.publicClient, context);
+        await requireJuryVrfNetwork(params.publicClient, context.chainId);
         return executeProvisionTreasurySafe(params, session, context);
       case "DEPLOY_STACK":
         await assertArbitratorIsContract(params.publicClient, context);
+        await requireJuryVrfNetwork(params.publicClient, context.chainId);
         return executeDeployStackWithFactories(params, session, context);
       case "CONFIGURE_ACCESS_PERMISSIONS": {
         const wiringResult = await registerAndWireCommunity(params, session, context);

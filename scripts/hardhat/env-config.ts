@@ -1,3 +1,4 @@
+import { juryVrfOverridesFromEnv } from "./jury-vrf";
 import { CommunityDeployConfig, parseHandoffFlag, parseInitialMembershipTokens } from "./community-deploy-lib";
 
 type Env = Record<string, string | undefined>;
@@ -46,6 +47,7 @@ export function communityConfigFromEnv(base: CommunityDeployConfig, env: Env = p
     commerceArbitrator: env.COMMERCE_ARBITRATOR || base.commerceArbitrator,
     investmentArbitrator: env.INVESTMENT_ARBITRATOR || base.investmentArbitrator,
     workOffersArbitrator: env.WORK_OFFERS_ARBITRATOR || base.workOffersArbitrator,
+    ...juryVrfOverridesFromEnv(env),
     initialMembershipTokens: parseInitialMembershipTokens(env.INITIAL_MEMBERSHIP_TOKENS),
     handoffToGovernance: parseHandoffFlag(env.HANDOFF_TO_GOVERNANCE),
     vptMetadataURI: env.VPT_METADATA_URI || base.vptMetadataURI,

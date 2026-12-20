@@ -23,8 +23,12 @@ export type AccessUnwiredEntry = { target: string; contract: string; signature: 
 export const ACCESS_MATRIX = matrixJson as unknown as {
   roles: Record<AccessRoleName, number>;
   entries: AccessMatrixEntry[];
+  moduleRoleHolders: Array<{ role: AccessRoleName; holder: string; who: string }>;
   unwired: AccessUnwiredEntry[];
 };
+
+/** The module that must hold each role, with no delay; the deploy scripts check the same list. */
+export const MODULE_ROLE_HOLDERS = ACCESS_MATRIX.moduleRoleHolders;
 
 export type AccessMatrixRow = { targetKey: string; contract: string; signature: string; role: "ADMIN" | AccessRoleName };
 

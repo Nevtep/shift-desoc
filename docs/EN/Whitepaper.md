@@ -501,7 +501,7 @@ Investment is not a Valuable Action: investors enter through cohorts, described 
 
 #### **Layer 3: Worker Pay: the Position Pool (RevenueRouter)**
 
-**What is it?** A pull-based worker pool inside the RevenueRouter. This replaces the earlier "salary vault" idea: there is no separate CommunityVault contract, no staking, and the community token is never minted as a salary.
+**What is it?** A pull-based worker pool inside the RevenueRouter. There is no separate vault contract, no staking, and no token is minted as a salary.
 
 **How Worker Pay Works:**
 
@@ -515,7 +515,7 @@ Investment is not a Valuable Action: investors enter through cohorts, described 
 
 - **Claim any time**: the owner of a Position SBT calls `claimPosition` whenever they want
 - **Only future revenue**: a position earns only from sales routed after it joined; when it closes, what it earned stays claimable
-- **Paid in the community token**: because every sale is paid in the community token, which is always backed 1:1 by USDC, workers can redeem what they claim 1:1 into USDC (a redemption fee set by the community goes to the treasury)
+- **Paid in the currency of each sale**: a worker claims exactly what the store received, USDC by default or another currency the community accepts. There is nothing to redeem and no redemption fee
 
 **3. Positions are Assigned, not Auto-Minted**
 
@@ -527,10 +527,10 @@ _A community sets 25% of sales for positions. Three workers hold positions with 
 
 **Economic Utility Features:**
 
-- **Always backed**: the community token is 1:1 backed by USDC with a reserve invariant tested in the contracts
+- **Existing currencies**: the store is paid in USDC by default; Shift issues no currency that would need a reserve
 - **Transparent treasury**: the treasury share accrues in the router, and the Safe holds the funds on-chain
 - **Democratic spending control**: the treasury is a Safe whose policy is enforced by an on-chain guard; in Governance-managed communities spending needs a governance proposal
-- **Single payment token**: the community token is the only payment token of the storefront
+- **One currency per offer**: the community can accept other currencies, with a period for investors to object; each offer is priced, paid and refunded in one of them
 
 > **Planned ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** engagement-worker reputation (points that reflect the quality of one-shot work). It is independent of verifier reputation.
 
@@ -643,7 +643,7 @@ Bonus multipliers for milestone achievement, network contribution or governance 
 - **Democratic oversight**: verifiers are elected by the community's token-weighted vote and can be removed or banned by governance
 - **Public votes**: every juror vote is recorded in an on-chain event
 - **Governance delays**: approved proposals wait for the Timelock delay before they execute
-- **Reserve invariant**: the community token is backed 1:1, so redemptions cannot exceed the reserve
+- **Escrow**: the payment of an order waits in the Marketplace until it is settled or refunded, in the same currency
 - **Pause switches**: every fund-handling module can be paused by the community's authority in an emergency, and the treasury guard has its own pause
 - **Treasury guard**: the Safe only executes transactions allowed by the community's static policy
 
@@ -674,9 +674,9 @@ Bonus multipliers for milestone achievement, network contribution or governance 
 - **Holdings cap** (maximum share of the governance supply per holder) and the member count above which it applies
 - **Governor settings** (voting delay, voting period, threshold, quorum) through the Governor's own setters
 
-**Treasury and Token**:
+**Treasury and Store**:
 
-- **Redemption fee** of the community token (capped at 10%)
+- **Store deadlines**: delivery period, claim window and time to answer a claim
 - **Allowed tokens, destinations and calls** of the treasury policy, and optional per-transaction or rolling-window spend limits
 
 **Verification**:
@@ -870,7 +870,7 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 - **Claims and Optional Arbitration**: A community can plug in an external arbitrator; without one there are no claims, and buyers are told before they buy
 - **Quality Reputation**: Contributors build long-term reputation for excellence and reliability through verified work
 
-**Real Example**: Community network trades locally-grown food, artisan goods, and renewable energy. Quality verified by community peers, payments in local community tokens, reputation builds across network.
+**Real Example**: Community network trades locally-grown food, artisan goods, and renewable energy. Quality verified by community peers, payments in the currency each store accepts, reputation builds across network.
 
 #### **6. Distribution by Nomad Communities → Flexible Labor Networks**
 
@@ -883,7 +883,7 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 - **Seasonal Coordination**: Communities coordinate to share expertise during peak needs (harvest, construction, education)
 - **Knowledge Transfer**: Mobile experts teach local community members, building permanent capacity
 
-**Real Example**: Renewable energy installation expert travels between communities, installing systems and training local teams. Earns SBTs and community tokens, builds reputation network-wide.
+**Real Example**: Renewable energy installation expert travels between communities, installing systems and training local teams. Earns SBTs and governance tokens, builds reputation network-wide.
 
 #### **7. Co-Housing for Community Income and Workers Housing → Shared Abundance**
 
@@ -893,7 +893,7 @@ Drawing inspiration from Jacque Fresco's Venus Project and the cooperative movem
 
 - **Community-Owned Housing**: Units are created by governance and owned by the community, so housing income flows to the community
 - **Work-Integrated Living**: Housing costs can be offset by community contributions rather than external employment
-- **Reserved Through the Marketplace**: Stays are booked through a housing offer and paid in community tokens; the guest can cancel before check-in under the community's cancellation rules
+- **Reserved Through the Marketplace**: Stays are booked through a housing offer and paid in the community's investment currency; the guest can cancel before check-in under the community's cancellation rules
 - **Investing in a House**: Raising capital for a house goes through the same cohort flow as any project, with recovery from the community's revenue
 - **Visitor Revenue**: Excess capacity rented to generate community income through the storefront
 - **Possible future partnerships**: Property tokenization and title services could be explored, but fractional ownership or timeshare is not supported by the contracts today (each unit is a single token owned by the community)
@@ -1136,8 +1136,8 @@ Shift DeSoc offers a valuable platform for strategic partnerships with leading d
 - **Aave**: Possible integration for treasury management through decentralized lending protocols (carries its own risks; no return is implied)
 - **Compound**: Integration potential for treasury management of idle community funds (carries its own risks; no return is implied)
 - **Uniswap**: Collaboration opportunity for decentralized exchange services, enabling cross-community token trading and liquidity provision
-- **Circle (USDC)**: The stablecoin that backs the community token 1:1, enabling transparent fund management and worker pay that can be redeemed into USDC
-- **Maker (DAI)**: Alternative partnership for stablecoin backing, serving communities that prefer decentralized collateral
+- **Circle (USDC)**: The default currency of the store and of investment rounds, enabling transparent fund management and worker pay in a stable currency
+- **Maker (DAI)**: Another stablecoin a community can accept, serving communities that prefer decentralized collateral
 
 ### **Strategic Partnership Benefits**
 
@@ -1180,7 +1180,7 @@ Shift DeSoc offers a valuable platform for strategic partnerships with leading d
 
 - Explore WorldID/BrightID partnerships for enhanced sybil-resistant community onboarding
 - Evaluate optional external arbitration providers for commerce disputes (neutral, no provider chosen)
-- Establish Circle partnership for stable community token backing infrastructure
+- Establish Circle partnership for stable payment infrastructure
 
 #### **Phase 2: Service Expansion Partnerships (Months 6-12)**
 
@@ -1350,7 +1350,7 @@ _Full technical documentation available in [Architecture.md](./Architecture.md)_
 #### **Economic Security**
 
 - **Democratic Accountability**: Community-elected verifiers whose votes are publicly recorded; governance can remove or ban them
-- **Reserve Backing**: The community token is always backed 1:1 by USDC
+- **Existing Currencies**: Payments use USDC by default or another currency the community accepts; Shift issues no currency that needs backing
 - **Appeal Systems**: Multiple layers of recourse for disputed decisions
 - **Governance Oversight**: Community control over critical system parameters
 

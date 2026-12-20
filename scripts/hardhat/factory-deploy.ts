@@ -1,4 +1,5 @@
 import hre from "hardhat";
+import { juryVrfOverridesFromEnv, resolveJuryVrf } from "./jury-vrf";
 import {
   CommunityModuleAddresses,
   CommunityDeployConfig,
@@ -220,11 +221,13 @@ async function main() {
     workShareBps: Number(process.env.WORK_SHARE_BPS || base.workShareBps),
     investmentArbitrator: process.env.INVESTMENT_ARBITRATOR || base.investmentArbitrator,
     workOffersArbitrator: process.env.WORK_OFFERS_ARBITRATOR || base.workOffersArbitrator,
+    ...juryVrfOverridesFromEnv(),
     vptMetadataURI: process.env.VPT_METADATA_URI || base.vptMetadataURI,
   };
 
   // Fail early (before any gas is spent) when a governance handoff is requested without founder power.
   const authorityMode = resolveAuthorityMode(config);
+  const juryVrf = await resolveJuryVrf(ethers.provider, config);
   console.log(`[deploy] authority mode after wiring: ${authorityMode}`);
 
   const shared = await deploySharedInfraIfMissing();
@@ -374,6 +377,7 @@ async function main() {
     await getCreationCode("WorkOffers"),
   ];
 
+  const juryRandomnessCreationCode = await getCreationCode("JuryRandomness");
   await sendTxWithProgress("CoordinationLayerFactory.deployLayer", () =>
     coordinationFactory.deployLayer(
       nextCommunityId,
@@ -387,6 +391,7 @@ async function main() {
       coordinationCreationCodes[1],
       coordinationCreationCodes[2],
       coordinationCreationCodes[3],
+      { creationCode: juryRandomnessCreationCode, ...juryVrf },
       txOverrides,
     )
   );
@@ -463,6 +468,7 @@ async function main() {
     projectFactory: commerce.projectFactory,
     membershipInvites: coordination.membershipInvites,
     workOffers: coordination.workOffers,
+    juryRandomness: coordination.juryRandomness,
   };
 
   const currentBlock = await readWithProgress("provider.getBlockNumber() after factory deploy", () => ethers.provider.getBlockNumber());

@@ -43,6 +43,10 @@ type Query {
   engagementss(where: engagementsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): engagementsPage!
   engagementAppeals(id: String!): engagementAppeals
   engagementAppealss(where: engagementAppealsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): engagementAppealsPage!
+  juryRequests(id: String!): juryRequests
+  juryRequestss(where: juryRequestsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): juryRequestsPage!
+  juryRequestRefs(id: String!): juryRequestRefs
+  juryRequestRefss(where: juryRequestRefsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): juryRequestRefsPage!
   appealJurors(id: String!): appealJurors
   appealJurorss(where: appealJurorsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): appealJurorsPage!
   verifierPanels(id: String!): verifierPanels
@@ -1623,6 +1627,221 @@ input engagementAppealsFilter {
   lastVoteTxHash_ends_with: String
   lastVoteTxHash_not_starts_with: String
   lastVoteTxHash_not_ends_with: String
+}
+
+type juryRequests {
+  id: String!
+  communityId: Int!
+  engagementsAddress: String!
+  engagementKey: String!
+  engagementId: Int!
+  appealId: Int
+  status: String!
+  randomness: String!
+  requestId: BigInt!
+  price: BigInt!
+  requestedAt: String!
+  requestedAtBlock: BigInt!
+  requestTxHash: String!
+  numberReceivedAt: String
+  assignedAt: String
+  assignedTxHash: String
+  resolvedAt: String
+}
+
+type juryRequestsPage {
+  items: [juryRequests!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input juryRequestsFilter {
+  AND: [juryRequestsFilter]
+  OR: [juryRequestsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
+  communityId: Int
+  communityId_not: Int
+  communityId_in: [Int]
+  communityId_not_in: [Int]
+  communityId_gt: Int
+  communityId_lt: Int
+  communityId_gte: Int
+  communityId_lte: Int
+  engagementsAddress: String
+  engagementsAddress_not: String
+  engagementsAddress_in: [String]
+  engagementsAddress_not_in: [String]
+  engagementsAddress_contains: String
+  engagementsAddress_not_contains: String
+  engagementsAddress_starts_with: String
+  engagementsAddress_ends_with: String
+  engagementsAddress_not_starts_with: String
+  engagementsAddress_not_ends_with: String
+  engagementKey: String
+  engagementKey_not: String
+  engagementKey_in: [String]
+  engagementKey_not_in: [String]
+  engagementKey_contains: String
+  engagementKey_not_contains: String
+  engagementKey_starts_with: String
+  engagementKey_ends_with: String
+  engagementKey_not_starts_with: String
+  engagementKey_not_ends_with: String
+  engagementId: Int
+  engagementId_not: Int
+  engagementId_in: [Int]
+  engagementId_not_in: [Int]
+  engagementId_gt: Int
+  engagementId_lt: Int
+  engagementId_gte: Int
+  engagementId_lte: Int
+  appealId: Int
+  appealId_not: Int
+  appealId_in: [Int]
+  appealId_not_in: [Int]
+  appealId_gt: Int
+  appealId_lt: Int
+  appealId_gte: Int
+  appealId_lte: Int
+  status: String
+  status_not: String
+  status_in: [String]
+  status_not_in: [String]
+  status_contains: String
+  status_not_contains: String
+  status_starts_with: String
+  status_ends_with: String
+  status_not_starts_with: String
+  status_not_ends_with: String
+  randomness: String
+  randomness_not: String
+  randomness_in: [String]
+  randomness_not_in: [String]
+  randomness_contains: String
+  randomness_not_contains: String
+  randomness_starts_with: String
+  randomness_ends_with: String
+  randomness_not_starts_with: String
+  randomness_not_ends_with: String
+  requestId: BigInt
+  requestId_not: BigInt
+  requestId_in: [BigInt]
+  requestId_not_in: [BigInt]
+  requestId_gt: BigInt
+  requestId_lt: BigInt
+  requestId_gte: BigInt
+  requestId_lte: BigInt
+  price: BigInt
+  price_not: BigInt
+  price_in: [BigInt]
+  price_not_in: [BigInt]
+  price_gt: BigInt
+  price_lt: BigInt
+  price_gte: BigInt
+  price_lte: BigInt
+  requestedAt: String
+  requestedAt_not: String
+  requestedAt_in: [String]
+  requestedAt_not_in: [String]
+  requestedAt_contains: String
+  requestedAt_not_contains: String
+  requestedAt_starts_with: String
+  requestedAt_ends_with: String
+  requestedAt_not_starts_with: String
+  requestedAt_not_ends_with: String
+  requestedAtBlock: BigInt
+  requestedAtBlock_not: BigInt
+  requestedAtBlock_in: [BigInt]
+  requestedAtBlock_not_in: [BigInt]
+  requestedAtBlock_gt: BigInt
+  requestedAtBlock_lt: BigInt
+  requestedAtBlock_gte: BigInt
+  requestedAtBlock_lte: BigInt
+  requestTxHash: String
+  requestTxHash_not: String
+  requestTxHash_in: [String]
+  requestTxHash_not_in: [String]
+  requestTxHash_contains: String
+  requestTxHash_not_contains: String
+  requestTxHash_starts_with: String
+  requestTxHash_ends_with: String
+  requestTxHash_not_starts_with: String
+  requestTxHash_not_ends_with: String
+  numberReceivedAt: String
+  numberReceivedAt_not: String
+  numberReceivedAt_in: [String]
+  numberReceivedAt_not_in: [String]
+  numberReceivedAt_contains: String
+  numberReceivedAt_not_contains: String
+  numberReceivedAt_starts_with: String
+  numberReceivedAt_ends_with: String
+  numberReceivedAt_not_starts_with: String
+  numberReceivedAt_not_ends_with: String
+  assignedAt: String
+  assignedAt_not: String
+  assignedAt_in: [String]
+  assignedAt_not_in: [String]
+  assignedAt_contains: String
+  assignedAt_not_contains: String
+  assignedAt_starts_with: String
+  assignedAt_ends_with: String
+  assignedAt_not_starts_with: String
+  assignedAt_not_ends_with: String
+  assignedTxHash: String
+  assignedTxHash_not: String
+  assignedTxHash_in: [String]
+  assignedTxHash_not_in: [String]
+  assignedTxHash_contains: String
+  assignedTxHash_not_contains: String
+  assignedTxHash_starts_with: String
+  assignedTxHash_ends_with: String
+  assignedTxHash_not_starts_with: String
+  assignedTxHash_not_ends_with: String
+  resolvedAt: String
+  resolvedAt_not: String
+  resolvedAt_in: [String]
+  resolvedAt_not_in: [String]
+  resolvedAt_contains: String
+  resolvedAt_not_contains: String
+  resolvedAt_starts_with: String
+  resolvedAt_ends_with: String
+  resolvedAt_not_starts_with: String
+  resolvedAt_not_ends_with: String
+}
+
+type juryRequestRefs {
+  id: String!
+  juryIds: JSON!
+}
+
+type juryRequestRefsPage {
+  items: [juryRequestRefs!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+input juryRequestRefsFilter {
+  AND: [juryRequestRefsFilter]
+  OR: [juryRequestRefsFilter]
+  id: String
+  id_not: String
+  id_in: [String]
+  id_not_in: [String]
+  id_contains: String
+  id_not_contains: String
+  id_starts_with: String
+  id_ends_with: String
+  id_not_starts_with: String
+  id_not_ends_with: String
 }
 
 type appealJurors {

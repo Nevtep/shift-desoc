@@ -3,8 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ readVerificationSnapshot: vi.fn(async (...args: unknown[]) => ({ probedDeployer: (args[4] as { deployer: string } | undefined)?.deployer })) }));
 vi.mock("../../../lib/deploy/onchain", () => ({ readVerificationSnapshot: h.readVerificationSnapshot }));
 const CREATOR_ADDR = vi.hoisted(() => "0x00000000000000000000000000000000000000c7");
-const b = vi.hoisted(() => ({ readSelectorBindingCheck: vi.fn(async () => ({ key: "ACCESS_SELECTOR_BINDINGS", label: "bindings", passed: true })) }));
-vi.mock("../../../lib/governance-handoff/bindings", () => ({ readSelectorBindingCheck: b.readSelectorBindingCheck }));
 vi.mock("../../../lib/deploy/verification", () => ({
   evaluateVerificationSnapshot: (snap: { probedDeployer?: string }) =>
     snap.probedDeployer === CREATOR_ADDR ? [{ key: "AUTHORITY_DEPLOYER_ADMIN", label: "Deployer ADMIN", passed: false, failureReason: "still holds ADMIN_ROLE" }] : [{ key: "AUTHORITY_DEPLOYER_ADMIN", label: "Deployer ADMIN", passed: true }],
@@ -48,7 +46,6 @@ const ctx = { chainId: 84532, communityId: 7, wallet: WALLET, modules: modules a
 describe("Safe discovery", () => {
   beforeEach(() => {
     h.readVerificationSnapshot.mockClear();
-    b.readSelectorBindingCheck.mockClear();
   });
 
   it("fails the read (never falls back to an EOA treasury) when the guard cannot be read", async () => {
@@ -94,21 +91,17 @@ describe("Safe discovery", () => {
     await expect(readHandoffState(client({ guard: () => A(0), ownersThrows: true }) as never, ctx)).rejects.toThrow(/vault|Safe/i);
   });
 
-  it("SHI-337: verifies the registered WorkOffers module and its selector bindings", async () => {
+  it("SHI-337: verifies the registered WorkOffers module", async () => {
     const OFFERS = A(0x56);
-    const seen = () => [
-      (h.readVerificationSnapshot.mock.calls[0] as unknown[])[3] as { workOffers?: string },
-      (b.readSelectorBindingCheck.mock.calls[0] as unknown[])[1] as { workOffers?: string },
-    ].map((value) => value.workOffers);
+    const seen = () => ((h.readVerificationSnapshot.mock.calls[0] as unknown[])[3] as { workOffers?: string }).workOffers;
     await readHandoffState(client({ workOffers: OFFERS }) as never, ctx);
-    expect(seen()).toEqual([OFFERS, OFFERS]);
+    expect(seen()).toEqual(OFFERS);
 
     // unreadable or absent: the shared snapshot reader decides, nothing is invented here
     for (const workOffers of [undefined, A(0)]) {
       h.readVerificationSnapshot.mockClear();
-      b.readSelectorBindingCheck.mockClear();
       await readHandoffState(client({ workOffers }) as never, ctx);
-      expect(seen()).toEqual([undefined, undefined]);
+      expect(seen()).toBeUndefined();
     }
   });
 
@@ -190,18 +183,12 @@ describe("Safe discovery", () => {
     expect(result.passed).toBe(false);
   });
 
-  it("preflight includes the selector-binding check and blocks on a mismatch", async () => {
-    b.readSelectorBindingCheck.mockResolvedValueOnce({ key: "ACCESS_SELECTOR_BINDINGS", label: "bindings", passed: false, failureReason: "TreasuryAdapter.setTokenAllowed bound to PUBLIC_ROLE" } as never);
-    const state = await readHandoffState(client() as never, ctx);
-    expect(state.wiringChecks.find((c) => c.key === ("ACCESS_SELECTOR_BINDINGS" as never))?.passed).toBe(false);
-    expect(b.readSelectorBindingCheck.mock.calls[0][2]).toEqual({ timelockMustHoldAdmin: false });
-  });
-
-  it("final proof enforces the bindings (with the timelock holding ADMIN) and fails when they are wrong", async () => {
-    b.readSelectorBindingCheck.mockResolvedValueOnce({ key: "ACCESS_SELECTOR_BINDINGS", label: "bindings", passed: false, failureReason: "bound to PUBLIC_ROLE" } as never);
-    const result = await verifyGovernanceHandoff(client() as never, ctx);
-    expect(result.passed).toBe(false);
-    expect(b.readSelectorBindingCheck.mock.calls[0][2]).toEqual({ timelockMustHoldAdmin: true });
+  it("SHI-348: gives the shared reader every module of the community, so it checks all their functions", async () => {
+    const more = { verifierManager: A(0x71), verifierElection: A(0x72), engagementsManager: A(0x73), valuableActionSBT: A(0x74), housingManager: undefined };
+    await readHandoffState(client() as never, { ...ctx, modules: { ...modules, ...more } as never });
+    const run = (h.readVerificationSnapshot.mock.calls[0] as unknown[])[3];
+    expect(run).toMatchObject({ verifierManager: A(0x71), verifierElection: A(0x72), engagements: A(0x73), valuableActionSBT: A(0x74), treasuryGuard: GUARD });
+    expect(run).not.toHaveProperty("housingManager");
   });
 
   it("probes pending ADMIN grants of the wallet and of the creator in the final proof", async () => {

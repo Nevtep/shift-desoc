@@ -2,9 +2,10 @@
 
 ## 🎯 Purpose & Role
 
-HousingManager manages **community-owned housing units and their reservations**. Housing is sold through the community storefront: a reservation is a [Marketplace](Marketplace.md) order, paid in the community token, so HousingManager itself moves no stablecoin and has no staking.
+HousingManager manages **community-owned housing units and their reservations**. Housing is sold through the community storefront: a reservation is a [Marketplace](Marketplace.md) order, paid in the investment currency, so HousingManager itself moves no money and has no staking.
 
 - **Units are created by governance** (`createUnit` is `restricted`) and **owned by the community**: the single ERC-1155 unit token is minted to the community treasury (a Safe). There is no host or third-party listing.
+- **The offer is a `PROVIDER` offer** of [StoreCatalog](StoreCatalog.md), with this contract as `provider` and the unit as `productId`. The contract must be an approved stock provider; the deploy approves it.
 - **Reservations are Marketplace orders.** The Marketplace calls `quote` and `consume`; HousingManager records the reservation and the order id.
 - **Investing in a house** uses the same cohort flow as any project (see [InvestmentCohortManager](InvestmentCohortManager.md)); this contract has no investor function.
 - One HousingManager is deployed per community (constructor `(manager, communityId)`, `communityId` is immutable).
@@ -19,7 +20,7 @@ struct Unit {
     uint256 communityId;
     address owner;                  // the community treasury at creation time
     string metadataURI;
-    uint256 basePrice;              // per night, in community tokens
+    uint256 basePrice;              // per night, in the investment currency
     uint256 capacity;
     bool active;
     uint256 cancellationPolicyBps;  // 0 = use the default tiers
@@ -63,7 +64,7 @@ Fractional ownership and time-share tokens are **not supported** (one token per 
 ### Reservation lifecycle
 
 - `checkIn(reservationId)`: guest only, `PENDING`, on or after the check-in date.
-- `checkOut(reservationId)`: guest only, `CHECKED_IN`. It then calls `Marketplace.fulfillFromProduct`, which moves the order to `FULFILLED` and starts the 3-day dispute window; afterwards anyone can call `settleOrder`. The call is tolerant on purpose: an order the operator already fulfilled does not block the guest's check-out.
+- `checkOut(reservationId)`: guest only, `CHECKED_IN`. It then calls `Marketplace.fulfillFromProduct`, which moves the order to `FULFILLED`. The claim window of a stay runs from its check-out date, not from this call; when it ends, anyone can call `settleOrder`, even if the guest never checked out. The call is tolerant on purpose: an order already marked delivered does not block the guest's check-out.
 - `cancelReservation(reservationId)`: guest only, `PENDING`, before the check-in date, not callable while paused. It frees the dates and calls `Marketplace.cancelFromProduct(reservationId, refundBps)`, which refunds `refundBps` of the escrow to the guest and routes the rest to the RevenueRouter. Emits `ReservationCancelled(reservationId, refundAmount)` and, when the refund is non-zero, `ReservationRefunded`.
 
 ### Cancellation refund policy
@@ -86,7 +87,7 @@ After check-in time the refund is 0. The deploy flows (hardhat script and Manage
 ## 🔗 Integration Points
 
 - **Marketplace**: `quote`, `consume`, `onOrderSettled`, and the product-initiated `fulfillFromProduct` / `cancelFromProduct`.
-- **CommerceDisputes**: HousingManager is **not** a dispute receiver and has no dispute function. A guest disputes the reservation's Marketplace order (`Marketplace.openOrderDispute`) when an arbitrator is configured; see [CommerceDisputes](CommerceDisputes.md).
+- **CommerceDisputes**: HousingManager is **not** a dispute receiver and has no dispute function. A guest claims the reservation's Marketplace order (`CommerceDisputes.claimOrder`) when an arbitrator is configured; see [CommerceDisputes](CommerceDisputes.md).
 - **ParamController**: cancellation policy keys.
 - **Roles**: `HOUSING_MARKETPLACE_CALLER_ROLE` for `consume`/`onOrderSettled`; ADMIN for the rest (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
 

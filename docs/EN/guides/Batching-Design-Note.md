@@ -22,7 +22,7 @@ This is a design argument, not a code test: it follows from how Solidity and the
 
 | Mechanism | Use it when | Example in Shift |
 |---|---|---|
-| Purpose-built atomic function | A flow that must be all-or-nothing is common enough to deserve one function | Mint community tokens and pay an offer in one transaction (`Marketplace.purchaseWithBacking`, SHI-291); investor deposit plus investment SBT in one call (`InvestmentCohortManager.invest`, SHI-289) |
+| Purpose-built atomic function | A flow that must be all-or-nothing is common enough to deserve one function | Submit work and pay the draw of its jury in one transaction (`Engagements.submit`); investor deposit plus investment SBT in one call (`InvestmentCohortManager.invest`, SHI-289) |
 | EIP-5792 `wallet_sendCalls` | A user signs several calls to different contracts and the wallet can batch them | `approve` plus a purchase from the Manager. Feature-detect with `wallet_getCapabilities`; if the wallet or chain does not support it, fall back to two transactions. The Manager does not use it yet (see SHI-319) |
 | Governor multi-call proposal | Governance wants several actions to pass or fail together | `ShiftGovernor.propose(targets, values, calldatas, description)` takes arrays, so one proposal can set several parameters or call several modules; the Timelock executes them in order |
 | Safe MultiSend | An admin batch from a Safe that is not the community treasury, or a treasury whose policy would allow it | Safe's MultiSend is executed by `delegatecall`. The community treasury guard rejects every operation that is not a plain `Call` (`TreasuryAdapter.isSafeTxAllowed` requires `Call`; the only delegatecall the guard allows is the one-time handoff helper), so MultiSend is **not available for the community treasury today**. Treasury batches are several separate Safe transactions, or one governance proposal with several actions ([Safe Treasury](Safe-Treasury.md)) |
@@ -34,7 +34,7 @@ Notes on `Multicall`: it runs each call as a `delegatecall` to the contract itse
 
 | I want to ... | Use ... |
 |---|---|
-| Let a member buy an offer from USDC in one step | The atomic function `purchaseWithBacking` |
+| Let a member submit work and pay the draw of its jury | The atomic function `submit` |
 | Let an investor enter a cohort with one transaction | The atomic function `invest` |
 | Approve a token and call a contract from the Manager in one wallet prompt | EIP-5792 `wallet_sendCalls`, with a fallback to two transactions |
 | Change several parameters or call several modules, with community approval | A Governor multi-call proposal |

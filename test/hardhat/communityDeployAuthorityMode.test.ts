@@ -1,4 +1,5 @@
 import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
+import { deployMockVrfWrapper } from "../../scripts/hardhat/local-vrf-wrapper";
 import { expect } from "chai";
 import hre from "hardhat";
 import { Roles } from "../../scripts/roles";
@@ -34,6 +35,7 @@ describe("Community deploy authority mode (SHI-232)", function () {
       communityName: "Authority Mode Community",
       treasuryVault: deployer.address,
       treasuryStableToken: await deployStableToken(deployer),
+      juryVrfWrapper: await deployMockVrfWrapper(deployer),
       supportedTokens: [deployer.address],
       allowLegacyEoaTreasury: true, // the local Hardhat network has no canonical Safe (see communityDeploySafe.test.ts)
       ...overrides,

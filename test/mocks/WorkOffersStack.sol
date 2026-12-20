@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {WorkOffers} from "contracts/modules/WorkOffers.sol";
 import {Engagements} from "contracts/modules/Engagements.sol";
@@ -19,12 +18,13 @@ import {ISBTPermissions} from "contracts/modules/interfaces/ISBTPermissions.sol"
 import {ICommunityRegistry} from "contracts/modules/interfaces/ICommunityRegistry.sol";
 import {Types} from "contracts/libs/Types.sol";
 import {MockCommunityRegistry} from "test/mocks/MockCommunityRegistry.sol";
+import {JuryDraws} from "test/mocks/JuryDraws.sol";
 import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {PlainToken} from "test/mocks/WorkOffersTokens.sol";
 
 /// @dev WorkOffers over the real modules. The test contract is the AccessManager admin (the community authority);
 ///      only the module lookup and the arbitrator are mocks
-abstract contract WorkOffersStack is Test {
+abstract contract WorkOffersStack is JuryDraws {
     uint256 internal constant COMMUNITY_ID = 1;
     uint256 internal constant AMOUNT = 500e6;
     uint32 internal constant DELIVERY = 10 days;
@@ -119,6 +119,8 @@ abstract contract WorkOffersStack is Test {
             new VerifierElection(address(am), address(vpt), COMMUNITY_ID, address(params), address(registry));
         verifierManager = new VerifierManager(address(am), address(election), address(params), COMMUNITY_ID);
         engagements = _newEngagements();
+        _wireVerifierManager(am, address(verifierManager), address(engagements));
+        _wireJuryRandomness(am, engagements);
         am.grantRole(0, address(election), 0);
         vpt.initializeCommunity("metadata");
         address[] memory jurors = new address[](7);
@@ -190,8 +192,7 @@ abstract contract WorkOffersStack is Test {
     }
 
     function _draw(uint256 engagementId) internal {
-        vm.roll(vm.getBlockNumber() + 3);
-        engagements.selectJurors(engagementId);
+        _answerJury(engagementId);
     }
 
     /// @dev The real jury votes until the engagement is resolved

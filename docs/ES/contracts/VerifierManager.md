@@ -2,7 +2,7 @@
 
 ## 🎯 Propósito y rol
 
-El contrato VerifierManager realiza la **selección de jurados M-de-N y el reporte de fraude** para una comunidad. Lee el padrón de verificadores elegibles de VerifierElection, aplica la preferencia de ponderación de la comunidad y almacena cada sorteo para que los reportes posteriores puedan contrastarse con quiénes fueron realmente seleccionados. Su llamador es el módulo Engagements (jurados de engagement y paneles de apelación). No aplica staking, slashing ni bloqueos a nadie: los reportes son eventos para la gobernanza, y los bloqueos se ejecutan en VerifierElection.
+El contrato VerifierManager realiza la **selección de jurados M-de-N y el reporte de fraude** para una comunidad. Lee el padrón de verificadores elegibles de VerifierElection, aplica la preferencia de ponderación de la comunidad, fija los candidatos de cada jurado antes de que se pida su número aleatorio y almacena cada sorteo para que los reportes posteriores puedan contrastarse con quiénes fueron realmente seleccionados. Su llamador es el módulo Engagements (jurados de engagement y paneles de apelación). No aplica staking, slashing ni bloqueos a nadie: los reportes son eventos para la gobernanza, y los bloqueos se ejecutan en VerifierElection.
 
 Los verificadores que sortea son **verificadores de engagement**. No se utilizan para aprobaciones de credenciales ni de posiciones, y las disputas de comercio entre un comprador y la comunidad no las juzgan jurados de la comunidad.
 
@@ -15,13 +15,24 @@ Una instancia atiende a una comunidad: `communityId` es un valor inmutable defin
 ```solidity
 struct JurorSelection {
     address[] selectedJurors;      // verificadores seleccionados
-    uint256[] selectedPowers;      // su poder al momento del sorteo
+    uint256[] selectedPowers;      // su poder cuando se pidió el jurado
     uint256 seed;                  // entropía con separación de dominio utilizada
     uint64 selectedAt;             // marca de tiempo de la selección
     bool completed;                // estado de finalización de la selección
 }
 
-mapping(uint256 => JurorSelection) public selections; // selectionId => detalles
+struct FrozenJury {
+    address list;                  // contrato cuyo código guarda los verificadores elegibles
+    uint32 panelSize;
+    bool weighted;
+    uint256 maxWeight;             // tope de un peso (0 = sin tope)
+    uint256[3] excluded;           // un bit por posición de la lista
+}
+
+uint256 public constant MAX_CANDIDATES = 767;         // lista más larga de verificadores elegibles
+
+mapping(uint256 => FrozenJury) public frozenJuries;   // selectionId => candidatos, fijados al pedir
+mapping(uint256 => JurorSelection) public selections; // selectionId => detalles del sorteo
 ```
 
 `selectionId` es el id del engagement para un jurado de engagement, y `2^128 + appealId` para un panel de apelación, de modo que nunca colisionan.
@@ -38,32 +49,30 @@ uint256 public immutable communityId;
 
 ### Selección de jurados
 
-```solidity
-function selectJurors(
-    uint256 engagementId,
-    uint256 panelSize,
-    uint256 seed,
-    bool useWeighting,
-    address excluded
-) external restricted returns (address[] memory selectedJurors)
+Un jurado necesita dos llamadas de Engagements. Entre las dos, [JuryRandomness](JuryRandomness.md) obtiene el número aleatorio.
 
-function selectJurorsExcluding(
-    uint256 selectionId,
-    uint256 panelSize,
-    uint256 seed,
-    bool useWeighting,
-    address[] calldata excluded
-) external restricted returns (address[] memory selectedJurors)
+```solidity
+function freezeJury(uint256 selectionId, uint256 panelSize, address[] calldata excluded)
+    external restricted returns (uint256 candidates)
+
+function drawJury(uint256 selectionId, uint256 seed)
+    external restricted returns (address[] memory selectedJurors)
 ```
 
-**Algoritmo**:
+**`freezeJury`**, cuando se envía el trabajo o la apelación:
 
 1. Revierte si `panelSize` es cero o si el id de selección ya fue utilizado.
-2. Lee `getEligibleVerifiers()` de VerifierElection (poder mayor que cero y sin bloqueo).
-3. Elimina las direcciones excluidas (el participante, más cada jurado original en el caso de una apelación) **antes** de las verificaciones de tamaño, de modo que `InsufficientVerifiers` refleje el conjunto real.
-4. Lee `USE_VPT_WEIGHTING` de ParamController; cuando es legible, prevalece sobre el argumento `useWeighting`. La selección ponderada sortea de forma proporcional al poder, con un tope por verificador dado por `MAX_WEIGHT_PER_VERIFIER` (cuando está definido); la selección uniforme otorga a cada verificador la misma probabilidad. Ambas sortean sin reemplazo.
-5. Deriva la entropía como `keccak256(seed, selectionId, communityId, address(this))`. La semilla proviene de Engagements como el hash de un bloque futuro comprometido en el envío, de modo que ni el participante ni quien invoca el sorteo pueden dirigirla.
-6. Almacena la selección y emite `JurorsSelected(selectionId, communityId, jurors, powers, seed, weighted)`.
+2. Lee `getEligibleVerifiers()` de VerifierElection (poder mayor que cero y sin bloqueo). Más de `MAX_CANDIDATES` revierte con `TooManyCandidates(candidates, max)`.
+3. Marca las direcciones excluidas: el participante, más cada jurado original en el caso de una apelación. Si el resto es menor que el panel, revierte con `InsufficientVerifiers(available, requested)`.
+4. Guarda la lista. Cada lista distinta se guarda una vez y se comparte, así que solo la paga la primera solicitud después de un cambio en los verificadores.
+5. Lee `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER` de ParamController y los conserva para este jurado.
+
+**`drawJury`**, cuando llega el número aleatorio:
+
+1. Revierte si el id de selección ya se sorteó o nunca se fijó.
+2. Deriva la entropía como `keccak256(seed, selectionId, communityId, address(this))`. `seed` es el número aleatorio.
+3. Sortea sin reemplazo. Un sorteo ponderado es proporcional al poder, con el tope que se conservó. Un sorteo uniforme le da a cada verificador la misma probabilidad.
+4. Almacena la selección y emite `JurorsSelected(selectionId, communityId, jurors, powers, seed, weighted)`.
 
 **El tamaño del panel y el quórum provienen de la ValuableAction** (`panelSize` y `jurorsMin`), entregados por Engagements. Las claves de ParamController `VERIFIER_PANEL_SIZE` y `VERIFIER_MIN` existen, pero ningún contrato las consume; son parámetros inactivos y no deben editarse esperando un efecto.
 
@@ -93,12 +102,13 @@ Las estadísticas de selección (totales, verificadores únicos seleccionados, c
 
 | Rol | Funciones | Propósito |
 |------|-----------|---------|
-| Rol de AccessManager `VERIFIER_MANAGER_CALLER_ROLE` | `selectJurors`, `selectJurorsExcluding`, `reportFraud` | Lo posee el contrato Engagements |
+| Rol de AccessManager `VERIFIER_MANAGER_CALLER_ROLE` | `freezeJury`, `drawJury`, `reportFraud` | Lo posee el contrato Engagements |
 | Público | Vistas | Transparencia y analítica |
 
 ### Integridad de la selección
 
-- Un id de selección solo puede sortearse una vez (`Jurors already selected for engagement`).
+- Un id de selección se fija una sola vez y se sortea una sola vez (`Jury already frozen`, `Jurors already selected for engagement`).
+- Un cambio en los verificadores, un bloqueo o un parámetro posterior a la solicitud no cambia ese jurado.
 - Un conjunto elegible vacío o demasiado pequeño revierte con `InsufficientVerifiers(available, requested)`.
 - Los reportes solo pueden nombrar direcciones que fueron realmente seleccionadas para ese id de selección.
 - El participante nunca puede integrar su propio panel, y los paneles de apelación excluyen al jurado original.
@@ -106,8 +116,9 @@ Las estadísticas de selección (totales, verificadores únicos seleccionados, c
 ## 🔗 Puntos de integración
 
 - **VerifierElection**: `getEligibleVerifiers()` y `getVerifierStatus()`.
-- **ParamController**: `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER` (ambos se leen al momento del sorteo, por lo que los cambios se aplican a los sorteos posteriores).
-- **Engagements**: único llamador. Los sorteos de jurado son sin permisos en el lado de Engagements (`selectJurors(engagementId)`), y luego Engagements invoca a VerifierManager con la semilla del bloque comprometido.
+- **ParamController**: `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER` (ambos se leen cuando se pide el jurado, por lo que los cambios se aplican a las solicitudes posteriores).
+- **Engagements**: único llamador. Llama a `freezeJury` cuando se envía un trabajo o una apelación y a `drawJury` cuando llega el número aleatorio.
+- **[JuryRandomness](JuryRandomness.md)**: origen del número aleatorio. Su página tiene la lista más grande de verificadores para cada tamaño de panel.
 
 ## 📊 Economía
 

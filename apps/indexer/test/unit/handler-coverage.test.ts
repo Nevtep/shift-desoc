@@ -79,7 +79,9 @@ const REQUIRED: Record<string, string[]> = {
   CredentialManager: ["CourseVerifierUpdated", "CredentialRejected", "CredentialWithdrawn"],
   ValuableActionSBT: ["AddonAdded", "AddonRemoved", "AddonCallFailed"],
   PositionManager: ["PositionAppointed", "PositionRejected", "PositionWithdrawn"],
-  Engagements: ["FraudReportOutcome", "VerificationCreditClaimed", "VerificationActionSet", "VerificationFinalized", "MembershipRewardSkipped"],
+  Engagements: ["FraudReportOutcome", "VerificationCreditClaimed", "VerificationActionSet", "VerificationFinalized", "MembershipRewardSkipped", "JuryRequested"],
+  // SHI-348: `AssignmentFailed` adds nothing to a number without a jury, and `JuryRequested` already names the provider
+  JuryRandomness: ["NumberReceived"],
   // SHI-337: `Dispute`, `MetaEvidence` and `DisputeRequest` add nothing to `OfferDisputed`, and `arbitrator()` is readable
   WorkOffers: [
     "OfferPublished",
@@ -119,6 +121,7 @@ test("every required event exists in its ABI and has a handler", () => {
 test("the removed events have no handler (no community token, housing does not stake, no commerce jury, no staged plans)", () => {
   for (const event of [
     "CommunityToken:Transfer",
+    "Engagements:JurySeedCommitted", // SHI-348: juries are no longer drawn from a block hash
     "Marketplace:OrderDisputeOpened",
     "Marketplace:OfferCreated",
     "HousingManager:UnitStaked",

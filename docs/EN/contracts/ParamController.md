@@ -32,7 +32,7 @@ Parameter keys are `keccak256("KEY_NAME")` constants declared on the contract. R
 | Governance windows (stored only) | `DEBATE_WINDOW`, `VOTE_WINDOW`, `EXECUTION_DELAY` |
 | Holdings cap (SHI-285) | `MAX_VOTING_SHARE_BPS`, `CAP_MIN_MEMBERS` |
 | Revenue policy | `INVESTOR_SHARE_CAP_BPS` (most of each sale committed to investor cohorts), `WORK_SHARE_BPS` (positions' part of what investors do not take; the treasury takes the rest), `CURRENCY_OBJECTION_WINDOW` (investor objection window for a new Marketplace currency) |
-| Economic | `FEE_ON_WITHDRAW`, `BACKING_ASSETS` (address array) |
+| Economic | `FEE_ON_WITHDRAW`, `BACKING_ASSETS` (address array). Both are stored, **unconsumed**: only `CommunityRegistry.getEconomicParameters` returns them |
 | Cohorts | `MAX_INVESTOR_COHORTS_ACTIVE` |
 | Verifiers | `VERIFIER_PANEL_SIZE` (stored, **unconsumed**: panel size comes from each action's `panelSize`), `VERIFIER_MIN` (stored, **unconsumed**: quorum comes from the action's `jurorsMin`), `MAX_PANELS_PER_EPOCH` (per-epoch credit cap, read by `Engagements`), `USE_VPT_WEIGHTING` and `MAX_WEIGHT_PER_VERIFIER` (read by `VerifierManager`), `COOLDOWN_AFTER_FRAUD` (stored, **unconsumed**) |
 | Valuable actions | `VALUABLE_ACTION_PENDING_CAP`, `VALUABLE_ACTION_PENDING_EXPIRY` (0 or unset falls back to the registry defaults) |
@@ -126,7 +126,6 @@ Consumers read through `getUint256`/`getBool` or the typed getters:
 - `CommunityRegistry`: pass-through `getGovernanceParameters` and `getEconomicParameters` views.
 - `VerifierManager`: `USE_VPT_WEIGHTING` and `MAX_WEIGHT_PER_VERIFIER`; `Engagements`: `MAX_PANELS_PER_EPOCH`; `VerifierElection`: the `ELECTION_*` keys. `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN` and `COOLDOWN_AFTER_FRAUD` are stored but no contract reads them.
 - `ValuableActionRegistry`: pending cap and expiry.
-- `CommunityToken`: `FEE_ON_WITHDRAW`.
 - `WorkOffers`: `WORK_OFFER_REVIEW_PERIOD`, read when an offer is published. See [WorkOffers](./WorkOffers.md).
 - `HousingManager`, `TreasuryPolicyGuard`, `MembershipInvites`: their module-specific keys.
 

@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import hre from "hardhat";
 import { deployStableToken } from "./local-stable-token";
+import { deployMockVrfWrapper } from "./local-vrf-wrapper";
 import {
   CommunityDeployConfig,
   CommunityStackAddresses,
@@ -95,6 +96,7 @@ async function main() {
     },
   };
   const stable = await deployStableToken(deployer);
+  const vrfWrapper = await deployMockVrfWrapper(deployer); // Chainlink has no Wrapper on the local chain
 
   // Same path as the real scripts: the environment goes through communityConfigFromEnv, and VERIFY reads
   // TREASURY_GUARDIANS / FOUNDER_ADDRESS from process.env. Two guardians exercise the multi-guardian case.
@@ -105,6 +107,8 @@ async function main() {
     TREASURY_GUARDIANS: guardians.join(","),
     TREASURY_STABLE_TOKEN: stable,
     SUPPORTED_TOKENS: stable,
+    JURY_VRF_WRAPPER: vrfWrapper,
+    JURY_VRF_CONFIRMATIONS: "30",
     INITIAL_MEMBERSHIP_TOKENS: FOUNDER_TOKENS.toString(), // > 0 => governance-managed (handoff to the Timelock)
   };
   Object.assign(process.env, env);
@@ -274,6 +278,21 @@ async function assertInvariants(
     "TreasuryAdapter allows WorkOffers.publish",
     (await adapter.callAllowed(a.workOffers, offers.interface.getFunction("publish")!.selector)) === true,
   );
+  // SHI-348 jury numbers: the provider in use, over the configured Wrapper, each side holding only its role.
+  const engagements = await ethers.getContractAt("Engagements", a.engagements);
+  const randomness = await ethers.getContractAt("JuryRandomness", a.juryRandomness);
+  check("Engagements draws its juries with JuryRandomness", eq(await engagements.juryRandomness(), a.juryRandomness));
+  check("JuryRandomness answers to the community AccessManager", eq(await randomness.authority(), a.accessManager));
+  check("JuryRandomness uses the configured VRF wrapper", eq(await randomness.wrapper(), config.juryVrfWrapper!));
+  check("JuryRandomness waits the configured confirmations", Number(await randomness.confirmations()) === config.juryVrfConfirmations);
+  const holders: Array<[string, bigint, string]> = [
+    ["JURY_RANDOMNESS_CALLER_ROLE", Roles.JURY_RANDOMNESS_CALLER_ROLE, a.engagements],
+    ["ENGAGEMENTS_JURY_ASSIGNER_ROLE", Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE, a.juryRandomness],
+  ];
+  for (const [name, role, holder] of holders) {
+    const granted = (await accessManager.queryFilter(accessManager.filters.RoleGranted(role))).map((e: any) => e.args.account as string);
+    check(`${name} was granted once, to its module`, granted.length === 1 && eq(granted[0], holder), granted.join(","));
+  }
   const guard = await ethers.getContractAt("TreasuryPolicyGuard", a.treasuryGuard!);
   check("guard bound to the Timelock", eq(await guard.timelock(), a.timelock));
 

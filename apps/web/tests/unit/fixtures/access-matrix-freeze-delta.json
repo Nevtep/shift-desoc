@@ -75,7 +75,12 @@
   "marketplace|setInvestorApproval(address)|ADMIN",
   "workOffers|setArbitrator(address,bytes)|ADMIN",
   "workOffers|pause()|ADMIN",
-  "workOffers|unpause()|ADMIN"
+  "workOffers|unpause()|ADMIN",
+  "engagements|setJuryRandomness(address)|ADMIN",
+  "engagements|assignJury(uint256,uint256)|ENGAGEMENTS_JURY_ASSIGNER_ROLE",
+  "juryRandomness|request(uint256,uint256)|JURY_RANDOMNESS_CALLER_ROLE",
+  "verifierManager|freezeJury(uint256,uint256,address[])|VERIFIER_MANAGER_CALLER_ROLE",
+  "verifierManager|drawJury(uint256,uint256)|VERIFIER_MANAGER_CALLER_ROLE"
  ],
  "removed": [
   "verifierElection|createElection(uint8,uint64,uint64,uint64,string)|ADMIN",
@@ -95,6 +100,8 @@
   "investmentCohortManager|createCohort(uint16,uint32,bytes32,uint64,uint64,bool)|ADMIN",
   "investmentCohortManager|setCohortActive(uint256,bool)|ADMIN",
   "revenueRouter|routeRevenue(address,uint256)|REVENUE_ROUTER_DISTRIBUTOR_ROLE",
-  "revenueRouter|setCohortRegistry(address)|ADMIN"
+  "revenueRouter|setCohortRegistry(address)|ADMIN",
+  "verifierManager|selectJurors(uint256,uint256,uint256,bool,address)|VERIFIER_MANAGER_CALLER_ROLE",
+  "verifierManager|selectJurorsExcluding(uint256,uint256,uint256,bool,address[])|VERIFIER_MANAGER_CALLER_ROLE"
  ]
 }

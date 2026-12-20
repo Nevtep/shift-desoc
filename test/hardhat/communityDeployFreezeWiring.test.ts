@@ -1,4 +1,5 @@
 import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
+import { deployMockVrfWrapper } from "../../scripts/hardhat/local-vrf-wrapper";
 import { expect } from "chai";
 import hre from "hardhat";
 import {
@@ -27,6 +28,7 @@ describe("Community deploy freeze wiring", function () {
       allowLegacyEoaTreasury: true,
       treasuryVault: deployer.address,
       treasuryStableToken: await deployStableToken(deployer),
+      juryVrfWrapper: await deployMockVrfWrapper(deployer),
       supportedTokens: [deployer.address],
       ...overrides,
     };
@@ -441,6 +443,21 @@ describe("Community deploy freeze wiring", function () {
       }
       expect(warnings.join("\n")).to.match(/no MembershipInvites[\s\S]*no WorkOffers/);
       await expectVerifyError(communityId, old, deployer, /no MembershipInvites/);
+    });
+
+    it("a record without JuryRandomness is accepted only for an Engagements that predates it", async function () {
+      const { communityId, addresses, deployer } = await wired();
+      const old = { ...addresses, juryRandomness: "" };
+      const optIn = { allowMissingModules: true };
+
+      await expectRefused(() => handoffCommunityToGovernance(old, communityId), /JuryRandomness is not deployed/);
+      await expectRefused(() => handoffCommunityToGovernance(old, communityId, optIn), /no JuryRandomness, but this Engagements/);
+
+      const selector = ethers.id("setJuryRandomness(address)").slice(2, 10);
+      const code = await ethers.provider.getCode(addresses.engagements);
+      await hre.network.provider.send("hardhat_setCode", [addresses.engagements, code.split(selector).join("ffffffff")]);
+      await handoffCommunityToGovernance(old, communityId, optIn);
+      await expectVerifyError(communityId, old, deployer, /JuryRandomness is not deployed/);
     });
 
     it("refuses before any transaction when another VERIFY check would fail afterwards", async function () {

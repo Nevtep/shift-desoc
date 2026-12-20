@@ -28,7 +28,7 @@ Todas las rutas de comunidad se delimitan con `:communityId` (el identificador d
 | Membresía y credenciales | `GET /communities/:communityId/members`, `.../members/:account`, `.../invites`, `.../credentials`, `.../credential-applications`, `.../credential-courses`, `.../credentials/readiness` |
 | Roles y posiciones | `GET /communities/:communityId/roles`, `.../positions`, `.../position-types`, `.../position-applications`, `.../positions/readiness` |
 | Acciones valiosas | `GET /communities/:communityId/valuable-actions`, `.../valuable-actions/:actionId`, `.../valuable-actions/:actionId/authority`, `.../valuable-actions/readiness` |
-| Engagements | `GET /engagements`, `GET /engagements/:id`, `GET /communities/:communityId/engagements/readiness`, `.../engagements/:engagementId/jury`, `.../appeals/:appealId`, `.../verification-events` |
+| Engagements | `GET /engagements`, `GET /engagements/:id`, `GET /communities/:communityId/engagements/readiness`, `.../engagements/:engagementId/jury`, `.../appeals/:appealId`, `.../jury-requests`, `.../verification-events` |
 | Verificadores | `GET /communities/:communityId/verifiers`, `.../verifiers/:address`, `.../verifiers/readiness`, `.../elections`, `.../verifier-set-updates`, `.../fraud-reports`, `GET /verifiers/:address/reputation` |
 | Perfil y reputación | `GET /communities/:communityId/members/:address/sbts`, `GET /wallets/:address/sbts`, `GET /wallets/:address/reputation` |
 | Cohortes e inversores | `GET /communities/:communityId/cohorts`, `.../cohorts/:cohortId`, `.../investments?investor=`, `.../investor-approvals?kind=&target=` |
@@ -60,9 +60,41 @@ async function getCohorts(communityId: number) {
 }
 ```
 
+### Sorteos de jurado
+
+El indexador guarda un registro por cada jurado pedido. Lo devuelven como `juryRequest` las rutas `GET /engagements`, `GET /engagements/:id` (también en cada una de sus `appeals`), `GET /communities/:communityId/engagements/:engagementId/jury` y `GET /communities/:communityId/appeals/:appealId`. Es `null` para un jurado sin solicitud.
+
+`GET /communities/:communityId/jury-requests?status=&limit=&offset=` los lista, primero los más nuevos, como `{ communityId, items, nextOffset }`. Un `status` desconocido devuelve `400`.
+
+| Campo | Significado |
+|---|---|
+| `engagementId`, `appealId` | Para qué es el jurado. `appealId` es `null` en el primer jurado |
+| `communityId`, `engagementsAddress` | La comunidad, y el contrato Engagements que lo pidió |
+| `status` | `WAITING_NUMBER`, `NUMBER_RECEIVED`, `ASSIGNED` o `CLOSED_WITHOUT_JURY` |
+| `randomness`, `requestId` | El contrato JuryRandomness que se usó, y el id de la solicitud en él |
+| `price` | Lo que se pagó, en wei |
+| `requestedAt`, `requestedAtBlock`, `requestTxHash` | Cuándo y dónde se pidió |
+| `numberReceivedAt` | Cuándo llegó el número |
+| `assignedAt`, `assignedTxHash` | Cuándo y dónde se asignó el jurado |
+| `resolvedAt` | Cuándo se cerró el trabajo o la apelación |
+
+`NUMBER_RECEIVED` significa que cualquiera puede llamar a `finishAssignment(requestId)` en `randomness`. `CLOSED_WITHOUT_JURY` significa que el trabajo o la apelación se cerró antes de tener jurado.
+
 ## Contratos
 
 Cada llamada de las siguientes se hace a la instancia desplegada propia de la comunidad. Obtenga las direcciones de los módulos en `CommunityRegistry` (véase [CommunityRegistry](../contracts/CommunityRegistry.md)); no las escriba de forma fija en el código. Las funciones marcadas `ADMIN` están protegidas por el rol `ADMIN_ROLE` del AccessManager de la comunidad (véase la [matriz de roles de acceso](Access-Role-Matrix.md)); en una comunidad gestionada por gobernanza se ejecutan mediante una propuesta de gobernanza, y en una comunidad gestionada por administración las llama directamente el administrador. Las funciones marcadas con un rol específico son llamadas entre módulos: ese rol se concede a un contrato en el despliegue (por ejemplo, `REVENUE_ROUTER_DISTRIBUTOR_ROLE` al Marketplace), no a personas, y no son una superficie de integración ni de propuesta.
+
+### Engagements
+
+| Función | Acceso | Propósito |
+|---|---|---|
+| `juryPrice(typeId, gasPrice)` | vista | Precio del sorteo del jurado, en la moneda nativa, a un precio del gas. Conviene usar el precio del gas que se va a enviar y sumar un margen. |
+| `submit(typeId, evidenceCID)` (payable) | cualquier wallet | Envía un trabajo y paga el sorteo. El excedente vuelve en la misma transacción. |
+| `submitAppeal(engagementId, reason)` (payable) | participante | Apela un rechazo dentro de 7 días y paga el sorteo de un jurado nuevo. |
+| `verify(engagementId, approve)`, `voteAppeal(appealId, approve)` | jurados asignados | Votan. |
+| `resolveExpired(engagementId)`, `resolveExpiredAppeal(appealId)` | cualquier wallet | Cierran lo que se quedó sin tiempo. |
+
+`InsufficientPayment(required)` da el precio exacto. `RefundFailed` significa que quien llama no puede recibir el excedente: hay que enviar el precio exacto. `JuryRandomness.finishAssignment(requestId)` está abierta a cualquier wallet. Ver [Engagements](../contracts/Engagements.md) y [JuryRandomness](../contracts/JuryRandomness.md).
 
 ### InvestmentCohortManager
 

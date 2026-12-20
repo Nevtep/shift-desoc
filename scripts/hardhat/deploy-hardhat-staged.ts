@@ -1,4 +1,5 @@
 import { deployStableToken } from "./local-stable-token";
+import { deployMockVrfWrapper } from "./local-vrf-wrapper";
 import hre from "hardhat";
 import { stagedConfigFromEnv } from "./env-config";
 import {
@@ -38,6 +39,7 @@ async function main() {
 
   const stableToken = process.env.TREASURY_STABLE_TOKEN || (await deployStableToken(deployer));
   const config: CommunityDeployConfig = stagedConfigFromEnv(base, process.env, stableToken);
+  config.juryVrfWrapper ??= await deployMockVrfWrapper(deployer);
 
   const { communityId, addresses } = await deployCommunityStack(config);
   await wireCommunityRoles(communityId, addresses, config);

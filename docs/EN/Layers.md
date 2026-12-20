@@ -235,7 +235,8 @@ function getPastVotes(account, blockNumber) → uint256
 | **PositionManager** | Position lifecycle with ROLE SBT on success |
 | **VerifierPowerToken1155** | Non-transferable verifier power per community |
 | **VerifierElection** | Governance-controlled verifier set management |
-| **VerifierManager** | M-of-N juror selection; emits `FraudReported` for governance follow-up (no on-chain reputation score) |
+| **VerifierManager** | Candidates and draw of each M-of-N jury; emits `FraudReported` for governance follow-up (no on-chain reputation score) |
+| **JuryRandomness** | Random number of each jury, from Chainlink VRF, paid by whoever submits the work or the appeal |
 | **ValuableActionSBT** | Soulbound tokens with 5 types (WORK, ROLE, CREDENTIAL, POSITION, INVESTMENT) |
 
 ### ValuableActionRegistry
@@ -267,7 +268,7 @@ struct ValuableAction {
     bytes32 metadataSchemaId;       // Metadata schema identifier
     uint32 jurorsMin;               // M (minimum approvals)
     uint32 panelSize;               // N (total jurors)
-    uint32 verifyWindow;            // Time limit for verification
+    uint32 verifyWindow;            // Time to vote, from when the jury is assigned (at least 1 hour)
     uint32 cooldownPeriod;          // Time between engagements (must be > 0)
     uint32 maxConcurrent;
     address proposer;               // Who proposed the action
@@ -282,15 +283,15 @@ A member proposes an action with `proposeValuableAction` (pending, capped per pr
 
 One-shot work verification with M-of-N juror voting.
 
-**Lifecycle**: `Submit → Juror Selection → Voting → Resolution → SBT Minting`
+**Lifecycle**: `Submit and pay the draw → Random number → Jury assigned → Voting → Resolution → SBT Minting`
 
 **Key Functions**:
-- `submit(typeId, evidenceCID)` → engagementId
-- `selectJurors(engagementId)` — Draws the panel
+- `submit(typeId, evidenceCID)` (payable) → engagementId. Requests and pays the random number of the jury
+- `assignJury(selectionId, number)`: JuryRandomness assigns the jury when the number arrives
 - `verify(engagementId, approve)` — Juror voting
 - `resolveExpired(engagementId)` — Terminal resolution when the verify window passes
-- `submitAppeal(engagementId, reason)` → appealId — Worker appeal
-- `resolveExpiredAppeal(appealId)`: anyone closes an appeal past its voting deadline, or one whose panel was not drawn within 7 days of being submitted; the rejection stands
+- `submitAppeal(engagementId, reason)` (payable) → appealId — Worker appeal
+- `resolveExpiredAppeal(appealId)`: anyone closes an appeal past its voting deadline, or one whose panel was not assigned within 7 days of being submitted; the rejection stands
 - `voteAppeal(appealId, approve)` — Appeal jurors (engagement juries and appeals are the only community jury; commerce disputes do not use community jurors, see Layer 5)
 
 **Privacy Model**: Dual-layer (public aggregates + internal individual votes)
@@ -345,9 +346,13 @@ Replaces economic staking with governance-controlled verifier elections.
 - Synchronizes with VPT balances
 
 **VerifierManager**:
-- Selects M-of-N panels from eligible verifiers
+- Fixes the candidates of each panel when the work or the appeal is submitted (`freezeJury`), and draws from them when the random number arrives (`drawJury`)
 - Configurable weighting (uniform vs power-proportional)
-- Reports fraud to VerifierElection
+- Reports jurors who voted against the final outcome with `FraudReported`; governance decides any sanction in VerifierElection
+
+**[JuryRandomness](./contracts/JuryRandomness.md)**:
+- Requests one random number per work and per appeal, in the network's native currency
+- Stores the number first. If the jury cannot be assigned, anyone finishes it later with `finishAssignment`
 
 ### ValuableActionSBT
 

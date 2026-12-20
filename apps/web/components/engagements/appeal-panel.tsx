@@ -11,41 +11,45 @@ import {
   appealDetailPath,
   classifyAppealActionError,
   closeWithoutPanelState,
-  didDrawAppealPanel,
   evaluateAppealPhase,
   mergeAppealPanel,
   parseAppealDetail,
   type AppealActionErrorKind,
   type AppealDecision
 } from "../../lib/engagements/appeal-panel";
+import { juryWait, requestFrom, timeLeft } from "../../lib/engagements/jury-progress";
+import { useNow } from "../../hooks/useNow";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { shortAddress } from "../../lib/verifiers/roster";
 import { normalizeEngagementStatus } from "../../lib/engagements/engagement-status";
 import { Button } from "../ui/button";
+import { JuryWait } from "./jury-wait";
 
 type Props = {
   communityId: number;
   appeal: { appealId: number; status: string };
 };
 
-type Notice = { kind: "ok" | "info"; text: string; txHash?: string };
+type Notice = { text: string; txHash: string };
 
 /**
- * Appeal panel lifecycle (SHI-309): draw the panel (`selectAppealJurors`), assigned jurors vote
- * (`voteAppeal`), anyone resolves an expired appeal or closes one whose panel was not drawn within 7 days
- * (`resolveExpiredAppeal`). Deadline, jurors and seed
- * come from the chain (`getAppeal` + the public `appeals` getter); the indexer only supplies recorded
- * votes. Every write is simulated first. None of these calls needs authority, so no proposal path.
+ * Appeal panel lifecycle (SHI-309): the panel arrives on its own with the random number requested by the appeal
+ * (SHI-348), assigned jurors vote (`voteAppeal`), anyone resolves an expired appeal or closes one that got no panel
+ * within 7 days (`resolveExpiredAppeal`). Deadline and jurors come from the chain; the indexer supplies the recorded
+ * votes and where the random number is. Every write is simulated first. None of these calls needs authority, so no
+ * proposal path.
  */
 export function AppealPanel({ communityId, appeal }: Props) {
   const t = getEngagementsUiI18n().appealPanel;
+  const juryText = getEngagementsUiI18n().juryStatus;
+  const now = useNow();
   const chainId = useChainId();
   const { status: accountStatus, address } = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
   const { modules } = useCommunityModules({ communityId, chainId, enabled: true });
-  const [busy, setBusy] = useState<"draw" | "vote" | "resolve" | null>(null);
+  const [busy, setBusy] = useState<"vote" | "resolve" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   // Keyed by wallet + appeal: the marker belongs to the juror that voted, not to the mounted panel.
@@ -53,7 +57,7 @@ export function AppealPanel({ communityId, appeal }: Props) {
 
   const indexedStatus = normalizeEngagementStatus(appeal.status);
   const isIndexedResolved = indexedStatus === "APPROVED" || indexedStatus === "REJECTED";
-  const { chain, currentBlock, isError: chainFailed, refetch: refetchChain } = useAppealChainState({
+  const { chain, isError: chainFailed, refetch: refetchChain } = useAppealChainState({
     communityId,
     appealId: appeal.appealId,
     enabled: !isIndexedResolved
@@ -61,7 +65,8 @@ export function AppealPanel({ communityId, appeal }: Props) {
 
   const detail = useApiQuery<unknown>(["appeal-detail", communityId, appeal.appealId], appealDetailPath(communityId, appeal.appealId), {
     staleTime: 10_000,
-    retry: false
+    retry: false,
+    refetchInterval: !isIndexedResolved && chain?.jurors.length === 0 ? 5_000 : false
   });
   const parsed = parseAppealDetail(detail.data);
   const indexerUnavailable = detail.isError;
@@ -69,12 +74,12 @@ export function AppealPanel({ communityId, appeal }: Props) {
   const phase = evaluateAppealPhase({
     indexedStatus: appeal.status,
     chain,
-    nowMs: Date.now(),
-    currentBlock
+    nowMs: now
   });
 
   const closeWithoutPanel =
-    phase.phase === "needs-draw" && chain ? closeWithoutPanelState(chain.createdAt, Date.now()) : null;
+    phase.phase === "no-panel" && chain ? closeWithoutPanelState(chain.createdAt, now) : null;
+  const request = requestFrom(parsed?.juryRequest ?? null, modules?.engagementsManager);
 
   const panel = mergeAppealPanel(chain?.jurors ?? null, parsed?.jurors ?? []);
   const isConnected = accountStatus === "connected";
@@ -84,7 +89,7 @@ export function AppealPanel({ communityId, appeal }: Props) {
   const voteKey = me ? `${me}:${appeal.appealId}` : null;
   const alreadyVoted = (voteKey !== null && votedKey === voteKey) || myRow?.decision === "APPROVE" || myRow?.decision === "REJECT";
 
-  async function run(kind: "draw" | "vote" | "resolve", functionName: string, args: readonly unknown[]) {
+  async function run(kind: "vote" | "resolve", functionName: string, args: readonly unknown[]) {
     setError(null);
     setNotice(null);
     if (!modules?.engagementsManager) {
@@ -108,19 +113,11 @@ export function AppealPanel({ communityId, appeal }: Props) {
       const hash = await writeContractAsync(request);
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") throw new Error(t.reverted);
-      if (kind === "draw") {
-        // selectAppealJurors re-arms silently (no event) when the seed is older than the blockhash window.
-        const drawn = didDrawAppealPanel(receipt.logs, appeal.appealId);
-        if (drawn) {
-          setNotice({ kind: "ok", text: t.drawn, txHash: hash });
-        } else {
-          setNotice({ kind: "info", text: t.rearmed((receipt.blockNumber + 2n).toString()) });
-        }
-      } else if (kind === "vote") {
+      if (kind === "vote") {
         setVotedKey(`${address.toLowerCase()}:${appeal.appealId}`);
-        setNotice({ kind: "ok", text: t.voted, txHash: hash });
+        setNotice({ text: t.voted, txHash: hash });
       } else {
-        setNotice({ kind: "ok", text: t.resolved, txHash: hash });
+        setNotice({ text: t.resolved, txHash: hash });
       }
       await Promise.all([refetchChain(), detail.refetch()]);
     } catch (err) {
@@ -140,17 +137,13 @@ export function AppealPanel({ communityId, appeal }: Props) {
         </p>
       ) : null}
       {notice ? (
-        <p role="status" className={notice.kind === "ok" ? "text-xs text-emerald-600" : "text-xs text-amber-600"}>
+        <p role="status" className="break-all text-xs text-emerald-600">
           {notice.text}
-          {notice.txHash ? (
-            <>
-              {" "}
-              {t.transaction}:{" "}
-              <a className="underline" href={txExplorerUrl(chainId, notice.txHash)} target="_blank" rel="noreferrer">
-                {notice.txHash}
-              </a>
-            </>
-          ) : null}
+          {" "}
+          {t.transaction}:{" "}
+          <a className="underline" href={txExplorerUrl(chainId, notice.txHash)} target="_blank" rel="noreferrer">
+            {notice.txHash}
+          </a>
         </p>
       ) : null}
     </>
@@ -173,32 +166,9 @@ export function AppealPanel({ communityId, appeal }: Props) {
         </p>
       ) : null}
 
-      {phase.phase === "needs-draw" ? (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">{t.drawDescription}</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
- type="button"
-
- disabled={!isConnected || phase.readiness.state !== "ready" || busy !== null}
- onClick={() => void run("draw", "selectAppealJurors", [BigInt(appeal.appealId)])}
- >
-              {busy === "draw" ? t.drawing : t.draw}
-            </Button>
-            {!isConnected ? (
-              <span role="status" className="text-xs text-muted-foreground">
-                {t.connectWallet}
-              </span>
-            ) : phase.readiness.state === "waiting" ? (
-              <span role="status" className="text-xs text-muted-foreground">
-                {t.seedWait(phase.readiness.blocksLeft)}
-              </span>
-            ) : phase.readiness.state === "unknown" ? (
-              <span role="status" className="text-xs text-muted-foreground">
-                {t.seedUnknown}
-              </span>
-            ) : null}
-          </div>
+      {phase.phase === "no-panel" && chain ? (
+        <div className="space-y-2 text-sm">
+          <JuryWait wait={juryWait(chain.createdAt, request, now)} request={request} onAssigned={() => void Promise.all([refetchChain(), detail.refetch()])} />
           {closeWithoutPanel?.closable ? (
             <>
               <p className="text-xs text-muted-foreground">{t.closeWithoutPanelDescription}</p>
@@ -209,6 +179,7 @@ export function AppealPanel({ communityId, appeal }: Props) {
               >
                 {busy === "resolve" ? t.resolving : t.closeWithoutPanel}
               </Button>
+              {!isConnected ? <p className="text-xs text-muted-foreground">{t.connectWallet}</p> : null}
             </>
           ) : closeWithoutPanel ? (
             <p className="text-xs text-muted-foreground">{t.closableFrom(closeWithoutPanel.from.toLocaleString())}</p>
@@ -254,7 +225,7 @@ export function AppealPanel({ communityId, appeal }: Props) {
 
       {phase.phase === "voting" && chain ? (
         <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">{t.deadline(chain.deadline.toLocaleString())}</p>
+          <p className="text-xs text-muted-foreground">{juryText.timeLeft(timeLeft(chain.deadline.getTime() - now), chain.deadline.toLocaleString())}</p>
           {assignedToMe && !alreadyVoted ? (
             <div className="space-y-1">
               <p className="text-sm font-medium">{t.yourVote}</p>
@@ -333,18 +304,12 @@ function errorText(
       return errors.deadlineNotReached;
     case "deadline-passed":
       return errors.deadlinePassed;
-    case "not-drawn":
-      return errors.notDrawn;
+    case "no-panel":
+      return errors.noPanel;
     case "already-resolved":
       return errors.alreadyResolved;
     case "invalid-appeal":
       return errors.invalidAppeal;
-    case "seed-not-reached":
-      return errors.seedNotReached;
-    case "insufficient-jurors":
-      return errors.insufficientJurors;
-    case "already-drawn":
-      return errors.alreadyDrawn;
     case "cancelled":
       return errors.cancelled;
     default:

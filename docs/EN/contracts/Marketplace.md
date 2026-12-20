@@ -2,105 +2,88 @@
 
 ## 🎯 Purpose & Role
 
-The Marketplace is the **community's own storefront**, not an open third-party marketplace. One Marketplace is deployed per community (constructor `(manager, commerceDisputes, revenueRouter, communityId)`, `communityId` is immutable).
+The Marketplace holds the **orders and the money of the community's own store**. [StoreCatalog](StoreCatalog.md) holds what is sold, and [CommerceDisputes](CommerceDisputes.md) holds the claims.
 
-- **Offers are created by the community**: `createOffer` is `restricted`, so it is a governance proposal in Governance-managed mode or a direct admin call in Admin-managed mode. There are no third-party sellers and no seller commission.
-- **Accepted currencies**: each offer is priced in one currency the community accepts. The default is the community's **investment currency** (the single token cohorts invest in, fixed at deploy). The same product may be offered in several currencies. Investor cohorts earn only from sales in the investment currency; there is no swap. Housing offers always use the investment currency, because the housing module quotes its prices in it. See [Currencies](#currencies).
-- **Every sale goes entirely to the RevenueRouter** (investors first, then workers and treasury; see [RevenueRouter](RevenueRouter.md)). The offer's `seller` field is an **operator**: the address that marks an order fulfilled. The operator is never a payee.
-- **Escrow lives in the Marketplace**: payment is held until the order settles, is refunded, or is cancelled.
+- **No outside sellers.** The community is the seller. There is no seller commission and no platform fee.
+- **Escrow.** The payment waits in this contract until the order is settled, refunded or cancelled.
+- **Every sale goes to the RevenueRouter**: investors first, then workers and treasury (see [RevenueRouter](RevenueRouter.md)). Whoever delivers an order is not paid by it.
+- **Accepted currencies.** Each offer has one currency. The default is the community's **investment currency**, fixed at deploy. See [Currencies](#currencies).
 
-Status: implemented (code: `contracts/modules/Marketplace.sol`).
+One Marketplace is deployed per community (constructor `(manager, _revenueRouter, _communityId, _usdc, _paramController, _catalog)`). Code: `contracts/modules/Marketplace.sol`.
 
-## 🏗️ Data Structures
+## 🏗️ Orders
 
 ```solidity
-enum OfferKind { GENERIC, HOUSING }
-
 enum OrderStatus { NONE, ESCROWED, FULFILLED, DISPUTED, SETTLED, REFUNDED, CANCELLED }
-
-enum FeePayer { BUYER, COMMUNITY, SPLIT }   // who funds the native arbitration fee
-
-struct Offer {
-    uint256 offerId;
-    uint256 communityId;
-    address seller;            // OPERATOR: fulfils orders, never a payee
-    OfferKind kind;
-    address productContract;   // ModuleProduct adapter (0 for GENERIC), e.g. HousingManager
-    uint256 productId;         // module-specific id (unitId for HOUSING)
-    uint256 basePrice;         // units of the offer's currency
-    bool active;
-    uint256 projectId;         // ProjectFactory project (0 = none): its sales also pay that project's cohorts
-    address currency;          // accepted currency (0 = the investment currency)
-    string metadataURI;
-}
-
-struct Order {
-    uint256 orderId;
-    uint256 offerId;
-    address buyer;
-    address currency;          // captured from the offer when the order is created
-    uint256 amount;            // amount in escrow
-    OrderStatus status;
-    uint64 createdAt;
-    uint64 fulfilledAt;        // 0 until fulfilled
-    uint256 resourceId;        // module resource (reservationId for HOUSING)
-    uint256 disputeId;         // CommerceDisputes id, 0 if none
-}
 ```
 
-`DISPUTE_WINDOW` is 3 days.
+| Field | Meaning |
+| --- | --- |
+| `offerId`, `buyer`, `amount`, `currency` | What was bought, by whom, and the payment in escrow |
+| `status`, `createdAt` | State and creation time |
+| `deliverBy` | Last moment to deliver. 0 for offers of a stock provider, which has its own cancellation rules |
+| `deliveredBy`, `fulfilledAt` | Who marked the delivery and when |
+| `claimWindow` | Seconds to claim, fixed when the order is created |
+| `resourceId`, `startsAt`, `endsAt` | Resource of the stock provider and its dates, for example a housing reservation |
+| `heldBy` | The disputes contract that holds a claimed order |
+| `refundedBps` | Share returned to the buyer once the order is closed |
+
+### Deadlines
+
+| Setting in ParamController | Default | Range |
+| --- | --- | --- |
+| `STORE_DELIVERY_PERIOD` | 14 days | 1 to 90 days |
+| `STORE_CLAIM_WINDOW` | 3 days | 1 to 30 days |
+
+A new value applies to orders created from then on.
 
 ## ⚙️ Key Functions
 
-### Offers (restricted: governance, or the admin in Admin-managed mode)
-
-| Function | Notes |
+| Function | Who can call it |
 | --- | --- |
-| `createOffer(kind, productContract, productId, basePrice, projectId, currency, operator, metadataURI)` | Requires the community to be active (`CommunityNotActive`), a non-zero `operator`, `productContract != 0` for `HOUSING` and `== 0` for `GENERIC`. Not callable while paused. |
-| `updateOffer(offerId, active, basePrice)` | Takes an offer down (`active = false`) or re-prices it (`basePrice = 0` keeps the current price). The operator cannot call it. There are no categories. |
-| `setCommunityActive`, `setCommerceDisputes` | Module wiring. |
-| `setRevenueRouter(router)` | The Marketplace keeps its own router address. Once set, changing it asks [InvestorApproval](InvestorApproval.md): while any cohort is owed, every owed cohort must approve that exact address (`InvestorApprovalRequired` otherwise). |
-| `setInvestorApproval(address)` | Set once, at deploy. |
-| `proposeCurrency`, `removeCurrency` | Accepted currencies, see [Currencies](#currencies). |
-| `pause()` / `unpause()` | Circuit breaker, see below. |
+| `purchase(offerId, params, maxPrice)` | Anyone |
+| `markOrderDelivered(orderId, positionTokenId)` | A holder of the offer's delivery position, or the authority with token id 0 |
+| `cancelUndeliveredOrder(orderId)` | Anyone, after `deliverBy` |
+| `settleOrder(orderId)` | Anyone, after the claim window |
+| `fulfillFromProduct(resourceId)`, `cancelFromProduct(resourceId, refundBps)` | The stock provider of the order |
+| `holdOrder(orderId)` | `COMMERCE_DISPUTES_HOLDER_ROLE` (13), held by CommerceDisputes |
+| `onDisputeResolved(orderId, refundAmount)` | `COMMERCE_DISPUTES_RESOLVER_ROLE` (20), only the contract that holds the order |
+| `proposeCurrency(currency)`, `removeCurrency(currency)` | `ADMIN` |
+| `acceptCurrency(currency)` | Anyone, after the objection window |
+| `setRevenueRouter(router)` | `ADMIN`. While a cohort is owed, every owed cohort must approve the exact address in [InvestorApproval](InvestorApproval.md) |
+| `setInvestorApproval(approval)` | `ADMIN`, once, at deploy |
+| `pause()`, `unpause()` | `ADMIN` |
 
-For `HOUSING` offers the price comes from `HousingManager.quote` (unit price per night times nights); `basePrice` is ignored. A zero price is rejected.
+### Buying
 
-### Buying (open to any wallet)
+1. The buyer approves the offer's currency and calls `purchase`.
+2. The Marketplace takes one unit from StoreCatalog and checks that the currency is accepted (`CurrencyNotAccepted`) and that the RevenueRouter supports it (`RoutingUnavailable`).
+3. It takes the exact price into escrow. A price above `maxPrice` is refused (`PriceAboveMax`).
 
-- `purchase(offerId, params, maxPrice)`: pulls the exact price, in the offer's currency, into escrow and creates the order (`ESCROWED`). `maxPrice` is a slippage guard (`PriceAboveMax`). For `HOUSING`, `params` is `abi.encode(uint64 checkIn, uint64 checkOut)` and the Marketplace calls `HousingManager.consume`.
-- It reverts when the community is inactive, the offer is not active, the offer's currency is not accepted (`CurrencyNotAccepted`) or the RevenueRouter does not support it (`RoutingUnavailable`): escrow that cannot be routed later is never created. Refunds are paid in the order's currency.
+For housing, `params` is `abi.encode(uint64 checkIn, uint64 checkOut)`, and [HousingManager](HousingManager.md) gives the price and creates the reservation. For other offers, `params` is empty.
 
-### Fulfilment and settlement
+### Delivery and settlement
 
-- `markOrderFulfilled(orderId)`: only the offer's operator, `ESCROWED -> FULFILLED`, starts the dispute window.
-- `fulfillFromProduct(resourceId)`: only the offer's own product module, for its own resource (HousingManager calls it on guest check-out). Same transition.
-- `settleOrder(orderId)`: **permissionless** once `fulfilledAt + 3 days` has passed (`DisputeWindowActive` before). The whole amount is routed to the RevenueRouter (`OrderSettled`) and the product module is notified (`OUTCOME_PAID`). There is no automatic keeper: someone must call it. A UI, a script or any wallet can.
-- There is no timeout path for an order that is never fulfilled: if the operator or the guest never completes the step, the escrow stays until a fulfil call happens.
+- `markOrderDelivered` moves the order from `ESCROWED` to `FULFILLED`. It is refused after `deliverBy` (`DeliveryPeriodExpired`) and before the first day of a stay (`DeliveryNotStarted`).
+- The claim window starts at the delivery. For a stay, it starts on the first day and ends one claim window after the last day.
+- `settleOrder` sends the whole payment to the RevenueRouter. Nothing calls it automatically. An order of a stock provider settles after its window even if nobody marked it delivered.
 
-### Cancellation
+### Cancellation before delivery
 
-- `cancelFromProduct(resourceId, refundBps)`: only the offer's own product module (HousingManager on guest cancellation). Moves an `ESCROWED` order to `CANCELLED`, returns `refundBps` of the escrow to the buyer and routes the rest to the RevenueRouter; emits `OrderCancelled(orderId, refundAmount, sellerAmount, paymentToken)` (the third field is named `sellerAmount` in the ABI; it is the share routed to the RevenueRouter, not a payment to the operator). A generic order has no buyer-initiated cancel before fulfilment.
+- `cancelUndeliveredOrder` returns the full payment to the buyer when nobody delivered in time. The money goes to the buyer, whoever calls.
+- `cancelFromProduct` is the way out of a reservation: the buyer recovers the share set by the housing rules, and the rest goes to the RevenueRouter.
 
-### Disputes
+### Claims
 
-A dispute needs an **optional external arbitrator** plugged into [CommerceDisputes](CommerceDisputes.md). Commerce disputes are never judged by community jurors, because the community is the seller.
+After the delivery, or from the first day of a stay, the buyer recovers money only with a claim in CommerceDisputes. It needs an arbitrator.
 
-- `openOrderDispute(orderId, evidenceURI)` (payable): buyer only, `FULFILLED` order inside the window, one dispute per order. Reverts `NoArbitrator` when none is set. The native arbitration fee is funded per the order policy (`BUYER` pays all, `COMMUNITY` pays from the CommerceDisputes balance, `SPLIT` pays the buyer share); `FeeUnderpaid` when the buyer sends too little, any excess is returned.
-- `onDisputeResolved(disputeId, outcome)` (only CommerceDisputes) applies the outcome:
-
-| Outcome | Meaning | Effect |
-| --- | --- | --- |
-| `1` | REFUND_BUYER | Full escrow returns to the buyer, order `REFUNDED` (`OrderRefunded`). |
-| `2` | PAY_SELLER (the community) | Whole amount routed to the RevenueRouter, order `SETTLED` (`OrderSettled`). |
-
-- `onDisputeCancelled(disputeId)` (only CommerceDisputes): when governance cancels a dispute the order returns to `FULFILLED` with a fresh dispute window, so it can be settled or disputed once more.
-
-Without an arbitrator a delivered order cannot be refunded.
+- `holdOrder` moves the order to `DISPUTED` while the claim is open.
+- `onDisputeResolved` closes it with the amount to refund: nothing (`SETTLED`), everything (`REFUNDED`) or a part (`CANCELLED`). The rest goes to the RevenueRouter.
+- A CommerceDisputes that was replaced keeps the resolver role to close the orders it holds.
 
 ### Views
 
-`getOffer`, `getOrder`, `canOpenDispute`, `canSettle`, `communityActive`, `acceptedCurrency`, `pendingCurrency`.
+`getOrder`, `canClaim`, `canSettle`, `acceptedCurrency`, `pendingCurrency`, `usdc` (the investment currency), `catalog`, `productResourceOrder`.
 
 ## Currencies
 
@@ -115,24 +98,21 @@ Investor cohorts earn only from sales in the investment currency. Sales in other
 
 ## 🛡️ Security Features
 
-- **Fail-closed routing**: purchases revert unless the offer's currency is accepted (`CurrencyNotAccepted`) and the RevenueRouter supports it (`RoutingUnavailable`).
-- **No seller payee**: no code path transfers sale proceeds to the operator; settlement, cancellations go through `RevenueRouter.routeRevenue(currency, amount, projectId)`.
-- **Reentrancy guards** on purchase, settlement, refunds and dispute callbacks; callbacks only from the configured CommerceDisputes address; product callbacks only from the offer's product module.
-- **Pause (SHI-284)**: `pause()` blocks `createOffer`, `purchase`, `settleOrder`, `cancelFromProduct` and `onDisputeResolved`. `markOrderFulfilled`, `fulfillFromProduct`, `openOrderDispute`, `onDisputeCancelled` and the admin setters stay available. `pause` and `unpause` are `restricted` (ADMIN: governance, or the admin in Admin-managed mode).
+- **The refund plus the routed amount always equals the payment**, and an order closes only once.
+- **No purchase without a route**: money that could not be sent to the RevenueRouter later is never taken.
+- **Reentrancy guards** on every function that moves money.
+- **Pause**: blocks `purchase`, `cancelUndeliveredOrder`, `settleOrder`, `cancelFromProduct` and `onDisputeResolved`. Marking a delivery, opening a claim and the settings stay available. A pause extends no deadline.
 
 ## 🔗 Integration Points
 
-- **RevenueRouter**: receives every sale in the order's currency; the offer `projectId` is passed through so the sale also pays that project's cohorts (0 = general cohorts only).
-- **InvestorApproval**: approves router replacements and counts objections to new currencies.
-- **CommerceDisputes**: dispute creation and the resolution callbacks.
-- **HousingManager**: implements `IModuleProduct` (`quote`, `consume`, `onOrderSettled`). See [HousingManager](HousingManager.md).
-- **AccessManager roles**: the Marketplace holds `COMMERCE_DISPUTES_CALLER_ROLE` (to open disputes) and `HOUSING_MARKETPLACE_CALLER_ROLE` (to call the housing callbacks). The restricted setters and the offer functions are ADMIN (see [Access Role Matrix](../guides/Access-Role-Matrix.md)).
-- **Deploy**: `BootstrapCoordinator` activates the Marketplace. The deploy sets the InvestorApproval address once and grants the Marketplace `INVESTOR_APPROVAL_OBJECTION_ROLE` (22). `scripts/hardhat/community-deploy-lib.ts` also wires `CommerceDisputes.setDisputeReceiver(marketplace)`.
+- **StoreCatalog**: the Marketplace holds `STORE_CHECKOUT_CALLER_ROLE` (19) to take and restore units.
+- **RevenueRouter**: the Marketplace holds `REVENUE_ROUTER_DISTRIBUTOR_ROLE` (6) to route each sale, with the offer's `projectId`.
+- **HousingManager**: the Marketplace holds `HOUSING_MARKETPLACE_CALLER_ROLE` (14) for `consume` and `onOrderSettled`.
+- **InvestorApproval**: the Marketplace holds `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) to open objection windows.
+- **CommerceDisputes**: its `disputeReceiver` is the Marketplace.
 
-> **Deploy wizard:** the Manager deploy wizard calls `setDisputeReceiver(marketplace)` on `CommerceDisputes` when the receiver is not already the Marketplace, and sets an arbitrator only when the admin supplies one (`apps/web/lib/deploy/factory-step-executor.ts`).
-
-> **Manager:** the commerce panels use the storefront model: operator field and payment in the offer's currency.
+See the [Access Role Matrix](../guides/Access-Role-Matrix.md).
 
 ## 📡 Events
 
-`OfferCreated`, `OfferUpdated`, `OrderCreated`, `CurrencyProposed`, `CurrencyAccepted`, `CurrencyRemoved`, `RevenueRouterUpdated`, `InvestorApprovalSet`, `OrderFulfilled`, `OrderDisputeOpened`, `OrderDisputeCancelled`, `OrderDisputeResolved`, `OrderSettled`, `OrderRefunded`, `OrderCancelled`.
+`OrderCreated`, `OrderFulfilled`, `OrderHeld`, `OrderSettled`, `OrderRefunded`, `OrderCancelled`, `CurrencyProposed`, `CurrencyAccepted`, `CurrencyRejected`, `CurrencyRemoved`, `RevenueRouterUpdated`, `InvestorApprovalSet`.

@@ -61,7 +61,7 @@ function makeSession() {
     deploymentAddresses: Object.fromEntries(
       [
         "communityRegistry", "paramController", "accessManager", "membershipToken", "governor", "timelock",
-        "requestHub", "draftsManager", "membershipInvites", "workOffers", "engagements", "valuableActionRegistry", "verifierPowerToken",
+        "requestHub", "draftsManager", "membershipInvites", "workOffers", "juryRandomness", "engagements", "valuableActionRegistry", "verifierPowerToken",
         "verifierElection", "verifierManager", "valuableActionSBT", "positionManager", "credentialManager",
         "cohortRegistry", "investmentCohortManager", "treasuryAdapter", "revenueRouter",
         "commerceDisputes", "marketplace", "housingManager", "storeCatalog", "sbtPermissions", "positionSanctions",
@@ -249,11 +249,12 @@ const EXPECTED_SIGNATURES: Record<string, string> = {
   "SHIFT_GOVERNOR_ABI.votingPeriod": "votingPeriod()",
   "STORE_CATALOG_ABI.setStockProvider": "setStockProvider(address,bool)",
   "STORE_CATALOG_ABI.stockProviders": "stockProviders(address)",
+  "JURY_RANDOMNESS_ABI.authority": "authority()",
+  "ENGAGEMENTS_ABI.setJuryRandomness": "setJuryRandomness(address)",
   "COMMERCE_DISPUTES_ABI.setArbitrator": "setArbitrator(address,bytes)",
   "COMMERCE_DISPUTES_ABI.setDisputeReceiver": "setDisputeReceiver(address)",
   "REVENUE_ROUTER_ABI.setSupportedToken": "setSupportedToken(address,bool)",
   "REVENUE_ROUTER_ABI.supportedTokens": "supportedTokens(address)",
-  "SHIFT_TIMELOCK_ABI.DEFAULT_ADMIN_ROLE": "DEFAULT_ADMIN_ROLE()",
   "SHIFT_TIMELOCK_ABI.grantRole": "grantRole(bytes32,address)",
   "SHIFT_TIMELOCK_ABI.hasRole": "hasRole(bytes32,address)",
   "SHIFT_TIMELOCK_ABI.renounceRole": "renounceRole(bytes32,address)",

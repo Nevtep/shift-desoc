@@ -29,13 +29,13 @@ The community treasury is a **Safe v1.5.0 (SafeL2)**. The community Timelock is 
 
 1. **Admin-managed (staging).** Safe created with the deployer as sole owner; guard installed **module guard first, then transaction guard** (the first install is unguarded because the slot is empty); adapter `setGuard`; allowed tokens, destinations and registered calls configured.
 2. **Governance-managed.** The helper handoff leaves owners `[Timelock]`, threshold 1. Spending goes through a governance proposal: the Timelock calls `execTransaction` with a pre-validated signature (`TreasuryAdapter.buildSafeExecTx`).
-3. **Redemption.** The community token is an allowed token and `CommunityToken.redeem(uint256)` is a registered call, so the Safe can redeem community tokens for USDC. The token itself is reserve-only.
+3. **Income.** The Safe collects its part of the sales with `RevenueRouter.withdrawTreasury`. The community registers that call once, with `TreasuryAdapter.setCallAllowed`; the deploy does not do it. It receives each currency as it was paid, and there is nothing to redeem.
 
 ## How money reaches the Safe
 
 - **Sales revenue.** Every storefront sale is routed to the RevenueRouter in the currency of its offer; investor cohorts are paid first in the investment currency, and the rest is split between positions and treasury. The treasury's share accrues in the router; the Safe (set with `RevenueRouter.setCommunityTreasury`) pulls it with `withdrawTreasury(token, amount, safe)`. Only the registered treasury address can call it, it is capped by the treasury accrual and cannot touch worker or investor entitlements, and the guard only accepts the call when the receiver is the Safe (`ROUTER_TO_NOT_SAFE` otherwise). `TreasuryAdapter.buildRouterTreasuryWithdrawTx` builds the payload.
 - **Investors.** `InvestmentCohortManager.invest` holds the investor's money in the round's escrow in the cohort manager; nothing reaches the Safe (`treasuryVault`) before the round closes. At close the first tranche goes to the Safe, and each met milestone releases the next one. Investors withdraw only money still in escrow (a failed round, a milestone ruled for them, or a milestone not submitted on time); see the [cohort investment guide](Cohort-Based-Investment-Guide.md).
-- **Community token fee.** The redemption fee of `CommunityToken.redeem` is paid to `treasury`, which must be the Safe (an EOA is accepted only as a labeled staging interim).
+- **Refunds of work offers.** When an offer paid by the treasury ends without paying the worker, its money returns to the Safe (see [WorkOffers](../contracts/WorkOffers.md)).
 
 ## Spending
 
@@ -43,7 +43,7 @@ The Safe spends only what the adapter policy allows: ERC-20 `transfer` to an all
 
 ## Not supported here
 
-Guard replacement, module changes and owner changes are only possible through an announced admin operation. The community token has no emergency withdrawal (it holds only the 1:1 reserve); see the [emergency runbook](Treasury-Emergency-Runbook.md) for the treasury controls.
+Guard replacement, module changes and owner changes are only possible through an announced admin operation. See the [emergency runbook](Treasury-Emergency-Runbook.md) for the treasury controls.
 
 ## Hardening notes (independent review of PR #186)
 
@@ -51,7 +51,7 @@ Guard replacement, module changes and owner changes are only possible through an
 - **Pinned helper.** The guard stores the code hash of `SafeHandoffHelper` and rechecks it before the only allowed delegatecall; the deploy refuses a helper that differs from the compiled artifact.
 - **Timing parameters are clamped** (1 hour minimum; admin delay up to 30 days, pause up to 14 days, cooldown up to 30 days). A pause never shortens an active pause.
 - **Announcements are consumed only when the Safe call succeeds.** A failed inner call (with `safeTxGas` set) leaves the announcement usable until its grace ends.
-- **Allow-listed calls** cannot target the registry, Governor, Timelock, ParamController, adapter, guard, helper or Safe, and a community token can only be called through `redeem`.
+- **Allow-listed calls** cannot target the registry, Governor, Timelock, ParamController, adapter, guard, helper or Safe, and an allowed token cannot be registered for any other call: it moves only through `transfer` and `approve`.
 - **Limits accounting edge cases.** An allowance granted while limits were OFF stays usable after limits are turned on, and an `approve` is charged in full when it is made (not when it is later spent). Funding a [work offer](../contracts/WorkOffers.md) therefore uses twice its amount of the window limit: once for the approval and once for the transfer.
 - **Single-signer assumption.** The handoff scripts assume the deployer is the only owner with threshold 1; a multi-owner admin Safe needs its own signing flow.
 - **Guardian freeze.** One guardian can freeze outflows for up to 7 of every 10 days (7 days pause, 3 days cooldown). ADMIN can unpause at any time and revoke the guardian role in the same governance proposal; use several independent guardians for liveness.

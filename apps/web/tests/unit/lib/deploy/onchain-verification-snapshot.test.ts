@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { keccak256, stringToBytes, toFunctionSelector } from "viem";
+import { HttpRequestError, keccak256, stringToBytes, toFunctionSelector } from "viem";
 
 import { getContractAddress } from "../../../../lib/contracts";
 import { readVerificationSnapshot } from "../../../../lib/deploy/onchain";
+import { evaluateVerificationSnapshot } from "../../../../lib/deploy/verification";
+import { BROKEN_PAIRS, PAIRS, wiredJury, grantLogs } from "./community-binding-fixture";
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 const REGISTRY = "0x1000000000000000000000000000000000000001";
@@ -268,6 +270,207 @@ describe("readVerificationSnapshot work offers (SHI-337)", () => {
   it("uses the registered module when the run does not know it, and checks nothing for a community without one", async () => {
     expect(await read({ registered: OFFERS, allowed: true })).toEqual({ registered: true, treasuryCallAllowed: true });
     expect(await read({ registered: ZERO })).toBeUndefined();
+  });
+});
+
+describe("readVerificationSnapshot jury randomness (SHI-348)", () => {
+  const PROVIDER = addr(0x61);
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const SETTER = toFunctionSelector("setJuryRandomness(address)").slice(2);
+  function read(o: { run?: object; code?: string | Error; overrides?: Record<string, unknown> } = {}) {
+    const base = client(FULL_MODULES);
+    const fallback = base.readContract.getMockImplementation()!;
+    const jury = wiredJury({ engagements: FULL_MODULES.engagementsManager, juryRandomness: PROVIDER });
+    base.readContract.mockImplementation(async (call: any) => {
+      if (o.overrides && call.functionName in o.overrides) return o.overrides[call.functionName];
+      return jury(call.functionName, call.args) ?? fallback(call);
+    });
+    base.getBlockNumber = async () => 10n;
+    base.getContractEvents = async () => grantLogs([addr(0x99)]);
+    base.getBytecode = async () => {
+      if (o.code instanceof Error) throw o.code;
+      return o.code ?? `0x1234${SETTER}`;
+    };
+    return readVerificationSnapshot(base, 84532, 1, o.run as any).then((snapshot) => snapshot.juryRandomness);
+  }
+
+  it("finds the provider through Engagements, so the handoff page checks it without the records of the run", async () => {
+    expect(await read()).toEqual({ provider: [], network: [], roles: [] });
+    expect((await read({ overrides: { juryRandomness: ZERO } }))?.provider).not.toEqual([]);
+    expect((await read({ run: { juryRandomness: addr(0x62) } }))?.provider).not.toEqual([]);
+  });
+
+  it("checks nothing only when the code of Engagements proves that it predates the provider", async () => {
+    expect(await read({ code: "0x1234" })).toBeUndefined();
+    expect(await read({ code: "0x1234", run: { juryRandomness: PROVIDER } })).toBeDefined();
+    expect(await read({ code: new Error("rpc down") })).toBeDefined();
+  });
+});
+
+describe("SHI-348: readVerificationSnapshot access wiring", () => {
+  const PROVIDER = addr(0x61);
+  const MANAGER_OF_JURIES = addr(0x63);
+  const DEPLOYER = addr(0x42);
+  const PROPOSER = `0x${"11".repeat(32)}`;
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function read(override: (call: any) => unknown = () => undefined) {
+    const modules = { ...FULL_MODULES, verifierManager: MANAGER_OF_JURIES };
+    const base = client(modules);
+    const fallback = base.readContract.getMockImplementation()!;
+    const wired = wiredJury({ ...modules, engagements: FULL_MODULES.engagementsManager, juryRandomness: PROVIDER } as never);
+    base.readContract.mockImplementation(async (call: any) => {
+      if (call.functionName === "PROPOSER_ROLE") return PROPOSER;
+      if (call.functionName.endsWith("_ROLE")) return `0x${"00".repeat(32)}`;
+      return override(call) ?? wired(call.functionName, call.args) ?? fallback(call);
+    });
+    base.getBlockNumber = async () => 10n;
+    base.getContractEvents = async () => grantLogs([addr(0x99)]);
+    base.getBytecode = async () => "0x1234";
+    return readVerificationSnapshot(base, 84532, 1, undefined, { deployer: DEPLOYER, timelock: addr(0x43), governor: addr(0x44) });
+  }
+
+  it("reads the functions of the registered modules and of the provider Engagements uses", async () => {
+    expect((await read()).accessWiring).toEqual([]);
+    for (const [target, signature, message] of [
+      [MANAGER_OF_JURIES, "drawJury(uint256,uint256)", /verifierManager\.drawJury/],
+      [PROVIDER, "request(uint256,uint256)", /juryRandomness\.request/],
+      [FULL_MODULES.engagementsManager, "assignJury(uint256,uint256)", /engagements\.assignJury/]
+    ] as const) {
+      const snapshot = await read((call) =>
+        call.functionName === "getTargetFunctionRole" && call.args[0] === target && call.args[1] === toFunctionSelector(signature) ? 0n : undefined
+      );
+      expect(snapshot.accessWiring?.join()).toMatch(message);
+    }
+  });
+
+  it("names the timelock roles of the deployer that the design does not give it", async () => {
+    const holders = (held: boolean) => (call: any) =>
+      call.functionName === "hasRole" && call.address === addr(0x43) ? call.args[0] === PROPOSER && (held || call.args[1] !== DEPLOYER) : undefined;
+    expect((await read(holders(true))).authority?.timelockRoles?.deployerOtherRoles).toEqual(["PROPOSER_ROLE"]);
+    expect((await read(holders(false))).authority?.timelockRoles?.deployerOtherRoles).toEqual([]);
+  });
+});
+
+describe("SHI-348: VERIFY and the handoff page read who holds each role", () => {
+  const [DEPLOYER, TIMELOCK, GOVERNOR, STRANGER, FORMER, COORDINATOR] = [0x42, 0x43, 0x44, 0x45, 0x46, 0x47].map(addr);
+  const ids = Object.fromEntries(["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"].map((name, i) => [name, `0x${String(i).repeat(64)}`]));
+  const modules = { ...Object.fromEntries([...new Set(PAIRS.map((pair) => pair.holder))].map((key, i) => [key, addr(0x200 + i)])), ...FULL_MODULES } as Record<string, string>;
+  const holders: Record<string, string> = { ...modules, engagements: FULL_MODULES.engagementsManager, timelock: TIMELOCK };
+  beforeEach(() => vi.stubEnv("NEXT_PUBLIC_COMMUNITY_REGISTRY", REGISTRY));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  function chain(override: (call: any) => unknown = () => undefined, history: string[] | Error = []) {
+    const base = client(modules);
+    const fallback = base.readContract.getMockImplementation()!;
+    const wired = wiredJury({ ...holders, juryRandomness: addr(0x61) } as never);
+    base.readContract.mockImplementation(async (call: any) => {
+      const own = override(call);
+      if (own !== undefined) return own;
+      if (call.address === TIMELOCK) {
+        return ids[call.functionName] ?? (call.args[1] === GOVERNOR && call.args[0] !== ids.DEFAULT_ADMIN_ROLE);
+      }
+      return wired(call.functionName, call.args) ?? fallback(call);
+    });
+    base.getBlockNumber = async () => 10n;
+    base.getContractEvents = async () => {
+      if (history instanceof Error) throw history;
+      return grantLogs([addr(0x99), ...history]);
+    };
+    base.getBytecode = async () => "0x1234";
+    return base;
+  }
+  const read = (c: any, probe: object = {}) =>
+    readVerificationSnapshot(c, 84532, 1, undefined, { deployer: DEPLOYER, timelock: TIMELOCK, governor: GOVERNOR, bootstrapCoordinator: COORDINATOR, ...probe });
+  const reason = (snapshot: any, key: string, mode: "admin_managed" | "governance_managed" = "governance_managed") =>
+    evaluateVerificationSnapshot(snapshot, mode, { beforeHandoff: true }).find((check) => check.key === key)?.failureReason;
+
+  it.each(BROKEN_PAIRS)("$who: $name $how", async (broken) => {
+    const snapshot = await read(
+      chain(({ functionName, address, args }) =>
+        functionName === "hasRole" && address === ACCESS_MANAGER && args[0] === broken.role && args[1] === holders[broken.holder] ? broken.answer : undefined
+      )
+    );
+    expect(snapshot.accessWiring).toEqual([broken.message]);
+    for (const mode of ["admin_managed", "governance_managed"] as const) {
+      expect(reason(snapshot, "ACCESS_SELECTOR_BINDINGS", mode)).toContain(broken.message);
+    }
+  });
+
+  it("finds nobody else in a correct community, with and without the history", async () => {
+    const c = (history: string[] | Error) =>
+      chain(({ functionName, args }) => (functionName === "getAccess" && args[0] === 0n ? [[DEPLOYER, TIMELOCK, COORDINATOR].includes(args[1]) ? 1 : 0, 0, 0, 0] : undefined), history);
+    expect((await read(c([DEPLOYER, TIMELOCK, GOVERNOR, COORDINATOR]))).otherAuthority).toEqual({ problems: [] });
+    expect((await read(c(new Error("range too large")))).otherAuthority).toEqual({ problems: [], historyGap: expect.stringMatching(/refused/) });
+  });
+
+  it("names another wallet with each power", async () => {
+    const admin = await read(chain(({ functionName, args }) => (functionName === "getAccess" && args[0] === 0n ? [args[1] === STRANGER ? 9e9 : 0, 0, 0, 0] : undefined), [STRANGER]));
+    expect(reason(admin, "AUTHORITY_OTHER_HOLDERS")).toContain(`${STRANGER} holds ADMIN_ROLE`);
+    for (const name of ["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "CANCELLER_ROLE"]) {
+      const snapshot = await read(chain((call) => (call.address === TIMELOCK && call.functionName === "hasRole" && call.args[1] === STRANGER ? call.args[0] === ids[name] : undefined), [STRANGER]));
+      expect(snapshot.otherAuthority?.problems).toEqual([expect.stringContaining(`${STRANGER} holds ${name}`)]);
+    }
+  });
+
+  it("leaves to the steps of the handoff only the powers of the former admin that they revoke", async () => {
+    const holdsAll = chain(({ functionName, address, args }) => {
+      if (functionName === "getAccess" && args[0] === 0n) return [args[1] === FORMER ? 1 : 0, 0, 0, 0];
+      return address === TIMELOCK && functionName === "hasRole" && args[1] === FORMER ? true : undefined;
+    }, [FORMER]);
+    const names = (await read(holdsAll, { formerAdmin: FORMER })).otherAuthority?.problems.map((problem) => /holds (\w+)/.exec(problem)?.[1]);
+    expect(names).toEqual(["PROPOSER_ROLE", "CANCELLER_ROLE"]);
+  });
+
+  it("finds no problem through a node that accepts 40 requests per second, and fails when it answers none of some kind", async () => {
+    vi.useFakeTimers();
+    const limited = () => new HttpRequestError({ url: "http://node", status: 429 });
+    const run = async (c: any) => {
+      const done = read(c);
+      await vi.runAllTimersAsync();
+      return done;
+    };
+    const accepted: number[] = [];
+    const busy = await run(
+      chain(() => {
+        if (accepted.filter((at) => Date.now() - at < 1000).length >= 40) throw limited();
+        accepted.push(Date.now());
+        return undefined;
+      })
+    );
+    expect(busy).toMatchObject({ accessWiring: [], otherAuthority: { problems: [] }, unansweredReads: 0 });
+    const dead = await run(
+      chain(({ functionName }) => {
+        if (functionName === "isTargetClosed") throw limited();
+        return undefined;
+      })
+    );
+    // SHI-348: every query of events is limited and the rest answers: only the history is missing, and it blocks
+    const noEvents = chain();
+    noEvents.getContractEvents = async () => {
+      throw limited();
+    };
+    const blind = await run(noEvents);
+    expect(blind).toMatchObject({ unansweredReads: 0, accessWiring: [], otherAuthority: { problems: [], historyGap: expect.stringMatching(/did not answer/) } });
+    expect(reason(blind, "AUTHORITY_OTHER_HOLDERS", "admin_managed")).toMatch(/could not be read|did not answer.*try again or use another RPC/i);
+    expect(dead.unansweredReads).toBeGreaterThan(0);
+    expect(reason(dead, "CHAIN_READS")).toMatch(/Try again/);
+    expect(reason(dead, "ACCESS_SELECTOR_BINDINGS")).toMatch(/did not answer/);
+    expect(reason(dead, "ACCESS_SELECTOR_BINDINGS")).not.toMatch(/is closed in the/);
   });
 });
 

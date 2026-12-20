@@ -36,7 +36,7 @@ const engagementsUi = {
       decision: "Decisión",
       timestamp: "Fecha y hora",
       pending: "Pendiente",
-      noJurors: "Las asignaciones de jurados aparecerán cuando se realice la selección.",
+      noJurors: "Los jurados aparecerán cuando se asignen.",
       verifyTitle: "Verificar engagement",
       verifyHint: "Solo los jurados asignados pueden verificar on-chain.",
       engagementN: (id: number) => `Engagement ${id}`,
@@ -77,13 +77,12 @@ const engagementsUi = {
       appealN: (id: string | number, status: string) => `Apelación ${id} — ${status}`,
       noAppeals: "No se enviaron apelaciones.",
       appealHint:
-        "Una apelación queda pendiente hasta que un nuevo panel de jurados la resuelva. El contrato decide si se acepta (una por engagement rechazado, dentro de su ventana). Si no se sortea un panel, la apelación se puede cerrar después de 7 días y el rechazo se mantiene.",
-      appealMissingVerifiers: (n: number) =>
-        `No hay suficientes verificadores para un panel de apelación: ${n === 1 ? "falta 1" : `faltan ${n}`}, sin contarte a vos ni al jurado original. Podés apelar igual, porque se pueden agregar verificadores a tiempo. Si no se sortea un panel, la apelación se puede cerrar después de 7 días y el rechazo se mantiene.`,
-      repeatAppeal: (n: number) => `Ya existen ${n} apelación(es) para este engagement; el contrato rechaza una apelación repetida.`,
+        "Una apelación queda pendiente hasta que un nuevo panel de jurados la resuelva. Solo puede haber una por engagement rechazado, dentro de los 7 días del rechazo. Si no llega un panel, la apelación se puede cerrar después de 7 días y el rechazo se mantiene.",
+      appealUntil: (when: string) => `Podés apelar hasta el ${when}.`,
+      appealOver: (when: string) => `El plazo para apelar terminó el ${when}.`,
       appealReason: "Motivo de la apelación",
       submitAppeal: "Enviar apelación",
-      appealSubmitted: (txHash: string) => `Apelación enviada (${txHash}). Aparecerá arriba cuando el indexador se ponga al día.`
+      appealSubmitted: (txHash: string) => `Apelación enviada (${txHash}). Se está eligiendo el nuevo panel al azar; vas a verlo arriba en un momento.`
     },
     resolveExpired: {
       resolvedIndexed: "Resuelto como Rechazado. El indexador proyectó el resultado.",
@@ -118,44 +117,80 @@ const engagementsUi = {
       maxActive: (active: string, max: string) =>
         `Ya tenés ${active} de ${max} engagements pendientes permitidos para esta acción.`
     },
-    drawJury: {
-      description:
-        "Cualquier persona puede sortear el jurado de este engagement una vez que pasó su bloque semilla. El panel se elige entre los verificadores elegibles.",
-      draw: "Sortear jurado",
-      drawing: "Sorteando jurado...",
-      seedWait: (n: number) => `El bloque semilla todavía no se alcanzó (${n} ${n === 1 ? "bloque restante" : "bloques restantes"})`,
-      seedUnknown: "Leyendo el bloque semilla…",
-      connectWallet: "Conectá una billetera para sortear el jurado.",
-      reverted: "La transacción del sorteo revirtió on-chain.",
-      drawn: "Jurado sorteado. El panel ya está asignado on-chain.",
-      drawnIndexed: "Jurado sorteado e indexado.",
-      drawnNotIndexed: "Jurado sorteado on-chain, pero el indexador todavía no se puso al día. Recargá más tarde para ver el panel.",
-      rearmed: (block: string) => `La semilla expiró; el sorteo se rearmó. Intentá de nuevo después del bloque ${block}.`,
-      addVerifiers: "Ir a verificadores",
-      errors: {
-        seedNotReached: "El bloque semilla todavía no se alcanzó. Intentá de nuevo en unos bloques.",
-        insufficientJurors: "No hay suficientes verificadores elegibles: agregá verificadores primero.",
-        alreadyDrawn: "El jurado de este engagement ya fue sorteado.",
-        notPending: "Este engagement ya no está pendiente.",
-        cancelled: "La transacción se canceló en la billetera."
-      }
+    juryPrice: {
+      title: "Elegir el jurado",
+      loading: "Calculando el precio de elegir el jurado…",
+      unread: "No se pudo leer el precio de elegir el jurado, así que todavía no se puede enviar.",
+      retry: "Reintentar",
+      price: (price: string) => `Elegir el jurado al azar cuesta alrededor de ${price}.`,
+      payment: (payment: string) =>
+        `Tu billetera envía ${payment}, por si la red se encarece antes de confirmar. Lo que sobra vuelve a tu billetera en la misma transacción. La comisión de la red se paga aparte.`,
+      lowBalance: (payment: string) => `El saldo de tu billetera no alcanza: hacen falta ${payment} más la comisión de la red.`,
+      noProvider:
+        "La comunidad no tiene configurado un proveedor de números aleatorios, así que no se puede elegir un jurado y no se puede enviar nada. La comunidad tiene que configurarlo.",
+      unknownAction: "Esta acción valiosa no existe en la comunidad.",
+      fewVerifiers: (needed: number, available: number) =>
+        `El jurado necesita ${needed} ${needed === 1 ? "verificador" : "verificadores"} y hay ${available}, sin contarte a vos. No se puede enviar hasta que la comunidad agregue verificadores.`,
+      fewAppealVerifiers: (needed: number, available: number) =>
+        `El nuevo panel necesita ${needed} ${needed === 1 ? "verificador" : "verificadores"} y hay ${available}, sin contarte a vos ni al jurado original. No se puede apelar hasta que la comunidad agregue verificadores.`,
+      seeVerifiers: "Ver verificadores",
+      tooManyVerifiers: (count: number, max: number) =>
+        `La comunidad tiene ${count} verificadores y un jurado se puede elegir entre ${max} como máximo. No se puede enviar hasta que haya menos.`,
+      panelTooBig: (size: number) =>
+        `Asignar un jurado de ${size} necesita más gas que el máximo que permite el proveedor de números aleatorios. La comunidad tiene que bajar el tamaño del panel de esta acción.`
+    },
+    juryStatus: {
+      title: "Jurado",
+      appealTitle: "Panel de la apelación",
+      waiting: "Eligiendo el jurado al azar. Suele tardar un par de minutos y no tenés que hacer nada: esta página se actualiza sola.",
+      late: "La elección del jurado está tardando más de lo normal. El número aleatorio viene de un servicio externo que puede demorarse cuando la red está cargada. Ya está pago y puede llegar en cualquier momento; no hace falta enviar de nuevo.",
+      numberReceived: "El número aleatorio llegó, pero el jurado quedó sin asignar.",
+      recoverHint: "Cualquiera puede terminar la asignación. Solo se paga la comisión de la red.",
+      recover: "Asignar el jurado",
+      recovering: "Asignando el jurado...",
+      recovered: "Jurado asignado.",
+      notYet: "Por ahora el contrato no acepta terminar la asignación. Se vuelve a comprobar solo.",
+      connectWallet: "Conectá una billetera para asignar el jurado.",
+      reverted: "La transacción revirtió on-chain.",
+      waitUntil: (when: string) => `Si el jurado no llega antes del ${when}, cualquiera puede cerrar el engagement.`,
+      ended: "Terminó la ventana y no llegó un jurado. Nadie votó sobre el trabajo.",
+      endedNext:
+        "Mientras nadie lo cierre, el jurado todavía puede llegar. Cualquiera puede cerrarlo desde la página del engagement, y cuenta como rechazo. Desde ese momento, quien hizo el trabajo tiene 7 días para apelar y pedir un jurado nuevo.",
+      closed: "Se cerró como rechazado porque no llegó un jurado a tiempo. Nadie votó sobre el trabajo.",
+      canAppeal: (when: string) => `Quien hizo el trabajo puede apelar hasta el ${when} y pedir un jurado nuevo.`,
+      appealOver: (when: string) => `El plazo para apelar terminó el ${when}.`,
+      workOffer:
+        "Si el trabajo es de una oferta, también puede ir al árbitro desde la página de la oferta, cuando termine el plazo para apelar o se decida la apelación.",
+      jurors: "Jurados asignados",
+      timeLeft: (left: string, when: string) => `Quedan ${left} para votar (hasta el ${when}).`,
+      voteOver: (when: string) => `La votación cerró el ${when}.`
+    },
+    juryErrors: {
+      cancelled: "La transacción se canceló en la billetera.",
+      lowBalance: "El saldo de tu billetera no alcanza para pagar la elección del jurado y la comisión de la red.",
+      InsufficientVerifiers: "No hay suficientes verificadores para el jurado.",
+      TooManyCandidates: "La comunidad tiene más verificadores de los que admite la elección de un jurado.",
+      CallbackGasTooHigh: "El jurado es demasiado grande para el proveedor de números aleatorios. La comunidad tiene que bajar el tamaño del panel.",
+      JuryRandomnessUnavailable: "La comunidad no tiene configurado un proveedor de números aleatorios, así que no se puede elegir un jurado.",
+      InsufficientPayment: "La red se encareció y el pago ya no alcanza. Probá de nuevo para usar el precio actual.",
+      RefundFailed: "Tu billetera no puede recibir lo que sobra del pago. Probá de nuevo o usá otra billetera.",
+      CooldownActive: "Estás en período de espera para esta acción.",
+      TooManyConcurrent: "Llegaste al límite de engagements pendientes para esta acción.",
+      ActionNotActive: "Esta acción no está activa.",
+      AlreadyAppealed: "Este engagement ya tiene una apelación, y solo puede haber una.",
+      AppealWindowClosed: "El plazo para apelar ya terminó.",
+      NotAuthorized: "Solo el participante de este engagement puede apelar.",
+      NotRejected: "Solo se puede apelar un engagement rechazado.",
+      EmptyAppealReason: "La apelación necesita un motivo.",
+      NothingToFinish: "El jurado ya se asignó, o ya no hace falta."
     },
     appealPanel: {
       panelHeading: "Panel de la apelación",
       loadingChain: "Leyendo la apelación desde la cadena…",
       chainUnavailable: "No se pudo leer la apelación desde la cadena; las acciones no están disponibles.",
       indexerUnavailable: "No se pudieron leer las decisiones del panel desde el indexador; se muestra el panel de la cadena sin votos registrados.",
-      drawDescription:
-        "Todavía no se sorteó un panel para esta apelación. Cualquier persona puede sortearlo una vez que pasó el bloque semilla.",
-      draw: "Sortear panel de apelación",
-      drawing: "Sorteando panel...",
-      seedWait: (n: number) => `El bloque semilla todavía no se alcanzó (${n} ${n === 1 ? "bloque restante" : "bloques restantes"})`,
-      seedUnknown: "Leyendo el bloque semilla…",
       connectWallet: "Conectá una billetera para continuar.",
       reverted: "La transacción revirtió on-chain.",
-      drawn: "Panel sorteado. Los jurados ya están asignados on-chain.",
-      rearmed: (block: string) =>
-        `La semilla expiró; el sorteo se rearmó (el contrato no emite un evento). Intentá de nuevo después del bloque ${block}.`,
       juror: "Jurado",
       decision: "Decisión",
       decisions: {
@@ -166,7 +201,6 @@ const engagementsUi = {
         unknown: "Sin registro"
       },
       tally: (approvals: number, rejections: number) => `Votos: ${approvals} a favor / ${rejections} en contra`,
-      deadline: (when: string) => `La votación cierra el ${when}`,
       deadlinePassed: (when: string) => `La votación cerró el ${when}`,
       yourVote: "Tu voto como jurado asignado",
       voteApprove: "Votar aprobar",
@@ -179,9 +213,9 @@ const engagementsUi = {
       resolve: "Resolver apelación vencida",
       closeWithoutPanel: "Cerrar apelación sin panel",
       closeWithoutPanelDescription:
-        "Pasaron 7 días sin que se sorteara un panel. Cualquier persona puede cerrar la apelación: cerrarla mantiene el rechazo y es definitivo. Mientras siga abierta, todavía se puede sortear el panel.",
+        "Pasaron 7 días sin que llegara un panel. Cualquier persona puede cerrar la apelación: cerrarla mantiene el rechazo y es definitivo. Mientras siga abierta, el panel todavía puede llegar.",
       closableFrom: (when: string) =>
-        `Si no se sortea un panel, la apelación se puede cerrar desde el ${when}; cerrarla mantiene el rechazo.`,
+        `Si no llega un panel, la apelación se puede cerrar desde el ${when}; cerrarla mantiene el rechazo.`,
       resolving: "Resolviendo...",
       resolved: "Apelación resuelta.",
       outcomeApproved: "Apelación aprobada: engagement aprobado",
@@ -193,12 +227,9 @@ const engagementsUi = {
         alreadyVoted: "Ya votaste en esta apelación.",
         deadlineNotReached: "El plazo de la apelación todavía no venció.",
         deadlinePassed: "El plazo de la apelación venció; la votación está cerrada.",
-        notDrawn: "El panel no se sorteó y todavía no pasaron los 7 días on-chain, así que la apelación no se puede cerrar.",
+        noPanel: "No hay un panel asignado y todavía no pasaron los 7 días on-chain, así que la apelación no se puede cerrar.",
         alreadyResolved: "Esta apelación ya está resuelta.",
         invalidAppeal: "Esta apelación no existe on-chain.",
-        seedNotReached: "El bloque semilla todavía no se alcanzó. Intentá de nuevo en unos bloques.",
-        insufficientJurors: "No hay suficientes verificadores elegibles: agregá verificadores primero.",
-        alreadyDrawn: "El panel de esta apelación ya fue sorteado.",
         cancelled: "La transacción se canceló en la billetera."
       }
     },
@@ -278,7 +309,7 @@ const engagementsUi = {
         rewardsNonNegative: "Las recompensas deben ser cero o positivas",
         panelSizePositive: "El tamaño del panel debe ser mayor que cero",
         minApprovalsRange: "Las aprobaciones mínimas deben estar entre 1 y el tamaño del panel",
-        verifyWindowPositive: "La ventana de verificación debe ser mayor que cero",
+        verifyWindowMin: "La ventana de verificación debe ser de al menos 1 hora (3600 segundos)",
         cooldownPositive: "El período de espera debe ser mayor que cero",
         uploadFailed: "No se pudo subir la especificación de evidencia a IPFS",
         prepareFailed: "No se pudo preparar la especificación de evidencia",
@@ -319,7 +350,7 @@ const engagementsUi = {
         minApprovals: "Aprobaciones mínimas (M) *",
         minApprovalsHint: "Cuántos verificadores tienen que votar a favor.",
         verifyWindow: "Ventana de verificación (segundos) *",
-        verifyWindowHint: "Tiempo máximo para emitir un veredicto.",
+        verifyWindowHint: "Tiempo para votar, desde que se asigna el jurado. Mínimo 1 hora (3600).",
         hideAdvanced: "Ocultar avanzado",
         showAdvanced: "Mostrar avanzado",
         cooldown: "Período de espera (segundos) *",
@@ -417,7 +448,7 @@ const engagementsUi = {
       decision: "Decision",
       timestamp: "Timestamp",
       pending: "Pending",
-      noJurors: "Juror assignments will appear once selection occurs.",
+      noJurors: "The jurors will appear once they are assigned.",
       verifyTitle: "Verify Engagement",
       verifyHint: "Only assigned jurors can verify on-chain.",
       engagementN: (id: number) => `Engagement ${id}`,
@@ -458,13 +489,12 @@ const engagementsUi = {
       appealN: (id: string | number, status: string) => `Appeal ${id} — ${status}`,
       noAppeals: "No appeals submitted.",
       appealHint:
-        "An appeal stays pending until a fresh panel of jurors resolves it. The contract decides whether an appeal is accepted (one per rejected engagement, within its window). If no panel is drawn, the appeal can be closed after 7 days and the rejection stands.",
-      appealMissingVerifiers: (n: number) =>
-        `There are not enough verifiers for an appeal panel: ${n === 1 ? "1 is missing" : `${n} are missing`}, not counting you or the original jury. You can still appeal, because verifiers can be added in time. If no panel is drawn, the appeal can be closed after 7 days and the rejection stands.`,
-      repeatAppeal: (n: number) => `${n} appeal(s) already exist for this engagement; the contract rejects a repeated appeal.`,
+        "An appeal stays pending until a fresh panel of jurors resolves it. There can only be one per rejected engagement, within 7 days of the rejection. If no panel arrives, the appeal can be closed after 7 days and the rejection stands.",
+      appealUntil: (when: string) => `You can appeal until ${when}.`,
+      appealOver: (when: string) => `The time to appeal ended on ${when}.`,
       appealReason: "Appeal reason",
       submitAppeal: "Submit appeal",
-      appealSubmitted: (txHash: string) => `Appeal submitted (${txHash}). It will show above once the indexer catches up.`
+      appealSubmitted: (txHash: string) => `Appeal submitted (${txHash}). The new panel is being chosen at random; it will show above in a moment.`
     },
     resolveExpired: {
       resolvedIndexed: "Resolved as Rejected. The indexer has projected the outcome.",
@@ -499,44 +529,80 @@ const engagementsUi = {
       maxActive: (active: string, max: string) =>
         `You already have ${active} of ${max} allowed pending engagements for this action.`
     },
-    drawJury: {
-      description:
-        "Anyone can draw the jury for this engagement once its seed block has passed. The panel is picked from eligible verifiers.",
-      draw: "Draw jury",
-      drawing: "Drawing jury...",
-      seedWait: (n: number) => `Seed block not reached yet (${n} ${n === 1 ? "block" : "blocks"} left)`,
-      seedUnknown: "Reading the seed block…",
-      connectWallet: "Connect a wallet to draw the jury.",
-      reverted: "The draw transaction reverted on-chain.",
-      drawn: "Jury drawn. The panel is now assigned on-chain.",
-      drawnIndexed: "Jury drawn and indexed.",
-      drawnNotIndexed: "Jury drawn on-chain, but the indexer has not caught up yet. Reload later to see the panel.",
-      rearmed: (block: string) => `The seed expired; the draw was re-armed. Try again after block ${block}.`,
-      addVerifiers: "Go to verifiers",
-      errors: {
-        seedNotReached: "The seed block has not been reached yet. Try again in a few blocks.",
-        insufficientJurors: "Not enough eligible verifiers: add verifiers first.",
-        alreadyDrawn: "The jury has already been drawn for this engagement.",
-        notPending: "This engagement is no longer pending.",
-        cancelled: "The transaction was cancelled in the wallet."
-      }
+    juryPrice: {
+      title: "Choosing the jury",
+      loading: "Working out the price of choosing the jury…",
+      unread: "The price of choosing the jury could not be read, so nothing can be submitted yet.",
+      retry: "Try again",
+      price: (price: string) => `Choosing the jury at random costs about ${price}.`,
+      payment: (payment: string) =>
+        `Your wallet sends ${payment}, in case the network gets more expensive before it confirms. Whatever is left over comes back to your wallet in the same transaction. The network fee is separate.`,
+      lowBalance: (payment: string) => `Your wallet's balance is not enough: you need ${payment} plus the network fee.`,
+      noProvider:
+        "The community has not set a provider of random numbers, so no jury can be chosen and nothing can be submitted. The community has to set one.",
+      unknownAction: "This valuable action does not exist in the community.",
+      fewVerifiers: (needed: number, available: number) =>
+        `The jury needs ${needed} ${needed === 1 ? "verifier" : "verifiers"} and there ${available === 1 ? "is" : "are"} ${available}, not counting you. It cannot be submitted until the community adds verifiers.`,
+      fewAppealVerifiers: (needed: number, available: number) =>
+        `The new panel needs ${needed} ${needed === 1 ? "verifier" : "verifiers"} and there ${available === 1 ? "is" : "are"} ${available}, not counting you or the original jury. You cannot appeal until the community adds verifiers.`,
+      seeVerifiers: "View verifiers",
+      tooManyVerifiers: (count: number, max: number) =>
+        `The community has ${count} verifiers and a jury can be chosen among ${max} at most. Nothing can be submitted until there are fewer.`,
+      panelTooBig: (size: number) =>
+        `Assigning a jury of ${size} needs more gas than the provider of random numbers allows. The community has to lower the panel size of this action.`
+    },
+    juryStatus: {
+      title: "Jury",
+      appealTitle: "Appeal panel",
+      waiting: "Drawing the jury at random. It usually takes a couple of minutes and you do not have to do anything: this page updates itself.",
+      late: "Drawing the jury is taking longer than usual. The random number comes from an external service that can be slow when the network is busy. It is already paid for and can arrive at any moment; there is no need to submit again.",
+      numberReceived: "The random number arrived, but the jury was left unassigned.",
+      recoverHint: "Anyone can finish the assignment. Only the network fee is paid.",
+      recover: "Assign the jury",
+      recovering: "Assigning the jury...",
+      recovered: "Jury assigned.",
+      notYet: "The contract does not accept finishing the assignment for now. It is checked again on its own.",
+      connectWallet: "Connect a wallet to assign the jury.",
+      reverted: "The transaction reverted on-chain.",
+      waitUntil: (when: string) => `If the jury has not arrived by ${when}, anyone can close the engagement.`,
+      ended: "The window ended and no jury arrived. Nobody voted on the work.",
+      endedNext:
+        "While nobody closes it, the jury can still arrive. Anyone can close it from the engagement's page, and it counts as a rejection. From that moment, whoever did the work has 7 days to appeal and ask for a new jury.",
+      closed: "It was closed as rejected because no jury arrived in time. Nobody voted on the work.",
+      canAppeal: (when: string) => `Whoever did the work can appeal until ${when} and ask for a new jury.`,
+      appealOver: (when: string) => `The time to appeal ended on ${when}.`,
+      workOffer:
+        "If the work is for a work offer, they can also go to the arbitrator from the offer's page, once the time to appeal ends or the appeal is decided.",
+      jurors: "Assigned jurors",
+      timeLeft: (left: string, when: string) => `${left} left to vote (until ${when}).`,
+      voteOver: (when: string) => `Voting closed on ${when}.`
+    },
+    juryErrors: {
+      cancelled: "The transaction was cancelled in the wallet.",
+      lowBalance: "Your wallet's balance is not enough to pay for choosing the jury and the network fee.",
+      InsufficientVerifiers: "There are not enough verifiers for the jury.",
+      TooManyCandidates: "The community has more verifiers than a jury can be chosen among.",
+      CallbackGasTooHigh: "The jury is too big for the provider of random numbers. The community has to lower the panel size.",
+      JuryRandomnessUnavailable: "The community has not set a provider of random numbers, so no jury can be chosen.",
+      InsufficientPayment: "The network got more expensive and the payment is no longer enough. Try again to use the current price.",
+      RefundFailed: "Your wallet cannot receive what is left of the payment. Try again or use another wallet.",
+      CooldownActive: "You are in cooldown for this action.",
+      TooManyConcurrent: "You reached the limit of pending engagements for this action.",
+      ActionNotActive: "This action is not active.",
+      AlreadyAppealed: "This engagement already has an appeal, and there can only be one.",
+      AppealWindowClosed: "The time to appeal has ended.",
+      NotAuthorized: "Only the participant of this engagement can appeal.",
+      NotRejected: "Only a rejected engagement can be appealed.",
+      EmptyAppealReason: "An appeal needs a reason.",
+      NothingToFinish: "The jury is already assigned, or it is no longer needed."
     },
     appealPanel: {
       panelHeading: "Appeal panel",
       loadingChain: "Reading the appeal from the chain…",
       chainUnavailable: "The appeal could not be read from the chain; actions are unavailable.",
       indexerUnavailable: "Panel decisions could not be read from the indexer; showing the chain panel without recorded votes.",
-      drawDescription:
-        "No panel has been drawn for this appeal yet. Anyone can draw it once the seed block has passed.",
-      draw: "Draw appeal panel",
-      drawing: "Drawing panel...",
-      seedWait: (n: number) => `Seed block not reached yet (${n} ${n === 1 ? "block" : "blocks"} left)`,
-      seedUnknown: "Reading the seed block…",
       connectWallet: "Connect a wallet to continue.",
       reverted: "The transaction reverted on-chain.",
-      drawn: "Panel drawn. The jurors are now assigned on-chain.",
-      rearmed: (block: string) =>
-        `The seed expired; the draw was re-armed (the contract emits no event). Try again after block ${block}.`,
       juror: "Juror",
       decision: "Decision",
       decisions: {
@@ -547,7 +613,6 @@ const engagementsUi = {
         unknown: "Not recorded"
       },
       tally: (approvals: number, rejections: number) => `Votes: ${approvals} approve / ${rejections} reject`,
-      deadline: (when: string) => `Voting closes ${when}`,
       deadlinePassed: (when: string) => `Voting closed ${when}`,
       yourVote: "Your vote as an assigned juror",
       voteApprove: "Vote approve",
@@ -560,9 +625,9 @@ const engagementsUi = {
       resolve: "Resolve expired appeal",
       closeWithoutPanel: "Close appeal without a panel",
       closeWithoutPanelDescription:
-        "7 days passed without a panel being drawn. Anyone can close the appeal: closing it keeps the rejection and is final. While it is open, the panel can still be drawn.",
+        "7 days passed without a panel arriving. Anyone can close the appeal: closing it keeps the rejection and is final. While it is open, the panel can still arrive.",
       closableFrom: (when: string) =>
-        `If no panel is drawn, the appeal can be closed from ${when}; closing it keeps the rejection.`,
+        `If no panel arrives, the appeal can be closed from ${when}; closing it keeps the rejection.`,
       resolving: "Resolving...",
       resolved: "Appeal resolved.",
       outcomeApproved: "Appeal approved: engagement approved",
@@ -574,12 +639,9 @@ const engagementsUi = {
         alreadyVoted: "You have already voted on this appeal.",
         deadlineNotReached: "The appeal deadline has not passed yet.",
         deadlinePassed: "The appeal deadline passed; voting is closed.",
-        notDrawn: "No panel was drawn and the 7 days have not passed on-chain yet, so the appeal cannot be closed.",
+        noPanel: "No panel was assigned and the 7 days have not passed on-chain yet, so the appeal cannot be closed.",
         alreadyResolved: "This appeal is already resolved.",
         invalidAppeal: "This appeal does not exist on-chain.",
-        seedNotReached: "The seed block has not been reached yet. Try again in a few blocks.",
-        insufficientJurors: "Not enough eligible verifiers: add verifiers first.",
-        alreadyDrawn: "The panel for this appeal has already been drawn.",
         cancelled: "The transaction was cancelled in the wallet."
       }
     },
@@ -659,7 +721,7 @@ const engagementsUi = {
         rewardsNonNegative: "Rewards must be zero or positive",
         panelSizePositive: "Panel size must be greater than zero",
         minApprovalsRange: "Minimum approvals must be between 1 and panel size",
-        verifyWindowPositive: "Verify window must be greater than zero",
+        verifyWindowMin: "Verify window must be at least 1 hour (3600 seconds)",
         cooldownPositive: "Cooldown must be greater than zero",
         uploadFailed: "Failed to upload evidence spec to IPFS",
         prepareFailed: "Failed to prepare evidence spec",
@@ -700,7 +762,7 @@ const engagementsUi = {
         minApprovals: "Minimum Approvals (M) *",
         minApprovalsHint: "How many verifiers must vote to approve.",
         verifyWindow: "Verify Window (seconds) *",
-        verifyWindowHint: "Maximum time to cast a verdict.",
+        verifyWindowHint: "Time to vote, from the moment the jury is assigned. At least 1 hour (3600).",
         hideAdvanced: "Hide advanced",
         showAdvanced: "Show advanced",
         cooldown: "Cooldown Period (seconds) *",
