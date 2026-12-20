@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../../hardhat/community-deploy-lib";
 
 /**
  * Create New Community with Single Founder
@@ -7,6 +8,7 @@ import { ethers } from "hardhat";
  * Prerequisites: Master infrastructure must be deployed first.
  */
 async function main() {
+  assertStrictStagingMode(network.name);
   const [deployer] = await ethers.getSigners();
 
   console.log("🏠 Creating New Shift Community...");

@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 /**
  * Execute Proposal Script - Base Sepolia
@@ -18,6 +19,7 @@ const COMMUNITY_ID = 1;
 const PROPOSAL_REF = ethers.id("engagement-action-dev-task-1");
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("⚡ Execute Governance Proposal - Base Sepolia");
   console.log("============================================================");
   console.log("Proposal ID:", PROPOSAL_ID.substring(0, 20) + "...");

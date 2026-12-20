@@ -10,6 +10,7 @@ const hre = require("hardhat");
 const { ethers } = hre;
 const fs = require("fs");
 const path = require("path");
+const { assertStrictStagingMode } = require("../hardhat/community-deploy-lib");
 
 interface SystemAddresses {
   // Core Infrastructure
@@ -558,6 +559,7 @@ class SystemManager {
 // ========================================================================
 
 async function main() {
+  assertStrictStagingMode(hre.network.name);
   const command = process.argv[2];
   const network = process.env.HARDHAT_NETWORK || "hardhat";
 

@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../../hardhat/community-deploy-lib";
 
 /**
  * End-to-End Governance Scenario Test
@@ -26,6 +27,7 @@ const CONTRACT_ADDRESSES = {
 };
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("🎬 Starting End-to-End Governance Scenario...");
 
   // Get test accounts

@@ -172,19 +172,25 @@ describe("networks (SHI-349)", function () {
   });
 
   describe("every script that can send", function () {
-    /** It reads the nonce of the signer and sends nothing. */
-    const READ_ONLY = ["scripts/hardhat/debug-nonce.ts"];
-    const scripts = ["scripts", "scripts/hardhat"]
+    /** They only read. The first asks the nonce of the signer, the others are old reports. */
+    const READ_ONLY = [
+      "scripts/hardhat/debug-nonce.ts",
+      ...["check-permissions", "check-rewards", "final-system-analysis", "monitor-proposal", "work-verification-analysis", "hardhat/validate-deployment"].map(
+        (name) => `scripts/legacy/${name}.ts`,
+      ),
+    ];
+    /** It does not compile (main is called twice, with a brace left over), so it cannot send; its guard is checked in the source. */
+    const BROKEN = "scripts/legacy/work-verification-e2e.ts";
+    const scripts = ["scripts", "scripts/hardhat", "scripts/legacy", "scripts/legacy/hardhat"]
       .flatMap((folder) => readdirSync(path.join(ROOT, folder)).map((file) => `${folder}/${file}`))
       .filter((file) => {
-        if (!file.endsWith(".ts") || READ_ONLY.includes(file)) return false;
+        if (!/\.[tj]s$/.test(file) || READ_ONLY.includes(file) || file === BROKEN) return false;
         const source = readFileSync(path.join(ROOT, file), "utf8");
-        return source.includes("getSigners(") && /^\s*main\(\)/m.test(source);
-      })
-      .concat("scripts/legacy/working-e2e-test.ts");
+        return /getSigners\(|ShiftDeSocDeployer\(/.test(source) && /^\s*main\(\)/m.test(source);
+      });
 
     it("refuses a production network before anything else", async function () {
-      expect(scripts).to.include.members(["scripts/hardhat/bump-nonce.ts", "scripts/hardhat/benchmark-community-gas.ts", "scripts/manage-communities.ts"]);
+      expect(scripts).to.include.members(["scripts/hardhat/bump-nonce.ts", "scripts/hardhat/benchmark-community-gas.ts", "scripts/manage-communities.ts", "scripts/legacy/hardhat/deploy.ts"]);
       const node = await fakeNode(42161, () => "0x60");
       try {
         const accepted: string[] = [];
@@ -195,6 +201,7 @@ describe("networks (SHI-349)", function () {
         }
         expect(accepted).to.deep.equal([]);
         expect(node.sent).to.deep.equal([]);
+        expect(readFileSync(path.join(ROOT, BROKEN), "utf8")).to.match(/async function main\(\) \{\n  assertStrictStagingMode\(network\.name\);\n/);
       } finally {
         node.close();
       }
