@@ -1,11 +1,9 @@
 import { concatHex, encodeDeployData, getCreate2Address, isAddress, isAddressEqual, pad, parseUnits, zeroHash, type Abi, type Address, type Hex } from "viem";
 
 import registryArtifact from "../../abis/ValuableActionRegistry.json" assert { type: "json" };
-import sbtArtifact from "../../abis/ValuableActionSBT.json" assert { type: "json" };
 import tokenArtifact from "../../abis/CommunityTokenAddon.json" assert { type: "json" };
 
 export const COMMUNITY_TOKEN_ABI = tokenArtifact.abi as Abi;
-const SBT_ABI = sbtArtifact.abi as Abi;
 const REGISTRY_ABI = registryArtifact.abi as Abi;
 
 export const COMMUNITY_TOKEN_DECIMALS = 18;
@@ -73,9 +71,8 @@ async function readTokenInfo(client: TokenReadClient, address: Address): Promise
 
 const isOriginal = async (sbt: Address, token: TokenInfo) => isAddressEqual((await tokenDeployment(sbt, token.name, token.symbol)).address, token.address);
 
-/** The add-ons of the SBT contract that are tokens made by the Manager. A failed read throws: it is not the same as "none". */
-export async function findCommunityTokens(client: TokenReadClient, sbt: Address): Promise<Address[]> {
-  const addons = (await client.readContract({ address: sbt, abi: SBT_ABI, functionName: "addons" })) as readonly Address[];
+/** Which of these add-ons of the SBT contract are tokens made by the Manager. A failed read throws: it is not the same as "none". */
+export async function pickCommunityTokens(client: TokenReadClient, sbt: Address, addons: readonly Address[]): Promise<Address[]> {
   const found = await Promise.all(
     // Only a contract with the code of the token is asked for its name: another one may not answer
     addons.map(async (address) => (await runsTokenCode(client, address, sbt)) && isOriginal(sbt, await readTokenInfo(client, address)))

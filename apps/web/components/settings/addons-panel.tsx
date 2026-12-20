@@ -1,11 +1,12 @@
 "use client";
 
 import type { Abi } from "viem";
-import { useChainId, useReadContract } from "wagmi";
+import { useChainId } from "wagmi";
 
 import sbtArtifact from "../../abis/ValuableActionSBT.json" assert { type: "json" };
 import { useAddonFailures, useAddons } from "../../hooks/useAddons";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
+import { useSbtAddons } from "../../hooks/useSbtAddons";
 import { explainAddonError, getAddonsI18n } from "../../lib/i18n-addons";
 import { getSettingsI18n } from "../../lib/i18n-settings";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
@@ -20,10 +21,10 @@ export function AddonsPanel({ communityId }: { communityId: number }) {
   const { modules, isError: modulesError } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const sbt = modules?.valuableActionSBT;
   // The contract says who is registered, so a bad add-on can be removed while the indexer is down
-  const registered = useReadContract({ address: sbt, abi: SBT_ABI, functionName: "addons", query: { enabled: Boolean(sbt) } });
+  const registered = useSbtAddons(sbt);
   const history = useAddons(communityId);
   const failures = useAddonFailures(communityId);
-  const active = (registered.data as readonly string[] | undefined)?.map((a) => a.toLowerCase());
+  const active = registered.data?.map((a) => a.toLowerCase());
   if (!modules) return modulesError ? <p role="alert">{t.readError}</p> : <p>{t.loading}</p>;
   if (!sbt) return null;
 

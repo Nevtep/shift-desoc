@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useChainId, usePublicClient } from "wagmi";
 import type { Address } from "viem";
 
-import { checkCommunityToken, CREATE2_DEPLOYER, findCommunityTokens, hasCode, readTokenState, type TokenReadClient } from "../lib/addons/community-token";
+import { checkCommunityToken, CREATE2_DEPLOYER, hasCode, pickCommunityTokens, readTokenState, type TokenReadClient } from "../lib/addons/community-token";
+import { useSbtAddons } from "./useSbtAddons";
 
 /** One read of the chain. `data` is undefined while loading and after a failure, also when an earlier read had worked. */
 function useTokenRead<T>(key: readonly unknown[], enabled: boolean, read: (client: TokenReadClient) => Promise<T>) {
@@ -19,9 +20,17 @@ function useTokenRead<T>(key: readonly unknown[], enabled: boolean, read: (clien
   return { data: query.isError ? undefined : query.data, isFetching: query.isFetching, isError: query.isError, refetch: query.refetch };
 }
 
-/** The community tokens installed as add-ons of this SBT contract. `data` undefined never means "none". */
-export const useInstalledTokens = (sbt: Address | undefined) =>
-  useTokenRead(["installed", sbt ?? null], Boolean(sbt), (client) => findCommunityTokens(client, sbt!));
+/**
+ * The community tokens installed as add-ons of this SBT contract. `data` undefined never means "none". The list is the one
+ * of the Add-ons panel, so an add or a removal there shows here too; `refetch` reads it again for both.
+ */
+export function useInstalledTokens(sbt: Address | undefined) {
+  const addons = useSbtAddons(sbt);
+  const list = addons.isError ? undefined : addons.data;
+  const tokens = useTokenRead(["installed", sbt ?? null, list ?? null], Boolean(sbt && list), (client) => pickCommunityTokens(client, sbt!, list!));
+  const isError = addons.isError || tokens.isError;
+  return { data: isError ? undefined : tokens.data, isFetching: addons.isFetching || tokens.isFetching, isError, refetch: addons.refetch };
+}
 
 /** Whether this network has the contract that creates the tokens. */
 export const useHasTokenDeployer = () => useTokenRead(["deployer"], true, (client) => hasCode(client, CREATE2_DEPLOYER));

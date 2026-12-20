@@ -5,9 +5,9 @@ import bundle from "../../../../lib/deploy/bundled-contracts/CommunityTokenAddon
 import {
   checkCommunityToken,
   CREATE2_DEPLOYER,
-  findCommunityTokens,
   MAX_AMOUNT,
   parseAmount,
+  pickCommunityTokens,
   readTokenState,
   recallDeployedToken,
   rememberDeployedToken,
@@ -72,22 +72,16 @@ describe("where a token is created (SHI-330)", () => {
   });
 });
 
-describe("findCommunityTokens", () => {
+describe("pickCommunityTokens", () => {
   it("returns only the add-ons that are original community tokens", async () => {
-    const c = client({
-      [SBT]: { answers: { addons: [OTHER, FORGED, ORIGINAL] } },
-      [OTHER]: { code: "0x6000", answers: {} },
-      [FORGED]: token(),
-      [ORIGINAL]: token(),
-    });
-    expect(await findCommunityTokens(c, SBT)).toEqual([ORIGINAL]);
+    const c = client({ [OTHER]: { code: "0x6000", answers: {} }, [FORGED]: token(), [ORIGINAL]: token() });
+    expect(await pickCommunityTokens(c, SBT, [OTHER, FORGED, ORIGINAL])).toEqual([ORIGINAL]);
   });
 
   it("is empty without add-ons and throws when the chain does not answer", async () => {
-    expect(await findCommunityTokens(client({ [SBT]: { answers: { addons: [] } } }), SBT)).toEqual([]);
-    await expect(findCommunityTokens(client({ [SBT]: { answers: { addons: new Error("node down") } } }), SBT)).rejects.toThrow("node down");
-    const halfway = client({ [SBT]: { answers: { addons: [ORIGINAL] } }, [ORIGINAL]: token({ ...GOOD, name: new Error("node down") }) });
-    await expect(findCommunityTokens(halfway, SBT)).rejects.toThrow("node down");
+    expect(await pickCommunityTokens(client({}), SBT, [])).toEqual([]);
+    const halfway = client({ [ORIGINAL]: token({ ...GOOD, name: new Error("node down") }) });
+    await expect(pickCommunityTokens(halfway, SBT, [ORIGINAL])).rejects.toThrow("node down");
   });
 });
 
