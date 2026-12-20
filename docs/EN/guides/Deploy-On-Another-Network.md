@@ -21,13 +21,13 @@ cast send 0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7 "$(cast to-uint256 0)${INIT
 cast keccak $(cast code 0x54e86d004d71a8D2112ec75FaCE57D730b0433F3 --rpc-url https://sepolia-rollup.arbitrum.io/rpc)
 ```
 
-The command uses the bytecode of Safe's own package and about 606,000 gas. It was tried on a local node, and on Arbitrum Sepolia only as a read: the factory answered with the right address. Nobody has sent it yet. The other way is to publish the whole suite from Safe's repository, as its [Deploy section](https://github.com/safe-global/safe-smart-account/tree/v1.5.0#deploy) explains. No code of Shift changes afterwards.
+The command uses the bytecode of Safe's own package and about 621,000 gas. It was tried on a local node, and on Arbitrum Sepolia only as a read: the factory answered with the right address. Nobody has sent it yet. The other way is to publish the whole suite from Safe's repository, as its [Deploy section](https://github.com/safe-global/safe-smart-account/tree/v1.5.0#deploy) explains. No code of Shift changes afterwards.
 
 ## 1. What to know first
 
 - One deployment lives on one network. Its contracts, its indexer, its database and its Manager belong together. Communities do not move between networks.
 - `config/networks.json` is the only list of networks: `base_sepolia` (default), `base`, `arbitrum_sepolia`, `arbitrum_one`, `sepolia` and `ethereum`. An unknown network is refused.
-- The deploy scripts refuse production networks (`base`, `arbitrum_one`, `ethereum`), and also the ones without fee limits (`sepolia`).
+- Every script that sends transactions refuses production networks (`base`, `arbitrum_one`, `ethereum`), also with an explicit `--network`. The deploy scripts refuse too the ones without fee limits (`sepolia`).
 
 ## 2. Deploy the contracts
 
@@ -35,7 +35,7 @@ Follow sections 1 to 3 of the checklist with these changes:
 
 | Variable | Value for Arbitrum Sepolia |
 | --- | --- |
-| `HARDHAT_NETWORK` | `arbitrum_sepolia`. Export it in the shell: Hardhat reads it before `.env` |
+| `HARDHAT_NETWORK` | `arbitrum_sepolia`, in the shell or in `.env`. In `.env` it applies to every script run without `--network` |
 | `RPC_ARBITRUM_SEPOLIA` | RPC address. Without it the public node is used |
 | `PRIVATE_KEY` | A deployer with ETH on Arbitrum Sepolia |
 | `TREASURY_STABLE_TOKEN`, `SUPPORTED_TOKENS` | The USDC of that network, in `config/networks.json` |
@@ -67,17 +67,23 @@ Use a new service and an **empty database**. Community ids start at 1 on every n
 | `TREASURY_TRACKED_TOKENS` | The USDC of the network |
 | `DATABASE_URL` | The empty database |
 
+The indexer does not start if the RPC answers for a chain other than `PONDER_NETWORK`, or does not answer.
+
 ## 4. Manager
 
 | Variable | Value |
 | --- | --- |
-| `NEXT_PUBLIC_CHAIN_IDS` | `421614`. A production network works only when it is listed here |
-| `NEXT_PUBLIC_RPC_ARBITRUM_SEPOLIA` | RPC for the browser, with a key limited to your domain |
+| `NEXT_PUBLIC_CHAIN_IDS` | `421614`. A production network works only when it is listed here. The contract addresses below belong to the first test network of the list, or to a production network listed alone |
+| `NEXT_PUBLIC_RPC_ARBITRUM_SEPOLIA` | RPC for the browser, with a key limited to your domain. It should accept `eth_getLogs` over 10,000 blocks (see below) |
 | `RPC_ARBITRUM_SEPOLIA` | RPC for the server |
 | `NEXT_PUBLIC_COMMUNITY_REGISTRY` and the other addresses | The lines that `deploy:shared-infra` printed |
 | `NEXT_PUBLIC_GRAPHQL_URL`, `GRAPHQL_URL`, `NEXT_PUBLIC_INDEXER_API_URL`, `INDEXER_API_URL` | The indexer of section 3 |
 
 Build again after changing them: the `NEXT_PUBLIC_` values are fixed at build time.
+
+**RPC limit.** Three searches read events over days: resuming a deployment from another browser, the list of your communities when the indexer does not answer, and the delayed operations. The Manager adapts to nodes that serve fewer blocks per query. When a search would take more than a minute, it stops and names the variable to set. The public node of Base Sepolia serves only 200 blocks, so `NEXT_PUBLIC_RPC_BASE_SEPOLIA` needs another node for them. The role history before a handoff has no such limit: it shows its progress and goes on.
+
+**Wallet on another network.** The Manager sends nothing until the wallet is on the network selected here, and says which one it is.
 
 To check it, open the Manager. It names Arbitrum Sepolia, the transaction links open `sepolia.arbiscan.io`, and the amounts use the currency of the network. Safe{Wallet} does not serve Arbitrum Sepolia, so the link to it does not appear.
 

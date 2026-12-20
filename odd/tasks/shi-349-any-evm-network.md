@@ -51,6 +51,18 @@ Checked at `9422d96d`.
 
 - S17 [issue] A guide in English and Spanish: how to deploy on a new network. It says that nobody has deployed on Arbitrum.
 
+### After the first verification (L11)
+
+- S18 [verifier 1] Every script that sends transactions refuses production networks, with the guard of the deploy scripts. The benchmark pays at most the fee caps of the list.
+- S19 [verifier 2] The searches of events of the Manager adapt to what the node accepts. When that is not reasonable, a message names the variable for a better RPC, and the guide says which limit the RPC needs.
+- S20 [verifier 3] The order of `NEXT_PUBLIC_CHAIN_IDS` never applies the contract addresses to a production network.
+- S21 [verifier 4] The check against hardcoded networks also covers `84532n`, hexadecimal and underscore ids, and imports of `viem/chains`.
+- S22 [verifier 5] The indexer stops at start when its RPC is of another network. A node that does not answer is not taken for a wrong network.
+- S23 [verifier 6, 7] The public RPC of Ethereum answers, and the guide is right about `HARDHAT_NETWORK` and the gas of the missing Safe contract.
+- S24 [verifier 8] No write of the Manager reaches a network other than the one it was read and simulated on.
+- S25 [coordinator] A malformed RPC address stops the Manager only when its network is enabled.
+- S26 [coordinator, L12] The scripts read the whole role history with nodes that serve 500 or 200 blocks per query: parts of the size the node accepts, a few at a time, from the block of the deployment, with progress and the advice of another RPC above about 10 minutes. No block is left out, and an incomplete history never passes. One reader for scripts and Manager.
+
 ## Non-goals
 
 - Choosing the final network, or deploying on Arbitrum.
@@ -66,6 +78,8 @@ Checked at `9422d96d`.
 - [x] T4b (`0e69272f`; S14) the two windows of L9.
 - [x] T5 (`d1053a10`; S8, S13, S17) gas check and guides.
 - [x] T6 all suites and the rehearsal.
+- [x] T7 (S18 `484147f5`; S21, S23 `f44042b2`; S19 `9b7f24df`; S20, S25 `f83834bd`; S24 `db3ea939`; S22 `a25fd38b`) findings of the verifier.
+- [x] T8 (merge `7e043ab6`; S19 `1213dfe6`; S26 `ef86235c`) merge of SHI-348, and one reader of events.
 
 ## Checks
 
@@ -123,5 +137,32 @@ None blocks the work. The conservative option was taken in each.
   - Delayed operations: one request for the three events instead of three. The whole window first; if the node refuses, parts of 10,000 blocks, 10 at once, the newest first, so what was read stays when an older part fails. At 0.2 s that is 200 requests at most. `steady-client.ts` does not fit: it repeats contract reads, not event queries, and it is being changed in SHI-348.
   - RED: an operation of 4.5 days ago was found with blocks of 2 s but not of 0.2 or 0.287 s; 8 readiness tests failed.
 - L10 (2026-12-20): read from the public nodes. Arbitrum One has the four Safe contracts with the expected code hashes; Arbitrum Sepolia has three. The singleton factory has the same code on both. A read of the publishing call on Arbitrum Sepolia returned `0x54e86d004d71a8D2112ec75FaCE57D730b0433F3` with 605,930 gas, and on a local node it left the expected code hash. The README of the factory says that its repository is being deprecated in favour of the EIP-7997 factory and will stop accepting new networks; this does not affect networks that already have it.
+- L11 (2026-12-20, coordinator, verbatim): "The independent verifier passed SHI-349 at 83cdfbf9 with no blockers. Please close its findings on the same branch:
+  1. benchmark-community-gas.ts and bump-nonce.ts can send on Arbitrum One with an explicit --network. Refuse production networks in every script that sends, with the same guard as the deploy scripts, and apply the fee caps of the list to the benchmark (it has 5 / 1 gwei hardcoded). If bump-nonce on Base is used on purpose somewhere, report it; do not add a bypass.
+  2. sepolia.base.org now limits eth_getLogs to 200 blocks, so the Manager's windows fail with the default node (resume without a browser session, the fallback list of communities, delayed operations). Adapt the size of the parts to what the node accepts where it is reasonable, show a clear message that names the variable for a better RPC where it is not, and document for the Manager which limit the RPC needs.
+  3. Contract addresses from the environment apply to the first id of NEXT_PUBLIC_CHAIN_IDS. With `8453,84532`, the order shown in .env.example, they would apply to Base. Before, every chain except Base Sepolia was refused. Make it impossible to apply them to a production network by the order of a list, keep today's Base Sepolia setup working, and correct the example.
+  4. The check against hardcoded networks misses `84532n` and `viem/chains` imports. Cover those two, and hex and underscore ids if it is cheap. Not more.
+  5. The indexer does not compare PONDER_NETWORK with the chain id of its RPC, so it can report healthy while reading another network. Stop at start with a clear error; a node that does not answer must not be taken for a wrong network.
+  6. eth.merkle.io, the public RPC of Ethereum in the list, is dead. Replace it with one that answers.
+  7. The guide says Hardhat reads HARDHAT_NETWORK before .env, but a value in .env does take effect. Correct it. The gas estimate of the missing Safe contract is about 621,000.
+  8. useWriteSurface simulates on the Manager's network but does not pass the chain id to the wallet. With the wallet on another network the transaction could go there. Check every write of the Manager for this, and make the wallet refuse or switch instead of sending to another network. If it turns out to be large, stop and tell me its size.
 
-Risk: high. Items 3 and 5: deploy flow, indexer settings and shared configuration change. Independent verifier required.
+  Also: RPC_SEPOLIA or RPC_ETHEREUM malformed should stop the Manager only when that network is enabled."
+  - 1: ten scripts accepted `--network arbitrum_one`, not two: also the community and cohort command lines, the backfill, the handoff and the role wiring. Nothing uses `bump-nonce` on Base: the documents only run it on Base Sepolia.
+  - 3: test networks go first whatever the order. Two production networks without a test network are refused, and one alone still works.
+  - 6: `https://ethereum-rpc.publicnode.com` answers chain id 1.
+  - 7: the guides now say about 621,000, the figure of the verifier. The read of L10 gave 605,930.
+  - 8: 22 files wrote through wagmi without a chain id, the handoff and the delayed operations apart. One hook, `hooks/useWriteContract.ts`, now names the network, and a test refuses any other import. The contracts the wizard deploys through the wallet client were already safe: there is no client on a network that is not enabled, and viem compares its chain before it sends.
+  - RED: ten scripts accepted Arbitrum One; `84532n` was not found; 7 tests of the searches; 4 of the list and the RPC variables; the fake wallet on chain 1 received the transaction; the indexer started on the wrong chain, and 4 kinds of silent node gave another error.
+- L12 (2026-12-20, coordinator, verbatim): "SHI-348 is now complete at 506e65f90f2acb49bb2d51daa699dfd980fe691d (pending its last review). When your current step is committed, run `git merge imp/SHI-348/jury-randomness` in shi-349-networks and solve the conflicts: the Chainlink settings come from your list, everything else of jury-randomness.ts and the new role history reader stays as in SHI-348.
+
+  Then ROLE_HISTORY_CHUNK_BLOCKS in the scripts: the handoff now stops when the history cannot be read, and the owner's RPC accepts only 500 blocks per query (the public Base Sepolia node, 200). Adapt the size to what the node accepts, read several parts at a time with a small limit, start at the block of the deployment, show progress, and advise another RPC when it would take more than about 10 minutes, with the same rules as the web reader (apps/web/lib/deploy, see its tests). Share the logic if scripts and web can really import the same file without a build step; do not force it. Every block must be covered: no gaps at the borders of the parts. Never pass with an incomplete history.
+
+  Also reuse that reader for the other windows of the Manager if it replaces code you wrote; delete what it replaces."
+  - Hardhat imports `role-history.ts` without a build step, so the copy of the scripts is gone. `script-client.ts` makes the viem client, because only the Manager depends on viem.
+  - The jury roles and the powers of the timelock are checked against one read. With two, the first could have a gap and the second not, and the handoff would go on.
+  - The block of the record counts only when the AccessManager had no code there: records written before SHI-349 have the block where the deploy ended. The reader then looks for the block itself, which needs a node that keeps old state. Without it, the handoff refuses.
+  - `role-history.ts` changed in one point: its loop is exported, with a limit of minutes for the searches of the Manager. A search gives up after 40 measured parts, not for one slow answer.
+  - RED: with 10,000, 500 and 200 blocks per query the handoff refused without naming the wallet, or did not start at the deployment, and nothing showed the progress (6 tests). Live: the public node of Base Sepolia refused 1,000 blocks, served 200 and kept state 5,000,000 blocks back.
+
+Risk: high. Items 3 and 5: deploy flow, indexer settings and shared configuration change. Independent verifier required. Item 2 after L12: the check that stops a handoff reads the role history in another way.
