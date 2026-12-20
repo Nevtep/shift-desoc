@@ -76,7 +76,8 @@ Composer authority surface update (2026-04): manager draft action availability i
 │  │  RequestHub (community forum + bounties)        │             │
 │  │  DraftsManager (collaborative proposals)        │             │
 │  │  TreasuryAdapter (Safe tx builder)              │             │
-│  │  VerifierElection ←→ VerifierManager            │             │
+│  │  VerifierElection ←→ VerifierManager            │
+│  │  JuryRandomness (Chainlink VRF)                 │             │
 │  │  ProjectFactory                                 │             │
 │  └─────────────────────────────────────────────────┘             │
 └─────────────────────────────────────────────────────────────────┘
@@ -155,9 +156,10 @@ Composer authority surface update (2026-04): manager draft action availability i
 |---|---|
 | **Valuable Action Definitions** | Configurable action templates with reward amounts (membership, community token, investor SBT), verification policy (none, fixed, role-based, jury, multisig), cooldown, max concurrent, evidence requirements, and governance thresholds. |
 | **Governance-Gated Creation** | New valuable actions require a governance proposal reference and explicit activation step. |
-| **M-of-N Jury Verification** | Engagements are verified by a randomly-selected jury panel; majority approval/rejection triggers resolution. |
+| **M-of-N Jury Verification** | Engagements are verified by a jury drawn at random with Chainlink VRF. The jury is assigned without a second transaction; the action's minimum approvals, or enough rejections to make them impossible, resolve the work. |
 | **Automatic Reward Issuance** | On approval: MembershipToken minted for governance power, engagement SBT issued, cooldown set. |
-| **Appeal System** | Rejected engagements can be appealed by the participant. Appeal resolution is planned via integration with **Kleros** (or other decentralized arbitration protocols) for external, impartial jury adjudication. |
+| **Appeal System** | A rejected engagement can be appealed once by the participant, within 7 days. A new jury that excludes the original jurors decides, and its decision is final. |
+| **Paid Draw** | Whoever submits work or an appeal pays the draw in the network's native currency, in the same transaction. Nobody needs LINK, and the excess comes back. |
 | **Fraud Reporting** | Jurors who vote against the final outcome are automatically reported to VerifierManager for governance review. |
 | **Cooldown Enforcement** | Per-participant, per-action-type cooldown period prevents spam submissions. |
 | **Max Concurrent Limit** | Action types can limit how many active engagements a participant may have simultaneously. |
@@ -180,7 +182,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 
 ### 3.4 Verifier / Jury System (VPT)
 
-**Contracts**: `VerifierPowerToken1155`, `VerifierElection`, `VerifierManager`
+**Contracts**: `VerifierPowerToken1155`, `VerifierElection`, `VerifierManager`, `JuryRandomness`
 
 #### Features
 
@@ -189,6 +191,8 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **Per-Community Verifier Power** | ERC-1155 tokens where tokenId = communityId; balance = verifier power weight. |
 | **Non-Transferable** | Regular transfers disabled; only governance-authorized admin transfers allowed. |
 | **Governance-Elected Sets** | `setVerifierSet()` atomically updates the entire verifier set — minting new power, burning excess, removing departed verifiers. |
+| **Random Number per Jury** | `JuryRandomness` requests one number per work and per appeal from Chainlink VRF v2.5. A number that arrived is never lost: anyone can finish the assignment with it. |
+| **Candidates Fixed First** | Who can be drawn, the weights, the exclusions and the panel size are fixed before the number is requested. |
 | **Weighted Juror Selection** | Juror panels can be selected uniformly or weighted by VPT balance (configurable per community). |
 | **Fraud & Ban System** | Verifiers can be banned (power burned, marked as banned), unbanned, or have power individually adjusted. |
 | **Community Initialization** | Each community must be initialized before VPT can be issued for it. |
@@ -199,7 +203,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 #### Use Cases
 
 1. **Elect community verifiers**: Governance votes to elect 10 community verifiers with weighted power (e.g., experienced verifiers get more weight).
-2. **Juror selection for work verification**: When a member submits an engagement, the system randomly selects 5 jurors from eligible verifiers.
+2. **Juror selection for work verification**: When a member submits an engagement, the system draws 5 jurors at random from the eligible verifiers.
 3. **Ban fraudulent verifiers**: After repeated incorrect votes, governance bans a verifier — all their VPT is burned and they're excluded from future panels.
 4. **Rebalance power**: Governance adjusts individual verifier power based on performance metrics.
 
@@ -599,6 +603,6 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 
 ## 5. Design Notes (Clarified)
 
-1. **Engagement appeal resolution**: Appeal resolution will integrate with **Kleros** (or other decentralized arbitration protocols) for impartial, external jury adjudication. The existing `Appeal` struct provides the on-chain scaffolding for this integration.
+1. **Engagement appeal resolution**: a new jury of the community decides an appeal, drawn like the first one and without the original jurors. No external arbitrator takes part.
 
 2. **CohortRegistry revenue tracking**: `markRecovered()` is called by the **RevenueRouter** itself during distribution cycles, serving as a synchronized bookkeeping layer that tracks cumulative revenue routed to each cohort.

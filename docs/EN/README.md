@@ -52,7 +52,8 @@ The canonical product is the contract system itself. The web admin and indexer s
 - [Engagements.md](./contracts/Engagements.md) — One-shot work verification workflow
 - [VerifierPowerToken1155.md](./contracts/VerifierPowerToken1155.md) — Democratic verifier selection
 - [VerifierElection.md](./contracts/VerifierElection.md) — Verifier governance and elections
-- [VerifierManager.md](./contracts/VerifierManager.md) — M-of-N juror selection
+- [VerifierManager.md](./contracts/VerifierManager.md) — Candidates and draw of each M-of-N jury
+- [JuryRandomness.md](./contracts/JuryRandomness.md) — Random number of each jury, from Chainlink VRF
 - [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Multi-type Soulbound tokens (5 types)
 - [CredentialManager.md](./contracts/CredentialManager.md) — Credential issuance
 - [PositionManager.md](./contracts/PositionManager.md) — Ongoing position lifecycle
@@ -101,8 +102,9 @@ The canonical product is the contract system itself. The web admin and indexer s
 1. [ValuableActionRegistry.md](./contracts/ValuableActionRegistry.md) — Work type definitions
 2. [Engagements.md](./contracts/Engagements.md) — One-shot verification workflow
 3. [VerifierManager.md](./contracts/VerifierManager.md) — Juror selection
-4. [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — SBT issuance (5 types)
-5. [WorkOffers.md](./contracts/WorkOffers.md) — Paying for one-off work
+4. [JuryRandomness.md](./contracts/JuryRandomness.md) — How a jury is drawn and paid
+5. [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — SBT issuance (5 types)
+6. [WorkOffers.md](./contracts/WorkOffers.md) — Paying for one-off work
 
 ### Managing Credentials & Positions
 1. [CredentialManager.md](./contracts/CredentialManager.md) — Credential flow
@@ -130,7 +132,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 |-------|-----------|
 | **Core infrastructure** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions |
 | **Governance** | ShiftGovernor (native multi-choice), MembershipTokenERC20Votes, TimelockController |
-| **Verification & reputation** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
+| **Verification & reputation** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, JuryRandomness, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
 | **Economic** | PositionSanctions, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
 | **Commerce & coordination** | RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers |
 

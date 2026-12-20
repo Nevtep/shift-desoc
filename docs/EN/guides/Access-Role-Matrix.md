@@ -40,6 +40,18 @@ These four modules are deployed per community. Who can call what, taken from `ac
 
 Pausing a fund-handling module is `ADMIN` in both modes. `Marketplace`, `CommerceDisputes` and `HousingManager` are pausable; `ProjectFactory` is not (it handles no funds).
 
+## Work verification and juries
+
+Deployed per community with the verification layer. Taken from the contracts:
+
+| Module | `ADMIN` | Dedicated role | Open to any wallet or party |
+| --- | --- | --- | --- |
+| `Engagements` | `updateContracts`, `setVerificationAction`, `setJuryRandomness` | `ENGAGEMENTS_JURY_ASSIGNER_ROLE` (24) for `assignJury`, held by JuryRandomness | `submit`, `submitAppeal` (the participant), `verify` and `voteAppeal` (assigned jurors), `resolveExpired`, `resolveExpiredAppeal`, `finalizeVerification`, `retryFraudReport`, `claimVerificationCredit` (a juror who voted with the final outcome) |
+| `VerifierManager` | none | `VERIFIER_MANAGER_CALLER_ROLE` (15) for `freezeJury`, `drawJury` and `reportFraud`, held by Engagements | views only |
+| `JuryRandomness` | none | `JURY_RANDOMNESS_CALLER_ROLE` (23) for `request`, held by Engagements | `rawFulfillRandomWords` (only the Wrapper), `finishAssignment` (anyone) |
+
+A JuryRandomness that was replaced keeps the role 24 until none of its requests is waiting. See [JuryRandomness](../contracts/JuryRandomness.md).
+
 ## Work offers
 
 Deployed per community with the coordination layer. The `ADMIN` column is taken from `access-matrix.json`, the rest from the contract:

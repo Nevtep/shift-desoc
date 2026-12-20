@@ -83,15 +83,17 @@ En el corazón de Shift está el principio de que el poder de gobernanza debe fl
 
 En el flujo de administración de Valuable Actions de la aplicación web, los mantenedores ya no necesitan proporcionar manualmente un CID externo para `evidenceSpecCID`. En su lugar, completan una sección estructurada de Evidence Spec (resumen, evidencia requerida, checklist del verificador, enlaces de referencia), y la aplicación sube ese JSON a IPFS automáticamente antes de crear la propuesta de gobernanza. Esto mantiene explícitos los requisitos de evidencia del protocolo y elimina un paso externo propenso a errores.
 
-**Envío de Trabajo para Revisión**: Cuando un trabajador completa una tarea, llama a `submit(typeId, evidenceCID)` en el contrato Engagements con un enlace a su evidencia (típicamente IPFS). El contrato verifica que la acción esté activa, que haya pasado el cooldown fijado por una aprobación previa y que el trabajador esté por debajo del límite de engagements concurrentes de la acción. El envío está abierto a cualquier dirección; el requisito del SBT de miembro aplica a proponer nuevas ValuableActions, no a enviar trabajo.
+**Envío de Trabajo para Revisión**: Cuando un trabajador completa una tarea, llama a `submit(typeId, evidenceCID)` en el contrato Engagements con un enlace a su evidencia (típicamente IPFS) y paga el sorteo del jurado en la misma transacción. El contrato verifica que la acción esté activa, que haya pasado el cooldown fijado por una aprobación previa y que el trabajador esté por debajo del límite de engagements concurrentes de la acción. El envío está abierto a cualquier dirección; el requisito del SBT de miembro aplica a proponer nuevas ValuableActions, no a enviar trabajo.
 
-**El Panel de Verificación**: El envío no sortea el jurado. Se compromete con un bloque futuro cuyo hash siembra el sorteo, de modo que ni el trabajador ni quien llama puedan dirigir el panel. Una vez minado ese bloque, cualquiera puede llamar a `selectJurors(engagementId)`; VerifierManager sortea el panel entre los verificadores que poseen VerifierPowerTokens (VPT), ponderado por su saldo, y el trabajador nunca puede integrar su propio panel. Cualquier wallet o script puede enviar esta llamada.
+**El Panel de Verificación**: El jurado se sortea con un número aleatorio de Chainlink VRF, así que nadie puede elegirlo ni predecirlo. Cuando se envía el trabajo, VerifierManager fija los candidatos (verificadores que poseen VerifierPowerTokens, VPT) y el contrato pide el número. Cuando llega el número, el jurado se sortea y se asigna sin otra transacción del trabajador. El sorteo puede ser uniforme o ponderado por el poder de verificador, según decida la comunidad, y el trabajador nunca puede integrar su propio panel.
 
-> **Sortear jurado:** la página del engagement en el Manager muestra un botón "Sortear jurado" (oculto cuando ya hay jurados o el engagement dejó de estar pendiente) que llama a `selectJurors` una vez minado el bloque semilla. No existe un keeper automático: si nadie sortea, el engagement espera y termina en `resolveExpired` como rechazado cuando vence su ventana.
+**El Pago del Sorteo**: Quien envía un trabajo o una apelación paga el sorteo en la moneda nativa de la red, en la misma transacción. Nadie necesita LINK. El Manager muestra el precio antes de firmar y envía un margen; el excedente vuelve. Una wallet de contrato que no puede recibir el excedente tiene que enviar el precio exacto.
 
-**Revisión y Resolución**: Cada jurado asignado tiene una ventana de tiempo para emitir un voto (`verify(engagementId, approve)`); cada voto queda registrado en un evento `EngagementVerified`. El engagement se resuelve apenas las aprobaciones alcanzan el umbral M de la acción (aprobado) o suficientes rechazos hacen imposible la aprobación (rechazado). Si la ventana vence sin resultado, cualquiera puede llamar a `resolveExpired` y el engagement se rechaza, registrando a los jurados que permanecieron en silencio.
+**Cuando el Número se Demora**: El trabajo espera. Si el número llegó pero el jurado no se asignó, cualquiera puede terminarlo con `finishAssignment`, y el Manager muestra un botón para hacerlo. Si el número nunca llega, el trabajo termina rechazado cuando pasa su tiempo, y el trabajador tiene que apelar y pagar de nuevo. Ver [JuryRandomness](./contracts/JuryRandomness.md).
 
-**Resultados**: Si se aprueba, el trabajador recibe automáticamente las recompensas de la acción: un ValuableActionSBT WORK que documenta la contribución y los MembershipTokens configurados que aumentan su poder de voto (sujeto al tope de tenencia; un mint omitido emite `MembershipRewardSkipped`), y comienza el cooldown de la acción. El pago a los trabajadores proviene de los Position SBT a través del RevenueRouter. Si se rechaza, el resultado queda registrado y no se fija cooldown, por lo que el trabajador puede reenviar (limitado por el tope de engagements concurrentes). Cualquier engagement rechazado puede apelarse una vez dentro de 7 días (`submitAppeal`); se sortea un panel de apelación que excluye al trabajador y a los jurados originales con `selectAppealJurors`, que decide con `voteAppeal`, o `resolveExpiredAppeal` la cierra tras su plazo. Si no se sorteó un panel, cualquiera puede cerrar la apelación con `resolveExpiredAppeal` una vez pasados 7 días desde su envío, y el rechazo se mantiene.
+**Revisión y Resolución**: Cada jurado asignado tiene una ventana de tiempo, de al menos 1 hora desde que se asigna el jurado, para emitir un voto (`verify(engagementId, approve)`); cada voto queda registrado en un evento `EngagementVerified`. El engagement se resuelve apenas las aprobaciones alcanzan el umbral M de la acción (aprobado) o suficientes rechazos hacen imposible la aprobación (rechazado). Si la ventana vence sin resultado, cualquiera puede llamar a `resolveExpired` y el engagement se rechaza, registrando a los jurados que permanecieron en silencio.
+
+**Resultados**: Si se aprueba, el trabajador recibe automáticamente las recompensas de la acción: un ValuableActionSBT WORK que documenta la contribución y los MembershipTokens configurados que aumentan su poder de voto (sujeto al tope de tenencia; un mint omitido emite `MembershipRewardSkipped`), y comienza el cooldown de la acción. El pago a los trabajadores proviene de los Position SBT a través del RevenueRouter. Si se rechaza, el resultado queda registrado y no se fija cooldown, por lo que el trabajador puede reenviar (limitado por el tope de engagements concurrentes). Cualquier engagement rechazado puede apelarse una vez dentro de 7 días (`submitAppeal`); el trabajador paga el sorteo de un panel nuevo, que excluye al trabajador y a los jurados originales y decide con `voteAppeal`, o `resolveExpiredAppeal` la cierra tras su plazo. Si no se asignó un panel, cualquiera puede cerrar la apelación con `resolveExpiredAppeal` una vez pasados 7 días desde su envío, y el rechazo se mantiene.
 
 **Responsabilidad de los Verificadores**: El poder de verificador proviene de la gobernanza y las elecciones, nunca del staking. Una vez que un resultado es final (terminó la ventana de apelación o se resolvió la apelación), cualquiera puede llamar a `finalizeVerification` para reportar a los jurados cuyo voto difirió del resultado final; el reporte es informativo y la gobernanza decide cualquier sanción (puede remover a un verificador o vetarlo). Un jurado cuyo voto coincide con el resultado final puede reclamar un crédito de verificación (`claimVerificationCredit`): un SBT WORK más la recompensa de membresía de la acción de verificación designada de la comunidad. Los créditos son reconocimiento; pagar a los verificadores se hace mediante una posición.
 
@@ -104,16 +106,20 @@ sequenceDiagram
     participant W as Trabajador
     participant E as Engagements
     participant VM as VerifierManager
+    participant JR as JuryRandomness
     participant J as Jurados
     participant SBT as ValuableActionSBT
     participant MT as MembershipToken
 
     G->>VAR: activateFromGovernance(valuableActionId, proposalRef)
-    W->>E: submit(typeId, evidenceCID)
-    Note over E: se compromete con un bloque semilla futuro
-    W->>E: selectJurors(engagementId) (cualquiera, tras el bloque semilla)
-    E->>VM: selectJurors(engagementId, panelSize, seed, ..., participant)
-    VM-->>E: selectedJurors[]
+    W->>E: submit(typeId, evidenceCID) con el pago del sorteo
+    E->>VM: freezeJury(engagementId, panelSize, participante)
+    E->>JR: request(selectionId, callbackGas) con el precio
+    E-->>W: excedente del pago
+    Note over JR: Chainlink VRF entrega el número
+    JR->>E: assignJury(selectionId, number)
+    E->>VM: drawJury(selectionId, number)
+    VM-->>E: jurados
 
     loop Ventana de Verificación
         J->>E: verify(engagementId, approve)
@@ -125,15 +131,15 @@ sequenceDiagram
         VAR->>SBT: mint WORK SBT
     else Rechazado o expirado (resolveExpired)
         opt Apelación dentro de 7 días
-            W->>E: submitAppeal(engagementId, reason)
-            E->>E: selectAppealJurors(appealId)
+            W->>E: submitAppeal(engagementId, reason) con el pago del sorteo
+            Note over E,JR: se sortea un panel nuevo de la misma forma
             J->>E: voteAppeal(appealId, approve)
         end
     end
     Note over E: Cuando es final, cualquiera llama a finalizeVerification(engagementId)
 ```
 
-- Referencias: [ValuableActionRegistry](./contracts/ValuableActionRegistry.md), [Engagements](./contracts/Engagements.md), [VerifierManager](./contracts/VerifierManager.md), [VerifierPowerToken1155](./contracts/VerifierPowerToken1155.md), [VerifierElection](./contracts/VerifierElection.md), [ValuableActionSBT](./contracts/ValuableActionSBT.md), [MembershipTokenERC20Votes](./contracts/MembershipTokenERC20Votes.md).
+- Referencias: [ValuableActionRegistry](./contracts/ValuableActionRegistry.md), [Engagements](./contracts/Engagements.md), [VerifierManager](./contracts/VerifierManager.md), [JuryRandomness](./contracts/JuryRandomness.md), [VerifierPowerToken1155](./contracts/VerifierPowerToken1155.md), [VerifierElection](./contracts/VerifierElection.md), [ValuableActionSBT](./contracts/ValuableActionSBT.md), [MembershipTokenERC20Votes](./contracts/MembershipTokenERC20Votes.md).
 
 ---
 

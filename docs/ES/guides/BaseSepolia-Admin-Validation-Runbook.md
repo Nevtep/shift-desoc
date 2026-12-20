@@ -27,7 +27,7 @@ El redespliegue en sí (comandos, nombres de variables, gas y reversión) está 
 
 ### 0.1 Wallets, tokens y faucets
 
-El ETH solo paga gas. Todo paso que mueve valor necesita además un token. El runbook usa USDC de Base Sepolia (6 decimales, `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, la misma dirección que `supportedTokens` en `deployments/base_sepolia.json` y el registro de cadenas del Manager) como activo de respaldo e inversión.
+El ETH paga el gas y el sorteo de cada jurado: quien envía trabajo o una apelación paga ese sorteo en la misma transacción (sección 2.7). Los demás pasos que mueven valor necesitan un token. El runbook usa USDC de Base Sepolia (6 decimales, `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, la misma dirección que `supportedTokens` en `deployments/base_sepolia.json` y el registro de cadenas del Manager) como activo de respaldo e inversión.
 
 El token de la comunidad está **siempre respaldado 1:1 por USDC** y es solo-reserva: el contrato tiene al menos tanto USDC como el `totalSupply` del token. Nunca se obtiene de un faucet. Las wallets lo consiguen aprobando USDC y llamando `CommunityToken.mint(usdcAmount)`, o de forma atómica al comprar una oferta con `Marketplace.purchaseWithBacking`. La gobernanza puede acuñar a una wallet con `mintTo`, pero quien llama financia esa acuñación con el mismo depósito de USDC. No existe modo sin respaldo ni excedente para depositar o retirar. El token de membresía (poder de voto) se acuña en el bootstrap o con el rol de minter.
 
@@ -65,7 +65,7 @@ Cableado del lado de los contratos que debe cumplirse después del redeploy (con
 1. `Marketplace`: `communityTokens()` es el token de la comunidad, `communityActive()` es true, `RevenueRouter.supportedTokens(<token de la comunidad>)` es true (si no, las compras fallan cerrado con `RoutingUnavailable`), y el Marketplace tiene el rol de distribuidor de ingresos (rol 6) que el RevenueRouter exige para enrutar ingresos. Ninguna wallet tiene ese rol.
 2. `CommerceDisputes`: `disputeReceiver` es el Marketplace, y el Marketplace tiene el rol de llamador de disputas (rol 13). El árbitro es **opcional**: sin árbitro (`arbitrator() == address(0)`) solo rige la política de reembolso de la oferta y `openOrderDispute` revierte con `NoArbitrator`. No hay jurado de comercio.
 3. `HousingManager`: `communityTreasury` está definido (la comunidad es dueña de todas las unidades) y el Marketplace tiene el rol de llamador de housing (rol 14).
-4. `VerifierManager.selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` puede ser llamado por Engagements (rol de llamador 15), y `VerifierElection.createElection` tiene el mismo rol que `setVerifierSet`.
+4. Sorteos de jurados: `Engagements.juryRandomness()` es el JuryRandomness de la comunidad. Engagements tiene los roles 15 (`VerifierManager.freezeJury`, `drawJury`, `reportFraud`) y 23 (`JuryRandomness.request`), y JuryRandomness tiene el rol 24 (`Engagements.assignJury`). `VerifierElection.createElection` tiene el mismo rol que `setVerifierSet`. Los comandos están en la sección 6 de la [lista de verificación del redespliegue](Base-Sepolia-Redeploy-Checklist.md).
 5. Tesorería: el guard (`TreasuryPolicyGuard`) está instalado en el Safe, `TreasuryAdapter.guard()` está definido, el token de la comunidad y USDC son tokens permitidos, `CommunityToken.redeem` es una llamada registrada, y el Safe puede llamar a `RevenueRouter.withdrawTreasury`.
 6. `WorkOffers`: está registrado como módulo de extensión `workOffers` del CommunityRegistry, y `TreasuryAdapter.callAllowed` es true para su `publish`. El árbitro es opcional: sin uno, `publish` revierte con `NoArbitrator`.
 7. El rol 16 (`CREDENTIAL_MANAGER_APPROVER_ROLE`) lo tiene la wallet A antes del paso 2.3.9 (ver 2.1.5b).
@@ -200,9 +200,9 @@ Correr estos pasos después de 2.1.5 y antes de 2.1.6, con la comunidad todavía
 |---|---|---|---|
 | 2.3.1 | `/community/[id]/valuable-actions` | Crear una acción valiosa y luego **activarla**: una acción creada por un miembro queda pendiente hasta que `activateFromGovernance` (admin o gobernanza con la referencia de propuesta) la activa, y una acción pendiente vencida no puede activarse | entrada de `ValuableActionRegistry` legible; `isActive(id)` es true después de la activación |
 | 2.3.2 | `/communities/[communityId]/verifiers` | Agregar tres verificadores con poder 100 (diff mostrado antes de firmar) | el roster iguala `balanceOf` en el VPT |
-| 2.3.3 | `/engagements` | B envía un engagement; cuando el bloque semilla ya fue minado, cualquiera sortea el jurado con `Engagements.selectJurors(engagementId)` (la página del engagement en el Manager tiene un botón "Sortear jurado"; `cast send` también sirve) | el panel coincide con `JurorsSelected`; el sorteo es sin permisos y el remitente no puede orientarlo; el panel de jurado y las secciones de fraude se muestran |
+| 2.3.3 | `/engagements` | B envía un engagement. La página muestra el precio del sorteo; B lo paga en esa misma transacción. El jurado se asigna cuando llega el número aleatorio, sin otra acción | B recupera lo que pagó por encima del precio; `JuryRequested` y después `JurorsAssigned`; el panel coincide con `getEngagementJurors(engagementId)`; B no está en él; se muestran el panel del jurado y la sección de fraude. Para seguir el sorteo paso a paso, ver [2.7](#27-probar-el-sorteo-de-un-jurado) |
 | 2.3.4 | detalle del engagement | Los jurados votan; el engagement se resuelve; B recibe la recompensa de membresía y el SBT WORK | `/profile` y la ruta de SBT del miembro listan el token |
-| 2.3.5 | detalle del engagement | Rechazar un engagement, apelar con un motivo, sortear el jurado de apelación con `Engagements.selectAppealJurors(appealId)`, los jurados de apelación votan con `voteAppeal` | se emite `AppealResolved`; el resultado sigue. El panel de apelación del Manager cubre el sorteo y los votos de apelación; usar `cast` para cualquier llamada que el panel no muestre |
+| 2.3.5 | detalle del engagement | Rechazar un engagement. B apela con un motivo y paga otro sorteo; el jurado de la apelación se asigna cuando llega su número, y vota con `voteAppeal` | `AppealSubmitted`, `AppealJurorsAssigned`, `AppealResolved`; ningún jurado original está en el de la apelación; el resultado sigue al voto. Usar `cast` para cualquier llamada que el panel de apelación no muestre |
 | 2.3.6 | detalle del engagement | Dejar vencer una ventana con votos parciales | los que no votaron quedan registrados (`JurorsNonParticipation`) |
 | 2.3.8 | `/communities/[communityId]/verification/elections` | Abrir una elección, dos candidatos se postulan, los miembros votan, finalizar | los ganadores pasan a ser el roster (ciclo SHI-225) |
 | 2.3.9 | `/communities/[communityId]/credentials`, `/communities/[communityId]/positions` | Credenciales: definir un curso cuyo verificador es la wallet E, B aplica, E aprueba su propio curso (`approveApplication`); una wallet que no es el verificador del curso ni tiene el rol 16 no puede aprobar; rechazar con un motivo y volver a aplicar. Posiciones: B aplica, A aprueba (requiere `ADMIN`, no el rol 16), cerrar la posición como SUCCESS | registros SBT de CREDENTIAL, POSITION y ROLE visibles. El aprobador general (rol 16, que tiene A, ver 2.1.5b) es el respaldo para cualquier curso |
@@ -239,7 +239,8 @@ Estos pasos usan `cast`, así que no dependen de las pantallas del Manager. Nece
 **Preparación de la prueba**
 
 - `MockArbitrator` (`test/mocks/MockArbitrator.sol`) es un contrato de prueba: cualquiera puede dictar su fallo con `giveRuling(disputeId, ruling)`. Se usa solo en una red de prueba. Se despliega con `forge create`.
-- Crear y activar una ValuableAction con panel de 1, 1 aprobación necesaria, una ventana de verificación corta y un tiempo de espera corto. Con tres verificadores quedan jurados para la apelación, así que un rechazo puede ser definitivo el mismo día. Sin apelación tarda 7 días.
+- Crear y activar una ValuableAction con panel de 1, 1 aprobación necesaria, una ventana de verificación de 1 hora (el mínimo) y un tiempo de espera corto. Con tres verificadores quedan jurados para la apelación, así que un rechazo puede ser definitivo el mismo día. Sin apelación tarda 7 días.
+- Cada `submit` y cada `submitAppeal` paga el sorteo de un jurado. Calcular `$VALUE` como en el paso 2.7.1, enviarlo con `--value $VALUE` y esperar a que el jurado esté asignado antes de votar.
 - A publica como miembro, así que A necesita la credencial de miembro (2.2.1). A y B usan montos pequeños, por ejemplo 1 USDC.
 
 ```bash
@@ -256,10 +257,10 @@ cast call $OFFERS "lastOfferId()(uint256)" --rpc-url $RPC
 | 2.6.1 | A | Sin árbitro configurado, intentar `publish`; después fijar el árbitro | la primera llamada revierte con `NoArbitrator`; `ArbitratorUpdated` |
 | 2.6.2 | A | Aprobar 1 USDC y llamar a `publish` con un plazo de entrega de 1 día. Después intentar `take` desde A | `OfferPublished`; A tiene 1 USDC menos y el contrato 1 más; el `take` revierte con `OwnOffer` |
 | 2.6.3 | B | `take(offerId)` | `OfferTaken`; `taskOf(B)` es la oferta |
-| 2.6.4 | B | `Engagements.submit(actionTypeId, evidenceCID)`, después `deliver(offerId, engagementId)` | `OfferDelivered`; `taskOf(B)` es `0` |
-| 2.6.5 | cualquiera, jurados, A | `Engagements.selectJurors(engagementId)`, el jurado aprueba con `verify(engagementId, true)`, `startReview(offerId)`, A llama a `accept(offerId, 0)` | `ReviewStarted` con `approved` en true; `OfferClosed`; B recibe 1 USDC y el SBT WORK |
+| 2.6.4 | B | `Engagements.submit(actionTypeId, evidenceCID)` con el precio del sorteo, después `deliver(offerId, engagementId)` | `OfferDelivered`; `taskOf(B)` es `0` |
+| 2.6.5 | jurados, cualquiera, A | Con el jurado asignado, el jurado aprueba con `verify(engagementId, true)`; cualquiera llama a `startReview(offerId)`; A llama a `accept(offerId, 0)` | `ReviewStarted` con `approved` en true; `OfferClosed`; B recibe 1 USDC y el SBT WORK |
 | 2.6.6 | A, B | **Devolución de la tarea.** Publicar otra vez, B la toma y llama a `giveBack`, B intenta tomarla de nuevo, A llama a `chooseWorker(offerId, B, 0)`, B la toma | el segundo `take` revierte con `CannotTakeAgain`; después de ser elegido pasa |
-| 2.6.7 | B, jurados | **Rechazo.** Pasado el tiempo de espera, B envía y entrega; el jurado rechaza. B llama a `submitAppeal(engagementId, reason)`; cualquiera llama a `selectAppealJurors(appealId)`; el jurado de apelación rechaza con `voteAppeal(appealId, false)`; `startReview(offerId)` | antes de que el rechazo sea definitivo `startReview` revierte con `NotFinal`; después, `ReviewStarted` con `approved` en false |
+| 2.6.7 | B, jurados | **Rechazo.** Pasado el tiempo de espera, B envía y entrega; el jurado rechaza. B llama a `submitAppeal(engagementId, reason)` con el precio del sorteo; una vez asignado, el jurado de apelación rechaza con `voteAppeal(appealId, false)`; `startReview(offerId)` | antes de que el rechazo sea definitivo `startReview` revierte con `NotFinal`; después, `ReviewStarted` con `approved` en false |
 | 2.6.8 | A | Intentar `cancel(offerId, 0)` y `reopen(offerId)` durante la revisión | ambas revierten con `TooEarly`: el dinero espera al trabajador |
 | 2.6.9 | B, árbitro de prueba | **Recurso del trabajador.** Leer `arbitrationCost(offerId)`; B llama a `disputeRejection(offerId, evidenceURI)` con ese valor; `giveRuling(disputeId, 1)`; cualquiera llama a `settle(offerId)` | `OfferDisputed`, `OfferRuled` a favor del trabajador, `OfferClosed`; B recibe 1 USDC; el compromiso sigue rechazado, sin SBT |
 | 2.6.10 | A, árbitro de prueba | **Objeción.** Repetir 2.6.2 a 2.6.4, aprobar el trabajo e iniciar la revisión. A llama a `object(offerId, evidenceURI, 0)` con el costo; `giveRuling(disputeId, 2)`; `settle(offerId)` | A recupera 1 USDC |
@@ -269,6 +270,103 @@ cast call $OFFERS "lastOfferId()(uint256)" --rpc-url $RPC
 Al terminar, cerrar las ofertas de prueba y volver a fijar el árbitro real, o la dirección cero para impedir ofertas nuevas. Las ofertas publicadas con el árbitro de prueba lo conservan.
 
 No se cubren aquí por el tiempo que llevan: el fin del período de revisión (7 días por defecto, y al menos 1 día con `WORK_OFFER_REVIEW_PERIOD`) y un árbitro que nunca falla. `forge test --match-contract WorkOffers` cubre ambos.
+
+### 2.7 Probar el sorteo de un jurado
+
+Esta sección sigue un sorteo desde el pago hasta el jurado, con `cast`. Necesita tres verificadores (2.3.2) y una ValuableAction activa con panel de 1 o de 3 (2.3.1). Cómo funciona está en [JuryRandomness](../contracts/JuryRandomness.md).
+
+```bash
+D=deployments/base_sepolia.json
+RPC=$RPC_BASE_SEPOLIA
+ENG=$(jq -r .addresses.engagements $D)
+JR=$(jq -r .addresses.juryRandomness $D)
+AM=$(jq -r .addresses.accessManager $D)
+ACTION=<actionTypeId>
+```
+
+**2.7.1 Consultar el precio.** El precio depende del precio del gas. Enviar el doble cubre una subida; lo que sobra vuelve.
+
+```bash
+GAS=$(cast gas-price --rpc-url $RPC)
+PRICE=$(cast call $ENG "juryPrice(uint256,uint256)(uint256)" $ACTION $GAS --rpc-url $RPC | cut -d' ' -f1)
+VALUE=$((PRICE * 2))
+echo "precio: $PRICE wei, se envían: $VALUE wei"
+```
+
+**2.7.2 Enviar el trabajo y pagar.**
+
+```bash
+BLOCK=$(cast block-number --rpc-url $RPC)
+cast send $ENG "submit(uint256,string)" $ACTION "ipfs://<evidencia>" --value $VALUE --rpc-url $RPC --account <B>
+ENGAGEMENT=$(cast call $ENG "lastEngagementId()(uint256)" --rpc-url $RPC)   # si nadie más envió trabajo mientras tanto
+```
+
+Aprobado: B paga el gas y el precio, no `$VALUE`. Sin `--value`, la transacción revierte con `InsufficientPayment`.
+
+**2.7.3 Encontrar el pedido.** El id del pedido es el cuarto topic del evento.
+
+```bash
+REQUEST=$(cast logs --address $ENG --from-block $BLOCK --json --rpc-url $RPC \
+  "JuryRequested(uint256 indexed engagementId, uint256 indexed appealId, uint256 indexed requestId, address randomness, uint256 price)" \
+  $ENGAGEMENT | jq -r '.[-1].topics[3]')
+```
+
+**2.7.4 Seguir el sorteo.** Repetir estas lecturas hasta que el jurado esté asignado.
+
+```bash
+cast call $JR "requests(uint256)(address,uint8,uint256,uint256)" $REQUEST --rpc-url $RPC   # el segundo valor es el estado
+cast call $ENG "getEngagementJurors(uint256)(address[])" $ENGAGEMENT --rpc-url $RPC
+```
+
+| Estado | Significado | Qué hacer |
+|---|---|---|
+| `1` | Pagado; el número no llegó | Esperar. Si tarda mucho, ver 2.7.5 |
+| `2` | El número llegó, el jurado no está asignado | Terminar la asignación, ver 2.7.6 |
+| `3` | Terminado | Los jurados están en la segunda lectura. Una lista vacía significa que el trabajo se cerró antes de que llegara el número |
+
+Aprobado: estado `3`, tantos jurados como el tamaño del panel, y B no es uno de ellos. El plazo para votar empieza ahora: `verifyDeadline` en `getEngagement` es la hora de la asignación más la ventana de verificación.
+
+**2.7.5 Un número que se demora.** El estado sigue en `1` y no hay evento `NumberReceived`. La página del engagement avisa a los 5 minutos que el sorteo está tardando más de lo normal, y el indexer lista el pedido con `GET /communities/<communityId>/jury-requests?status=WAITING_NUMBER`. Nadie puede pedir otro número, y enviar el trabajo otra vez no ayuda. Leer el límite:
+
+```bash
+cast call $ENG "getEngagement(uint256)(uint256,address,string,uint8,uint64,uint64,address[],uint32,uint32,bool)" $ENGAGEMENT --rpc-url $RPC   # el sexto valor es verifyDeadline
+```
+
+- Si el número llega mientras el trabajo está abierto, el jurado se asigna y tiene su plazo completo para votar, incluso después de `verifyDeadline`.
+- Si `verifyDeadline` pasa sin jurado, cualquiera puede cerrar el trabajo con `cast send $ENG "resolveExpired(uint256)" $ENGAGEMENT ...`. Termina rechazado, y B tiene que apelar y pagar de nuevo.
+
+Una demora no se puede provocar a propósito en una red pública. Anotar en el registro de la corrida el tiempo entre `JuryRequested` y `NumberReceived` de cada sorteo.
+
+**2.7.6 Terminar una asignación.** Esta prueba hace fallar una asignación a propósito. Necesita una comunidad administrada por admin, porque A le quita un rol a JuryRandomness por unos minutos. Ejecutarla cuando ningún otro trabajo esté esperando su jurado.
+
+1. A quita el rol, y B envía otro trabajo (2.7.2 y 2.7.3):
+
+   ```bash
+   cast send $AM "revokeRole(uint64,address)" 24 $JR --rpc-url $RPC --account <A>
+   ```
+
+2. Esperar a que el estado sea `2`. JuryRandomness emite `NumberReceived` y `AssignmentFailed`, y `jury-requests?status=NUMBER_RECEIVED` lista el pedido.
+3. A devuelve el rol:
+
+   ```bash
+   cast send $AM "grantRole(uint64,address,uint32)" 24 $JR 0 --rpc-url $RPC --account <A>
+   ```
+
+4. Cualquier wallet termina la asignación, o usa el botón "Asignar el jurado" de la página del engagement:
+
+   ```bash
+   cast send $JR "finishAssignment(uint256)" $REQUEST --rpc-url $RPC --account <C>
+   ```
+
+Aprobado: el estado es `3`, el jurado se asigna con el número que estaba guardado, y llamar a `finishAssignment` otra vez revierte con `NothingToFinish`. Ejecutar `verify-community-deployment.ts` al final, para confirmar que el rol volvió.
+
+**2.7.7 El jurado de una apelación.** Los jurados rechazan el trabajo y B apela con un precio nuevo (2.7.1):
+
+```bash
+cast send $ENG "submitAppeal(uint256,string)" $ENGAGEMENT "<motivo>" --value $VALUE --rpc-url $RPC --account <B>
+```
+
+Aprobado: otro evento `JuryRequested` con el mismo id de engagement y un `appealId` mayor que 0; después `AppealJurorsAssigned`, sin ningún jurado del primer jurado. La lista necesita verificadores suficientes para los dos jurados. Si el número no llega nunca, cualquiera puede llamar a `resolveExpiredAppeal(appealId)` a los 7 días, y el rechazo queda definitivo.
 
 ## 3. Chequeos transversales
 

@@ -27,7 +27,7 @@ struct ValuableAction {
     bytes32 metadataSchemaId;       // identificador del esquema de metadatos
     uint32 jurorsMin;               // M en M-de-N (debe ser > 0 y <= panelSize)
     uint32 panelSize;               // N en M-de-N (debe ser > 0)
-    uint32 verifyWindow;            // límite de tiempo para la verificación, en segundos (debe ser > 0)
+    uint32 verifyWindow;            // tiempo que tiene el jurado para votar, en segundos (al menos 1 hora)
     uint32 cooldownPeriod;          // tiempo mínimo entre compromisos aprobados (debe ser > 0)
     uint32 maxConcurrent;           // máximo de compromisos pendientes por persona
     address proposer;               // quién lo propuso
@@ -95,7 +95,9 @@ Ruta **restringida** para la autoridad de la comunidad (admin en modo administra
 - Restringido mediante el AccessManager (`ADMIN`, es decir, gobernanza); el indicador `isModerator` del registro se registra pero no se usa como verificación de autorización
 - Valida todos los parámetros antes de aplicar los cambios
 - Solo se pueden actualizar acciones activas
-- `jurorsMin`, `panelSize` y `verifyWindow` se aplican a los jurados sorteados después de la actualización; un jurado ya sorteado conserva su quórum y su plazo (SHI-343)
+- `jurorsMin`, `panelSize` y `verifyWindow` se aplican al trabajo y a las apelaciones enviados después de la actualización. Un jurado que ya se pidió conserva su tamaño, su quórum y su tiempo para votar
+- `verifyWindow` es de al menos 1 hora. El tiempo empieza cuando se asigna el jurado, y ese mismo tiempo limita cuánto espera el trabajo a su jurado
+- `panelSize` tiene un límite práctico que depende de la cantidad de verificadores: ver [JuryRandomness](JuryRandomness.md#límites-aceptados). El registro no lo comprueba
 
 ### Gestión de estado
 
@@ -129,8 +131,8 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
         revert Errors.InvalidInput("Minimum jurors cannot exceed panel size");
     }
 
-    // Las ventanas de tiempo deben ser razonables
-    if (params.verifyWindow == 0) revert Errors.InvalidInput("Verify window cannot be zero");
+    // El jurado necesita tiempo para votar
+    if (params.verifyWindow < 1 hours) revert Errors.InvalidInput("Verify window under 1 hour");
 
     // Panel y enfriamiento
     if (params.jurorsMin == 0) revert Errors.InvalidInput("Minimum jurors cannot be zero");
@@ -190,7 +192,7 @@ El participante verifica los requisitos de la ValuableAction → Envía el compr
 ### 3. Uso de los parámetros de verificación
 
 ```
-El contrato Engagements lee la ValuableAction → Configura la verificación M-de-N → Selecciona jurados
+El contrato Engagements lee la ValuableAction → Pide un jurado M-de-N → Lo asigna cuando llega su número aleatorio
 ```
 
 ### 4. Integración económica

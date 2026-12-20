@@ -59,9 +59,9 @@ The submitter is stored as `participant`.
 
 ### Engagement Submission
 
-#### `submit(uint256 typeId, string calldata evidenceCID)`
+#### `submit(uint256 typeId, string calldata evidenceCID)` (payable)
 
-**Purpose**: Participants submit evidence of completed work for verification.
+**Purpose**: Participants submit evidence of completed work for verification, and pay the draw of its jury.
 
 **Detailed Process**:
 
@@ -104,13 +104,18 @@ The submitter is stored as `participant`.
 
    Anyone can submit; there is no founder or moderator gate on submission.
 
-3. **Committed seed block** (SHI-190): `submit` does not draw the jury. It stores `jurySeedBlock = block.number + JUROR_SEED_DELAY` (2) and emits `JurySeedCommitted(engagementId, seedBlock)`. The engagement stays `Pending` with no jurors.
+   `verifyDeadline` limits how long the work waits for its jury. It starts again when the jury is assigned.
 
-4. **Jury draw** (`selectJurors(engagementId)`, permissionless): once `block.number > jurySeedBlock`, anyone can call it. The seed is `keccak256(blockhash(jurySeedBlock), engagementId, communityId)` and is passed to `VerifierManager.selectJurors`, which excludes the participant and applies the community weighting. The verification window (`verifyDeadline`) restarts at this moment and `JurorsAssigned` is emitted.
+3. **The draw is requested and paid**: `submit` is payable. In the same transaction it fixes the candidates in VerifierManager, requests one random number from [JuryRandomness](JuryRandomness.md) and pays it in the network's native currency with what the caller sent. Nobody needs LINK.
 
-   - The submitter cannot know `blockhash(jurySeedBlock)` when submitting, and the caller of `selectJurors` cannot change it, so nobody can predict or retry their way into a convenient jury.
-   - If the seed block is more than 256 blocks old its hash is unavailable; the call re-arms the commitment (new `JurySeedCommitted`) instead of drawing.
-   - Residual trust: the L2 sequencer/proposer that produces the seed block. A VRF would remove it at a per-request cost; the commit-on-future-block scheme costs one extra transaction and no external dependency.
+   - What was sent above the price goes back to the caller. A contract wallet that cannot receive it must send the exact price (`RefundFailed` otherwise).
+   - With too little payment it reverts with `InsufficientPayment(required)`. `juryPrice(typeId, gasPrice)` gives the price before sending.
+   - With too few verifiers, or too many for the size of the panel, it reverts and nobody pays.
+   - It emits `EngagementSubmitted` and `JuryRequested(engagementId, 0, requestId, randomness, price)`. The engagement stays `Pending` with no jurors.
+
+4. **The jury is assigned** (`assignJury`, only JuryRandomness): when the number arrives, VerifierManager draws the jury and `JurorsAssigned` is emitted. The time to vote starts at this moment. Nobody sends this transaction: the random number provider does.
+
+   If the assignment fails, the number stays stored and anyone can call `JuryRandomness.finishAssignment(requestId)`. If the number never arrives, `resolveExpired` closes the work as rejected after its time, and the participant can appeal by paying another draw. See [JuryRandomness](JuryRandomness.md#when-something-is-late-or-fails).
 
 ### Verification Process
 
@@ -118,7 +123,7 @@ The submitter is stored as `participant`.
 
 **Purpose**: Assigned jurors evaluate evidence and cast their votes.
 
-**Rules**: only an assigned juror (never the participant), once each, before `verifyDeadline`, and only while the engagement is unresolved. The quorum is the action's `jurorsMin` when the panel was drawn, stored as `approvalsRequired`; a later update of the action only applies to panels drawn after it (SHI-343). `approvalsRequired` approvals approve it; `jurors.length - approvalsRequired + 1` rejections reject it.
+**Rules**: only an assigned juror (never the participant), once each, before `verifyDeadline`, and only while the engagement is unresolved. The quorum is the action's `jurorsMin` when the work was submitted, stored as `approvalsRequired`. A later update of the action only applies to work submitted after it. `approvalsRequired` approvals approve it; `jurors.length - approvalsRequired + 1` rejections reject it.
 
 ```solidity
 uint32 requiredApprovals = engagement.approvalsRequired;
@@ -165,9 +170,9 @@ Rejection triggers no cooldown. The registry's pause switch (`issuancePaused`) c
 
 ### Appeal Submission
 
-#### `submitAppeal(uint256 engagementId, string calldata reason)`
+#### `submitAppeal(uint256 engagementId, string calldata reason)` (payable)
 
-**Purpose**: Allows the participant to contest a rejected engagement.
+**Purpose**: Allows the participant to contest a rejected engagement. The participant pays the draw of the appeal jury in the same transaction, as in `submit`.
 
 **Rules**: participant only, engagement must be `Rejected`, reason not empty, one appeal per engagement, within `APPEAL_WINDOW` (7 days from `resolvedAt`). Every rejection can be appealed; there is no per-action revocability toggle. The details are in "Appeal resolution" below.
 
@@ -203,11 +208,6 @@ if (block.timestamp > engagement.verifyDeadline)
 
 ## 📊 Data Architecture & Storage
 
-### Efficient Indexing
-
-```solidity
-```
-
 ### Event-Driven Architecture
 
 All major state changes emit events for:
@@ -222,15 +222,27 @@ All major state changes emit events for:
 ### VerifierManager Integration
 
 ```solidity
-// Jury draw (permissionless selectJurors on Engagements; the participant is excluded)
-IVerifierManager(verifierManager).selectJurors(engagementId, panelSize, seed, false, participant)
-// Appeal panel
-IVerifierManager(verifierManager).selectJurorsExcluding(2**128 + appealId, panelSize, seed, false, excluded)
+// When submitting: fix the candidates of the jury, or of the appeal panel (id 2**128 + appealId)
+IVerifierManager(verifierManager).freezeJury(selectionId, panelSize, excluded)
+// When the random number arrives: draw from those candidates
+IVerifierManager(verifierManager).drawJury(selectionId, number)
 // Incorrect-vote report after the outcome is final
 IVerifierManager(verifierManager).reportFraud(selectionId, offenders, evidenceCID)
 ```
 
-There is no performance-update callback. Whether selection is weighted is decided by the community parameter `USE_VPT_WEIGHTING`.
+There is no performance-update callback. Whether selection is weighted is decided by the community parameter `USE_VPT_WEIGHTING`, read when the work or the appeal is submitted.
+
+### JuryRandomness Integration
+
+```solidity
+// When submitting: price and request, with the exact payment
+IJuryRandomness(juryRandomness).price(callbackGas)
+IJuryRandomness(juryRandomness).request{value: price}(selectionId, callbackGas)
+// JuryRandomness calls back with the number (ENGAGEMENTS_JURY_ASSIGNER_ROLE)
+assignJury(selectionId, number)
+```
+
+`juryCallbackGas(candidates, panelSize)` computes the gas the answer needs. With no provider set, `submit` and `submitAppeal` revert with `JuryRandomnessUnavailable`.
 
 ### ValuableActionRegistry Integration
 
@@ -277,6 +289,7 @@ All restricted functions are gated by the AccessManager (`ADMIN`, i.e. governanc
 
 - `updateContracts(verifierManager, valuableActionSBT)` (zero address keeps the current value; `actionRegistry` and `communityId` are immutable)
 - `setVerificationAction(actionId)` to designate the ValuableAction that credits verifiers (0 disables)
+- `setJuryRandomness(newRandomness)` to change the source of random numbers (event `JuryRandomnessSet`). Numbers already requested arrive through the contract they used, while it keeps its role
 
 There are no "emergency parameter adjustments" in this contract; verification parameters live in each ValuableAction and in ParamController.
 
@@ -287,19 +300,19 @@ The Engagements contract represents the operational core of Shift DeSoc's one-sh
 ## Appeal resolution (SHI-131)
 
 - **Who/when**: only the participant, once per engagement, for a `Rejected` engagement (including one rejected by `resolveExpired`), within `APPEAL_WINDOW` (7 days from `resolvedAt`). Approved/Pending engagements are not appealable.
-- **Panel**: `submitAppeal` commits a seed block like the original jury (SHI-190); the permissionless `selectAppealJurors(appealId)` draws a **fresh panel** of the action's `panelSize` through `VerifierManager.selectJurorsExcluding`, excluding the participant and every original juror (stored under `2^128 + appealId` so it never collides with engagement ids). Quorum is the action's `jurorsMin` at the draw, stored in the appeal as `approvalsRequired`; the voting window is the action's `verifyWindow`, starting at the draw. Emits `AppealJurorsAssigned`.
+- **Panel**: `submitAppeal` is payable: it requests the random number of a **fresh panel** of the action's `panelSize`, like `submit` (`JuryRequested` with the `appealId`). The panel excludes the participant and every original juror, and is stored under `2^128 + appealId`, so it never collides with engagement ids. The panel size, the quorum (`jurorsMin`, stored as `approvalsRequired`) and the time to vote (`verifyWindow`) are the ones of the action when the appeal is submitted. The time to vote starts when the panel is assigned (`AppealJurorsAssigned`).
 - **Votes**: `voteAppeal(appealId, approve)` (assigned appeal jurors only, one vote each, `AppealVoted`). `approvalsRequired` approvals resolve the appeal as `Approved`; `panel - approvalsRequired + 1` rejections resolve it as `Rejected`. `resolveExpiredAppeal` closes an appeal past its deadline as `Rejected`.
-- **No panel drawn**: if the panel is never drawn (for example, because there are not enough eligible verifiers), anyone can call `resolveExpiredAppeal` once more than `APPEAL_WINDOW` (7 days) has passed since the appeal's `createdAt`. The appeal closes as `Rejected`, the original rejection stands and the outcome is final. Before that it reverts with `AppealPanelNotDrawn`. The panel can still be drawn after the 7 days while nobody has closed the appeal; once drawn, only its voting deadline applies. This closure is not a rejection by quorum, and no appeal juror is reported because there are none.
+- **No panel assigned**: if the number never arrives, anyone can call `resolveExpiredAppeal` once more than `APPEAL_WINDOW` (7 days) has passed since the appeal's `createdAt`. The appeal closes as `Rejected`, the original rejection stands and the outcome is final. Before that it reverts with `AppealPanelNotDrawn`. The panel can still be assigned after the 7 days while nobody has closed the appeal; once assigned, only its voting deadline applies. This closure is not a rejection by quorum, and no appeal juror is reported because there are none. With too few verifiers for a new panel, `submitAppeal` reverts: the appeal is not created and can be submitted again within the 7 days.
 - **Outcome**: a win moves the engagement `Rejected -> Approved` with the same effects as a normal approval (membership reward, cooldown, typed SBT; shared `_applyApprovalEffects`), emits `EngagementResolved(Approved)` then `AppealResolved(appealId, Approved)`. A loss is final (`AppealResolved(.., Rejected)`). Double resolution reverts.
 - **Original jurors**: the incorrect-vote report is no longer made at first resolution. It happens in `finalizeVerification` once the outcome is final, so jurors who were right after an overturned verdict are never reported (see below).
-- **Wiring**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` must be granted to `VERIFIER_MANAGER_CALLER_ROLE`; it is listed in `apps/web/lib/deploy/access-matrix.json`, which the deploy scripts and the wizard consume.
+- **Roles**: Engagements holds `VERIFIER_MANAGER_CALLER_ROLE` (15) to fix and draw the panel and `JURY_RANDOMNESS_CALLER_ROLE` (23) to request the number; JuryRandomness holds `ENGAGEMENTS_JURY_ASSIGNER_ROLE` (24) to assign it. See the [Access Role Matrix](../guides/Access-Role-Matrix.md).
 - **Read**: `getAppeal(appealId)`, `appealOf(engagementId)`.
 
 ## Verification timeout and non-participation (SHI-133)
 
 - **Non-participation** = an assigned juror who never voted by `verifyDeadline`. When `resolveExpired` closes an engagement, every silent juror gets `nonParticipationCount[juror]++` and the engagement emits `JurorsNonParticipation(engagementId, jurors)` (indexed as decision `NO_VOTE`). Quorum resolutions do not record anyone: jurors who had no chance to vote are not penalised. The record is visibility for governance review; there is no automatic penalty (incorrect voting is handled by `finalizeVerification`).
 - **Partial approvals at expiry** are reflected in the record (`approvalsCount`/`rejectionsCount` in `EngagementResolved`) but not in the outcome: without quorum the engagement is `Rejected` and the participant may appeal (SHI-131).
-- **`assignJurors` removed**: it had no caller and a replaced panel smaller than `jurorsMin` would underflow `verify`. The panel is only set by `selectJurors`, which enforces `jurorsMin`.
+- **The panel is only set by `assignJury`**, which checks that it has at least the approvals required.
 
 ## Outcomes are final
 

@@ -235,7 +235,8 @@ function getPastVotes(account, blockNumber) → uint256
 | **PositionManager** | Ciclo de vida de posiciones con SBT de ROL al éxito |
 | **VerifierPowerToken1155** | Poder de verificador no transferible por comunidad |
 | **VerifierElection** | Gestión de conjunto de verificadores controlada por gobernanza |
-| **VerifierManager** | Selección de jurados M-de-N; emite `FraudReported` para seguimiento de la gobernanza (sin puntaje de reputación on-chain) |
+| **VerifierManager** | Candidatos y sorteo de cada jurado M-de-N; emite `FraudReported` para seguimiento de la gobernanza (sin puntaje de reputación on-chain) |
+| **JuryRandomness** | Número aleatorio de cada jurado, de Chainlink VRF, pagado por quien envía el trabajo o la apelación |
 | **ValuableActionSBT** | Tokens soulbound con 5 tipos (WORK, ROLE, CREDENTIAL, POSITION, INVESTMENT) |
 
 ### ValuableActionRegistry
@@ -267,7 +268,7 @@ struct ValuableAction {
     bytes32 metadataSchemaId;       // Identificador del esquema de metadatos
     uint32 jurorsMin;               // M (aprobaciones mínimas)
     uint32 panelSize;               // N (jurados totales)
-    uint32 verifyWindow;            // Límite de tiempo para verificación
+    uint32 verifyWindow;            // Tiempo para votar, desde que se asigna el jurado (al menos 1 hora)
     uint32 cooldownPeriod;          // Tiempo entre compromisos (debe ser > 0)
     uint32 maxConcurrent;
     address proposer;               // Quién propuso la acción
@@ -284,15 +285,15 @@ Un miembro propone una acción con `proposeValuableAction` (pendiente, con tope 
 
 Verificación de compromisos de trabajo únicos con votación de jurados M-de-N.
 
-**Ciclo de Vida**: `Enviar → Selección de Jurados → Votación → Resolución → Acuñación de SBT`
+**Ciclo de Vida**: `Enviar y pagar el sorteo → Número aleatorio → Jurado asignado → Votación → Resolución → Acuñación de SBT`
 
 **Funciones Clave**:
-- `submit(typeId, evidenceCID)` → engagementId
-- `selectJurors(engagementId)` — Sortea el panel
+- `submit(typeId, evidenceCID)` (payable) → engagementId. Pide y paga el número aleatorio del jurado
+- `assignJury(selectionId, number)`: JuryRandomness asigna el jurado cuando llega el número
 - `verify(engagementId, approve)` — Votación de jurados
 - `resolveExpired(engagementId)` — Resolución terminal cuando vence la ventana de verificación
-- `submitAppeal(engagementId, reason)` → appealId — Apelación del trabajador
-- `resolveExpiredAppeal(appealId)`: cualquiera cierra una apelación que superó su plazo de votación, o una cuyo panel no se sorteó dentro de los 7 días posteriores a su envío; el rechazo se mantiene
+- `submitAppeal(engagementId, reason)` (payable) → appealId — Apelación del trabajador
+- `resolveExpiredAppeal(appealId)`: cualquiera cierra una apelación que superó su plazo de votación, o una cuyo panel no se asignó dentro de los 7 días posteriores a su envío; el rechazo se mantiene
 - `voteAppeal(appealId, approve)` — Jurados de apelación (los jurados de compromisos y las apelaciones son el único jurado comunitario; las disputas comerciales no usan jurados comunitarios, ver Capa 5)
 
 **Modelo de Privacidad**: Doble capa (agregados públicos + votos individuales internos)
@@ -347,9 +348,13 @@ Reemplaza el staking económico con elecciones de verificadores controladas por 
 - Sincroniza con balances de VPT
 
 **VerifierManager**:
-- Selecciona paneles M-de-N de verificadores elegibles
+- Fija los candidatos de cada panel cuando se envía el trabajo o la apelación (`freezeJury`), y sortea entre ellos cuando llega el número aleatorio (`drawJury`)
 - Ponderación configurable (uniforme vs proporcional al poder)
-- Reporta fraude a VerifierElection
+- Reporta con `FraudReported` a los jurados que votaron contra el resultado final; la gobernanza decide cualquier sanción en VerifierElection
+
+**[JuryRandomness](./contracts/JuryRandomness.md)**:
+- Pide un número aleatorio por cada trabajo y por cada apelación, en la moneda nativa de la red
+- Guarda el número antes que nada. Si el jurado no se puede asignar, cualquiera lo termina después con `finishAssignment`
 
 ### ValuableActionSBT
 

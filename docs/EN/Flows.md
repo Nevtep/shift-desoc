@@ -83,15 +83,17 @@ At the heart of Shift is the principle that governance power should flow from de
 
 In the web app Valuable Actions admin flow, maintainers no longer need to provide an external CID manually for `evidenceSpecCID`. Instead, they fill a structured Evidence Spec section (summary, required evidence, verifier checklist, reference links), and the app uploads that JSON payload to IPFS automatically before creating the governance proposal. This keeps protocol evidence requirements explicit while removing an error-prone off-app step.
 
-**Submitting Work for Review**: When a worker completes a task, they call `submit(typeId, evidenceCID)` on the Engagements contract with a link to their evidence (typically IPFS). The contract checks that the action is active, the cooldown set by a previous approval has passed and the worker is under the action's concurrent-engagement limit. Submission is open to any address; the member-SBT gate applies to proposing new ValuableActions, not to submitting work.
+**Submitting Work for Review**: When a worker completes a task, they call `submit(typeId, evidenceCID)` on the Engagements contract with a link to their evidence (typically IPFS) and pay the draw of the jury in the same transaction. The contract checks that the action is active, the cooldown set by a previous approval has passed and the worker is under the action's concurrent-engagement limit. Submission is open to any address; the member-SBT gate applies to proposing new ValuableActions, not to submitting work.
 
-**The Verification Panel**: Submission does not draw the jury. It commits to a future block whose hash seeds the draw, so neither the worker nor the caller can steer the panel. Once that block has been mined, anyone can call `selectJurors(engagementId)`; the VerifierManager draws the panel from verifiers holding VerifierPowerTokens (VPT), weighted by their balance, and the worker can never sit on their own panel. Any wallet or script can send this call.
+**The Verification Panel**: The jury is drawn with a random number from Chainlink VRF, so nobody can choose or predict it. When the work is submitted, the VerifierManager fixes the candidates (verifiers holding VerifierPowerTokens, VPT) and the contract requests the number. When the number arrives, the jury is drawn and assigned with no other transaction from the worker. The draw can be uniform or weighted by verifier power, as the community decides, and the worker can never sit on their own panel.
 
-> **Draw jury:** the Manager engagement page shows a "Draw jury" button (hidden once jurors exist or the engagement is no longer pending) that calls `selectJurors` once the seed block has been mined. No automatic keeper exists: if nobody draws, the engagement waits and ends in `resolveExpired` as rejected when its window passes.
+**Paying the Draw**: Whoever submits work or an appeal pays the draw in the network's native currency, in the same transaction. Nobody needs LINK. The Manager shows the price before signing and sends a margin; the excess comes back. A contract wallet that cannot receive the excess must send the exact price.
 
-**Review and Resolution**: Each assigned juror has a time window to cast one vote (`verify(engagementId, approve)`); every vote is recorded in an `EngagementVerified` event. The engagement resolves as soon as the approvals reach the action's M threshold (approved) or enough rejections make approval impossible (rejected). If the window expires without a result, anyone can call `resolveExpired` and the engagement is rejected, with the jurors who stayed silent recorded.
+**When the Number Is Late**: The work waits. If the number arrived but the jury was not assigned, anyone can finish it with `finishAssignment`, and the Manager shows a button for it. If the number never arrives, the work ends rejected when its time passes, and the worker has to appeal and pay again. See [JuryRandomness](./contracts/JuryRandomness.md).
 
-**Outcomes**: If approved, the worker receives the action's rewards automatically: a WORK ValuableActionSBT documenting the contribution and the configured MembershipTokens that increase their voting power (subject to the holdings cap; a skipped mint emits `MembershipRewardSkipped`), and the action's cooldown starts. Worker pay comes from Position SBTs through the RevenueRouter. If rejected, the outcome is recorded and no cooldown is set, so the worker may resubmit (limited by the concurrent-engagement cap). Any rejected engagement can be appealed once within 7 days (`submitAppeal`); an appeal panel that excludes the worker and the original jurors is drawn with `selectAppealJurors` and decides with `voteAppeal`, or `resolveExpiredAppeal` closes it after its deadline. If no panel was drawn, anyone can close the appeal with `resolveExpiredAppeal` once 7 days have passed since it was submitted, and the rejection stands.
+**Review and Resolution**: Each assigned juror has a time window, of at least 1 hour from the moment the jury is assigned, to cast one vote (`verify(engagementId, approve)`); every vote is recorded in an `EngagementVerified` event. The engagement resolves as soon as the approvals reach the action's M threshold (approved) or enough rejections make approval impossible (rejected). If the window expires without a result, anyone can call `resolveExpired` and the engagement is rejected, with the jurors who stayed silent recorded.
+
+**Outcomes**: If approved, the worker receives the action's rewards automatically: a WORK ValuableActionSBT documenting the contribution and the configured MembershipTokens that increase their voting power (subject to the holdings cap; a skipped mint emits `MembershipRewardSkipped`), and the action's cooldown starts. Worker pay comes from Position SBTs through the RevenueRouter. If rejected, the outcome is recorded and no cooldown is set, so the worker may resubmit (limited by the concurrent-engagement cap). Any rejected engagement can be appealed once within 7 days (`submitAppeal`); the worker pays the draw of a new panel, which excludes the worker and the original jurors and decides with `voteAppeal`, or `resolveExpiredAppeal` closes it after its deadline. If no panel was assigned, anyone can close the appeal with `resolveExpiredAppeal` once 7 days have passed since it was submitted, and the rejection stands.
 
 **Verifier Accountability**: Verifier power comes from governance and elections, never from staking. Once an outcome is final (appeal window over or appeal resolved), anyone can call `finalizeVerification` to report jurors whose vote differed from the final outcome; the report is informational and governance decides any sanction (it can remove a verifier or ban them). A juror whose vote matches the final outcome can claim a verification credit (`claimVerificationCredit`): a WORK SBT plus the membership reward of the community's designated verification action. Credits are recognition; paying verifiers is done through a position.
 
@@ -104,16 +106,20 @@ sequenceDiagram
     participant W as Worker
     participant E as Engagements
     participant VM as VerifierManager
+    participant JR as JuryRandomness
     participant J as Jurors
     participant SBT as ValuableActionSBT
     participant MT as MembershipToken
 
     G->>VAR: activateFromGovernance(valuableActionId, proposalRef)
-    W->>E: submit(typeId, evidenceCID)
-    Note over E: commits a future seed block
-    W->>E: selectJurors(engagementId) (anyone, after the seed block)
-    E->>VM: selectJurors(engagementId, panelSize, seed, ..., participant)
-    VM-->>E: selectedJurors[]
+    W->>E: submit(typeId, evidenceCID) with the payment of the draw
+    E->>VM: freezeJury(engagementId, panelSize, participant)
+    E->>JR: request(selectionId, callbackGas) with the price
+    E-->>W: excess of the payment
+    Note over JR: Chainlink VRF delivers the number
+    JR->>E: assignJury(selectionId, number)
+    E->>VM: drawJury(selectionId, number)
+    VM-->>E: jurors
 
     loop Verify Window
         J->>E: verify(engagementId, approve)
@@ -125,15 +131,15 @@ sequenceDiagram
         VAR->>SBT: mint WORK SBT
     else Rejected or expired (resolveExpired)
         opt Appeal within 7 days
-            W->>E: submitAppeal(engagementId, reason)
-            E->>E: selectAppealJurors(appealId)
+            W->>E: submitAppeal(engagementId, reason) with the payment of the draw
+            Note over E,JR: a new panel is drawn in the same way
             J->>E: voteAppeal(appealId, approve)
         end
     end
     Note over E: When final, anyone calls finalizeVerification(engagementId)
 ```
 
-- References: [ValuableActionRegistry](./contracts/ValuableActionRegistry.md), [Engagements](./contracts/Engagements.md), [VerifierManager](./contracts/VerifierManager.md), [VerifierPowerToken1155](./contracts/VerifierPowerToken1155.md), [VerifierElection](./contracts/VerifierElection.md), [ValuableActionSBT](./contracts/ValuableActionSBT.md), [MembershipTokenERC20Votes](./contracts/MembershipTokenERC20Votes.md).
+- References: [ValuableActionRegistry](./contracts/ValuableActionRegistry.md), [Engagements](./contracts/Engagements.md), [VerifierManager](./contracts/VerifierManager.md), [JuryRandomness](./contracts/JuryRandomness.md), [VerifierPowerToken1155](./contracts/VerifierPowerToken1155.md), [VerifierElection](./contracts/VerifierElection.md), [ValuableActionSBT](./contracts/ValuableActionSBT.md), [MembershipTokenERC20Votes](./contracts/MembershipTokenERC20Votes.md).
 
 ---
 

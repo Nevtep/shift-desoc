@@ -8,8 +8,8 @@ Every number below comes from a local rehearsal of the same library functions, i
 
 | Layer | Before | After |
 | --- | --- | --- |
-| Shared infra (ParamController, CommunityRegistry, BootstrapCoordinator, five layer factories) | Previous deployment in `deployments/base_sepolia.json` | New addresses; the old ones are abandoned, not upgraded. They must be redeployed: `CoordinationLayerFactory.deployLayer` has a new signature (it also creates WorkOffers), and ParamController has the new review period |
-| Community stack (28 contracts plus the Safe handoff helper: the store catalog, SBT permissions, position sanctions, the InvestorApproval and WorkOffers are part of it) | Previous community | New community with `communityId` read from the new registry |
+| Shared infra (ParamController, CommunityRegistry, BootstrapCoordinator, five layer factories) | Previous deployment in `deployments/base_sepolia.json` | New addresses; the old ones are abandoned, not upgraded. They must be redeployed: `CoordinationLayerFactory.deployLayer` has a new signature (it also creates WorkOffers and [JuryRandomness](../contracts/JuryRandomness.md)), and ParamController has the new review period |
+| Community stack (30 contracts plus the Safe handoff helper: the store catalog, SBT permissions, position sanctions, InvestorApproval, WorkOffers and JuryRandomness are part of it) | Previous community | New community with `communityId` read from the new registry |
 | Treasury | Deployer EOA or older Safe | Safe v1.5.0 (SafeL2) provisioned by the script, guarded by `TreasuryPolicyGuard`, owned by the community Timelock after the handoff |
 | Indexer | Indexes the old registry | Must point at the new `CommunityRegistry` and replay from the new start block |
 | Manager | Reads the old shared addresses | Must be configured with the new shared addresses |
@@ -60,6 +60,8 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | `COMMERCE_ARBITRATOR` | wiring, verify | ERC-792 arbitrator contract for store claims. Unset, no order can be claimed, and after the handoff only a governance proposal can set it. |
 | `INVESTMENT_ARBITRATOR` | wiring, verify | Optional ERC-792 arbitrator contract for investment milestones (`InvestmentCohortManager.setArbitrator`). Unset, rounds with milestones cannot be created (single-tranche rounds still can), and after the handoff only a governance proposal can set it. Kleros V2 has no gateway on Base yet: whatever contract you set here is **not an external jury** and must be described that way in the investment terms. The script refuses an address with no code. |
 | `WORK_OFFERS_ARBITRATOR` | wiring, verify | Optional ERC-792 arbitrator contract for work offers (`WorkOffers.setArbitrator`). Unset, no work offer can be published, and after the handoff only a governance proposal can set it. The script refuses an address with no code. See "Arbitrators" below. |
+| `JURY_VRF_WRAPPER` | stack, wiring, verify | Optional. Chainlink's Wrapper, which gives the random number of each jury. Unset, the scripts use the address set for the network. On a network with no address set and no variable, the deploy stops before its first transaction. See [the Wrapper of each network](../contracts/JuryRandomness.md#settings). |
+| `JURY_VRF_CONFIRMATIONS` | stack, wiring, verify | Optional. Blocks Chainlink waits before it answers, a whole number from 0 to 200. Unset, the scripts use the value set for the network. The JuryRandomness contract keeps it forever. |
 | `EXECUTION_DELAY`, `PROPOSAL_THRESHOLD` | stack, wiring | Timelock delay in seconds, and threshold. The voting delay (1 day) and period (5 days) are not variables: they come from `contracts/libs/GovernanceTiming.sol`, and `VOTING_DELAY` and `VOTING_PERIOD` are no longer read. |
 | `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN`, `MAX_PANELS_PER_EPOCH`, `USE_VPT_WEIGHTING`, `MAX_WEIGHT_PER_VERIFIER`, `COOLDOWN_AFTER_FRAUD`, `VPT_METADATA_URI` | stack, wiring | Verification parameters. |
 | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` | stack, wiring | Revenue policy, in bps (0 to 10000). The cap is the most of each sale committed to investor cohorts; the work share splits the rest between positions and treasury. Defaults `5000` and `5000`; governance can change them later. |
@@ -77,6 +79,8 @@ export SUPPORTED_TOKENS=<Base Sepolia USDC address>
 export COMMERCE_ARBITRATOR=<arbitrator contract address>   # leave unset to deploy without claims
 export INVESTMENT_ARBITRATOR=<arbitrator contract address> # leave unset to deploy without milestone rounds
 export WORK_OFFERS_ARBITRATOR=<arbitrator contract address> # leave unset to deploy without work offers
+# export JURY_VRF_WRAPPER=<VRF wrapper address>             # only to replace the one set for the network
+# export JURY_VRF_CONFIRMATIONS=<blocks>                    # only to replace the one set for the network
 export INVESTOR_SHARE_CAP_BPS=5000                          # default
 export WORK_SHARE_BPS=5000                                  # default
 unset SHIFT_ENABLE_LEGACY_DEPLOY SHIFT_ENABLE_BACKFILL SHIFT_ENABLE_MIXED_MODE    # any of these makes every deploy step throw
@@ -140,7 +144,7 @@ It must print the Base Sepolia USDC address.
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
 ```
 
-Applies every row of the access matrix (`apps/web/lib/deploy/access-matrix.json`, 140 selector rows), grants the guardian role and `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) to the Marketplace, wires the investor contracts (InvestorApproval set once on the CohortRegistry and the Marketplace, the CohortRegistry's revenue router and cohort manager, the Marketplace router, and the investment arbitrator when `INVESTMENT_ARBITRATOR` is set), wires work offers (registers WorkOffers as the `workOffers` extension module, allows `WorkOffers.publish` as a treasury call and sets its arbitrator when `WORK_OFFERS_ARBITRATOR` is set), mints the founder tokens, binds the guard to the Timelock, then, in governance-managed mode, hands the Safe to the Timelock (`SafeHandoffHelper.completeHandoff`), transfers the registry admin, rotates the community-member course verifier and revokes the deployer's ADMIN. Prints `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
+Applies every row of the access matrix (`apps/web/lib/deploy/access-matrix.json`, 143 selector rows), grants the guardian role and `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) to the Marketplace, wires the investor contracts (InvestorApproval set once on the CohortRegistry and the Marketplace, the CohortRegistry's revenue router and cohort manager, the Marketplace router, and the investment arbitrator when `INVESTMENT_ARBITRATOR` is set), wires work offers (registers WorkOffers as the `workOffers` extension module, allows `WorkOffers.publish` as a treasury call and sets its arbitrator when `WORK_OFFERS_ARBITRATOR` is set), wires the jury draws (role 23 to Engagements, role 24 to JuryRandomness and `Engagements.setJuryRandomness`; until then nobody can submit work), mints the founder tokens, binds the guard to the Timelock, then, in governance-managed mode, hands the Safe to the Timelock (`SafeHandoffHelper.completeHandoff`), transfers the registry admin, rotates the community-member course verifier and revokes the deployer's ADMIN. Prints `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
 
 **3.4 VERIFY** (read-only)
 
@@ -182,6 +186,8 @@ SAFE=$(jq -r .addresses.treasurySafe $D);  GUARD=$(jq -r .addresses.treasuryGuar
 TL=$(jq -r .addresses.timelock $D);        AM=$(jq -r .addresses.accessManager $D)
 REG=$(jq -r .addresses.communityRegistry $D); CID=$(jq -r .communityId $D)
 DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER}
+ENG=$(jq -r .addresses.engagements $D);    JR=$(jq -r .addresses.juryRandomness $D)
+VM=$(jq -r .addresses.verifierManager $D)
 ```
 
 | Check | Command | Expected |
@@ -205,10 +211,16 @@ DEPLOYER=$(jq -r .deployer $D);            GUARDIAN=${FOUNDER_ADDRESS:-$DEPLOYER
 | Work offers registered | `cast call $REG "extensionModules(uint256,bytes32)(address)" $CID $(cast keccak workOffers) --rpc-url $RPC` | the recorded `workOffers` |
 | Treasury can publish offers | `TreasuryAdapter.callAllowed(<workOffers>, <publish selector>)`; the selector is `cast sig "publish(uint256,address,uint256,uint32,address,string)"` | `true` |
 | Work offers arbitrator | `WorkOffers.arbitrator()` | `WORK_OFFERS_ARBITRATOR`, or zero when unset |
+| Jury draws: provider | `cast call $ENG "juryRandomness()(address)" --rpc-url $RPC` | `$JR` |
+| Jury draws: Wrapper | `cast call $JR "wrapper()(address)" --rpc-url $RPC` | the [Wrapper of the network](../contracts/JuryRandomness.md#settings), or `JURY_VRF_WRAPPER` |
+| Jury draws: confirmations | `cast call $JR "confirmations()(uint16)" --rpc-url $RPC` | the value set for the network, or `JURY_VRF_CONFIRMATIONS` |
+| Jury draws: roles of Engagements | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 23 $ENG --rpc-url $RPC`, and the same with `15` | `true, 0` for both |
+| Jury draws: role of JuryRandomness | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 24 $JR --rpc-url $RPC` | `true, 0` |
+| Jury draws: restricted functions | `cast call $AM "getTargetFunctionRole(address,bytes4)(uint64)" <contract> $(cast sig "<function>") --rpc-url $RPC`, for `$JR` `request(uint256,uint256)`, `$ENG` `assignJury(uint256,uint256)`, `$VM` `freezeJury(uint256,uint256,address[])` and `$VM` `drawJury(uint256,uint256)` | `23`, `24`, `15`, `15` |
 | Revenue policy | `ParamController.getRevenuePolicy(cid)(uint16,uint16)` | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` (default `5000`, `5000`) |
 | Pause switches | `paused()(bool)` on each of cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter, workOffers; `pausedUntil()(uint256)` on the guard | `false`; `0` |
 
-`verify-community-deployment.ts` enforces most of these, including the investor wiring, the objection role and the investment arbitrator when `INVESTMENT_ARBITRATOR` is set, the work offers wiring and their arbitrator when `WORK_OFFERS_ARBITRATOR` is set, plus the guard and helper code hashes and the member-course verifier rotation. It does not check the pause switches, the `HousingManager` treasury or that no address outside the expected guardians holds the role (so not the deployer row when it expects `false`), so run those `cast` commands yourself. It does not check the access-matrix selector rows or the MembershipToken minter role (`11`) either, and a missing minter role makes position grants skip silently: for Engagements and PositionManager run `cast call $AM "hasRole(uint64,address)(bool,uint32)" 11 <module address> --rpc-url $RPC` (expected `true, 0`), and check the selector rows of a governance-managed community with the command below (`"ok": true`). The others are an independent read of the chain for the run log.
+`verify-community-deployment.ts` enforces most of these, including the investor wiring, the objection role and the investment arbitrator when `INVESTMENT_ARBITRATOR` is set, the work offers wiring and their arbitrator when `WORK_OFFERS_ARBITRATOR` is set, the jury draws (provider, Wrapper, confirmations and roles 23 and 24), plus the guard and helper code hashes and the member-course verifier rotation. It does not check the pause switches, the `HousingManager` treasury or that no address outside the expected guardians holds the role (so not the deployer row when it expects `false`), so run those `cast` commands yourself. It does not check the access-matrix selector rows or the MembershipToken minter role (`11`) either, and a missing minter role makes position grants skip silently: for Engagements and PositionManager run `cast call $AM "hasRole(uint64,address)(bool,uint32)" 11 <module address> --rpc-url $RPC` (expected `true, 0`), and check the selector rows of a governance-managed community with the command below (`"ok": true`). The others are an independent read of the chain for the run log.
 
 ```bash
 pnpm --filter @shift/web verify:access-wiring --rpcUrl $RPC --chain base_sepolia $(jq -r '.addresses | to_entries[] | "--\(.key) \(.value)"' $D)
@@ -231,6 +243,8 @@ In a **governance-managed** community no wallet is "the admin": the steps done "
 7. **Sanctions.** In `/communities/<id>/commerce/sanctions`, sanction a test position token and lift it again. While it is suspended its revenue share goes to the treasury.
 
 Expected: every step shows its status in the transaction list and none of them touches funds other than the test order.
+
+To test a jury draw, follow [section 2.7 of the admin validation runbook](BaseSepolia-Admin-Validation-Runbook.md#27-test-a-jury-draw). Whoever submits work or an appeal pays the draw in the network's native currency, so fund those wallets too.
 
 To test work offers, follow section 2.6 of the [admin validation runbook](BaseSepolia-Admin-Validation-Runbook.md). If you ever replace a community's Engagements contract, read first the operating notes of [WorkOffers](../contracts/WorkOffers.md): the old one must keep its roles until the work already taken is decided.
 

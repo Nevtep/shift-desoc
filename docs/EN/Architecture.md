@@ -64,7 +64,7 @@ The Manager route `/communities/[communityId]` is the canonical community-scoped
 **Contract suite (libraries/interfaces excluded):**
 - **Core Infrastructure**: CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions
 - **Governance**: ShiftGovernor (native multi-choice counting), TimelockController, MembershipTokenERC20Votes
-- **Verification & Reputation**: VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
+- **Verification & Reputation**: VerifierPowerToken1155, VerifierElection, VerifierManager, JuryRandomness, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
 - **Economic Layer**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper, InvestmentCohortManager
 - **Commerce & Coordination Modules**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers
 
@@ -218,7 +218,7 @@ struct ValuableAction {
     bytes32 metadataSchemaId;       // Metadata schema identifier
     uint32 jurorsMin;               // M (minimum approvals, must be > 0)
     uint32 panelSize;               // N (total jurors, must be >= jurorsMin)
-    uint32 verifyWindow;            // Time limit for the jury decision (must be > 0)
+    uint32 verifyWindow;            // Time to vote, from when the jury is assigned (at least 1 hour)
     uint32 cooldownPeriod;          // Minimum time between engagements of this type (must be > 0)
     uint32 maxConcurrent;           // Maximum active engagements per person
     address proposer;               // Who proposed the action
@@ -656,10 +656,15 @@ event MultiChoiceWinnerSelected(uint256 indexed proposalId, uint256 winnerIndex,
 ```solidity
 // contracts/modules/Engagements.sol
 event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
+event JuryRequested(uint256 indexed engagementId, uint256 indexed appealId, uint256 indexed requestId, address randomness, uint256 price);
 event JurorsAssigned(uint256 indexed engagementId, address[] jurors);
+event AppealJurorsAssigned(uint256 indexed appealId, uint256 indexed engagementId, address[] jurors);
 event EngagementVerified(uint256 indexed engagementId, address indexed verifier, bool approve);
 event EngagementResolved(uint256 indexed engagementId, Types.EngagementStatus status, uint32 finalApprovals, uint32 finalRejections);
 event AppealSubmitted(uint256 indexed appealId, uint256 indexed engagementId, address indexed appellant, string reason);
+// contracts/modules/JuryRandomness.sol
+event NumberReceived(uint256 indexed requestId, uint256 indexed selectionId, uint256 number);
+event AssignmentFailed(uint256 indexed requestId, uint256 indexed selectionId);
 // contracts/modules/VerifierManager.sol
 event JurorsSelected(uint256 indexed engagementId, uint256 indexed communityId, address[] jurors, uint256[] powers, uint256 seed, bool weighted);
 event FraudReported(uint256 indexed engagementId, uint256 indexed communityId, address[] offenders, string evidenceCID);
@@ -780,7 +785,7 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 #### Latency Targets
 
 - **Vote Casting**: <5 second confirmation times
-- **Engagement Submission**: <10 second processing including juror selection
+- **Engagement Submission**: confirmed in one transaction; the jury is assigned in a later one, when its random number arrives
 - **SBT Issuance**: Issued in the same transaction that resolves the engagement
 
 ## 🔮 Future Architecture Evolution
@@ -1003,13 +1008,14 @@ _This is not just a governance platform - it's infrastructure for the transition
 
 ```solidity
 // contracts/modules/Engagements.sol (abridged)
-function submit(uint256 typeId, string calldata evidenceCID) external returns (uint256 engagementId);
-function selectJurors(uint256 engagementId) external;
+function submit(uint256 typeId, string calldata evidenceCID) external payable returns (uint256 engagementId);
+function juryPrice(uint256 typeId, uint256 gasPrice) external view returns (uint256);  // what submitting or appealing costs
+function assignJury(uint256 selectionId, uint256 number) external;      // JuryRandomness only, when the number arrives
 function verify(uint256 engagementId, bool approve) external;          // assigned jurors only
 function resolveExpired(uint256 engagementId) external;
-function submitAppeal(uint256 engagementId, string calldata reason) external returns (uint256 appealId);
+function submitAppeal(uint256 engagementId, string calldata reason) external payable returns (uint256 appealId);
 function voteAppeal(uint256 appealId, bool approve) external;
-function resolveExpiredAppeal(uint256 appealId) external;             // anyone: past its deadline, or 7 days after submission if no panel was drawn
+function resolveExpiredAppeal(uint256 appealId) external;             // anyone: past its deadline, or 7 days after submission if no panel was assigned
 ```
 
 #### **Governance-Elected Verification System**
@@ -1025,11 +1031,18 @@ function setVerifierSet(...) / addVerifier(...) / removeVerifier(...) / adjustVe
 function banVerifiers(...) / unbanVerifier(...)                         // authority path
 ```
 
-**Juror selection (`VerifierManager`)**
+**Jury draw (`VerifierManager` and `JuryRandomness`)**
+
+Engagements fixes the candidates and pays for a random number when the work or the appeal is submitted. Chainlink VRF delivers the number, and the jury is drawn and assigned. See [JuryRandomness](./contracts/JuryRandomness.md).
 
 ```solidity
-function selectJurors(...) external;           // M-of-N panel from eligible verifiers (uniform or power-weighted)
-function selectJurorsExcluding(...) external;  // used for appeal panels
+// VerifierManager, called by Engagements
+function freezeJury(uint256 selectionId, uint256 panelSize, address[] calldata excluded) external returns (uint256 candidates);
+function drawJury(uint256 selectionId, uint256 seed) external returns (address[] memory selectedJurors);  // uniform or power-weighted
+// JuryRandomness
+function request(uint256 selectionId, uint256 callbackGas) external payable returns (uint256 requestId);  // Engagements only
+function finishAssignment(uint256 requestId) external;   // anyone, when the number arrived and the jury was not assigned
+// VerifierManager
 function reportFraud(...) external;            // emits FraudReported; no on-chain penalty or reputation score
 ```
 

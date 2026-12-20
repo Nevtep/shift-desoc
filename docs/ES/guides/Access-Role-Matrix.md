@@ -40,6 +40,18 @@ Estos cuatro módulos se despliegan por comunidad. Quién puede llamar a qué, t
 
 Pausar un módulo que maneja fondos es `ADMIN` en ambos modos. `Marketplace`, `CommerceDisputes` y `HousingManager` se pueden pausar; `ProjectFactory` no (no maneja fondos).
 
+## Verificación de trabajo y jurados
+
+Se despliegan por comunidad con la capa de verificación. Tomado de los contratos:
+
+| Módulo | `ADMIN` | Rol dedicado | Abierto a cualquier wallet o parte |
+| --- | --- | --- | --- |
+| `Engagements` | `updateContracts`, `setVerificationAction`, `setJuryRandomness` | `ENGAGEMENTS_JURY_ASSIGNER_ROLE` (24) para `assignJury`, en manos de JuryRandomness | `submit`, `submitAppeal` (el participante), `verify` y `voteAppeal` (jurados asignados), `resolveExpired`, `resolveExpiredAppeal`, `finalizeVerification`, `retryFraudReport`, `claimVerificationCredit` (un jurado que votó como el resultado final) |
+| `VerifierManager` | ninguno | `VERIFIER_MANAGER_CALLER_ROLE` (15) para `freezeJury`, `drawJury` y `reportFraud`, en manos de Engagements | solo vistas |
+| `JuryRandomness` | ninguno | `JURY_RANDOMNESS_CALLER_ROLE` (23) para `request`, en manos de Engagements | `rawFulfillRandomWords` (solo el Wrapper), `finishAssignment` (cualquiera) |
+
+Un JuryRandomness reemplazado conserva el rol 24 hasta que ninguna de sus solicitudes esté en espera. Ver [JuryRandomness](../contracts/JuryRandomness.md).
+
 ## Ofertas de trabajo
 
 Se despliega por comunidad con la capa de coordinación. La columna `ADMIN` se toma de `access-matrix.json`; el resto, del contrato:

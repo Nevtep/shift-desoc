@@ -77,7 +77,7 @@ Events: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFina
 ## 🔗 Integration Points
 
 - **VerifierPowerToken1155**: mint/burn authority and the canonical roster.
-- **VerifierManager**: reads `getEligibleVerifiers()` and `getVerifierStatus()` for juror draws.
+- **VerifierManager**: reads `getEligibleVerifiers()` and `getVerifierStatus()` for juror draws. It reads the list when work or an appeal is submitted: a verifier who is added, removed or banned later does not change a jury that was already requested. The number of verifiers limits the size of the panels, see [JuryRandomness](JuryRandomness.md#accepted-limits).
 - **ParamController**: `ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES` (read with `getUint256`; `0` disables a rule). These three are the only keys this contract reads. The panel-size and minimum keys `VERIFIER_PANEL_SIZE` and `VERIFIER_MIN` are not consumed by any contract: the panel size and quorum come from each ValuableAction (`panelSize`, `jurorsMin`).
 - **CommunityRegistry**: resolves the membership token whose votes weight elections.
 
@@ -111,7 +111,7 @@ verifierElection.banVerifiers(offenders, "QmDisciplinaryAction...");
 
 1. As admin/timelock call `addVerifier(newWallet, 1, "qm...")` (or `adjustVerifierPower(newWallet, 100, "qm...")`).
 2. `getVerifierSet()`, `getEligibleVerifiers()`, `getCommunityStats()` here and `getCommunityVerifiers(0,50)` on the VPT all list `newWallet`; totals equal `vpt.totalSupply()`.
-3. Submit engagements until the wallet is selected as juror (or panel size equals the eligible count).
+3. Submit engagements until the wallet is selected as juror (or panel size equals the eligible count). Each submission pays its draw in the native currency.
 4. `removeVerifier(newWallet, "qm...")` removes it from all views; ban then unban then re-grant restores it only after the re-grant.
 
 ---

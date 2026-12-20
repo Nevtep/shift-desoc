@@ -50,7 +50,8 @@
 - [Engagements.md](./contracts/Engagements.md) — Flujo de verificación de compromisos de trabajo
 - [VerifierPowerToken1155.md](./contracts/VerifierPowerToken1155.md) — Selección democrática de verificadores
 - [VerifierElection.md](./contracts/VerifierElection.md) — Gobernanza y elecciones de verificadores
-- [VerifierManager.md](./contracts/VerifierManager.md) — Selección de jurados M-de-N
+- [VerifierManager.md](./contracts/VerifierManager.md) — Candidatos y sorteo de cada jurado M-de-N
+- [JuryRandomness.md](./contracts/JuryRandomness.md) — Número aleatorio de cada jurado, de Chainlink VRF
 - [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Tokens Soulbound multi-tipo (5 tipos)
 - [CredentialManager.md](./contracts/CredentialManager.md) — Emisión de certificaciones
 - [PositionManager.md](./contracts/PositionManager.md) — Ciclo de vida de posiciones
@@ -93,8 +94,9 @@
 1. [ValuableActionRegistry.md](./contracts/ValuableActionRegistry.md) — Definiciones de tipos de trabajo
 2. [Engagements.md](./contracts/Engagements.md) — Flujo de verificación de compromisos
 3. [VerifierManager.md](./contracts/VerifierManager.md) — Selección de jurados
-4. [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Emisión de SBT (5 tipos)
-5. [WorkOffers.md](./contracts/WorkOffers.md) — Pago de trabajo puntual
+4. [JuryRandomness.md](./contracts/JuryRandomness.md) — Cómo se sortea y se paga un jurado
+5. [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — Emisión de SBT (5 tipos)
+6. [WorkOffers.md](./contracts/WorkOffers.md) — Pago de trabajo puntual
 
 ### Gestionando Certificaciones y Posiciones
 1. [CredentialManager.md](./contracts/CredentialManager.md) — Flujo de certificaciones
@@ -122,7 +124,7 @@
 |------|-----------|
 | **Infraestructura core** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions |
 | **Gobernanza** | ShiftGovernor (multi-opción nativa), MembershipTokenERC20Votes, TimelockController |
-| **Verificación y reputación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
+| **Verificación y reputación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, JuryRandomness, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
 | **Económica** | PositionSanctions, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
 | **Comercio y coordinación** | RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers |
 

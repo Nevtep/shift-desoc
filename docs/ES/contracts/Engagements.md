@@ -59,9 +59,9 @@ El remitente se almacena como `participant`.
 
 ### Envío de compromisos
 
-#### `submit(uint256 typeId, string calldata evidenceCID)`
+#### `submit(uint256 typeId, string calldata evidenceCID)` (payable)
 
-**Propósito**: Los participantes envían evidencia del trabajo completado para su verificación.
+**Propósito**: Los participantes envían evidencia del trabajo completado para su verificación, y pagan el sorteo de su jurado.
 
 **Proceso detallado**:
 
@@ -104,13 +104,18 @@ El remitente se almacena como `participant`.
 
    Cualquiera puede enviar; no existe una compuerta de fundador ni de moderador para el envío.
 
-3. **Bloque semilla comprometido** (SHI-190): `submit` no sortea el jurado. Almacena `jurySeedBlock = block.number + JUROR_SEED_DELAY` (2) y emite `JurySeedCommitted(engagementId, seedBlock)`. El compromiso permanece en `Pending` sin jurados.
+   `verifyDeadline` limita cuánto espera el trabajo a su jurado. Empieza de nuevo cuando se asigna el jurado.
 
-4. **Sorteo del jurado** (`selectJurors(engagementId)`, sin permisos): una vez que `block.number > jurySeedBlock`, cualquiera puede llamarla. La semilla es `keccak256(blockhash(jurySeedBlock), engagementId, communityId)` y se pasa a `VerifierManager.selectJurors`, que excluye al participante y aplica la ponderación de la comunidad. La ventana de verificación (`verifyDeadline`) se reinicia en este momento y se emite `JurorsAssigned`.
+3. **Se pide y se paga el sorteo**: `submit` es payable. En la misma transacción fija los candidatos en VerifierManager, pide un número aleatorio a [JuryRandomness](JuryRandomness.md) y lo paga en la moneda nativa de la red con lo que envió quien llama. Nadie necesita LINK.
 
-   - El remitente no puede conocer `blockhash(jurySeedBlock)` al enviar, y quien llama a `selectJurors` no puede cambiarlo, por lo que nadie puede predecir ni reintentar hasta obtener un jurado conveniente.
-   - Si el bloque semilla tiene más de 256 bloques de antigüedad, su hash no está disponible; la llamada vuelve a armar el compromiso (nuevo `JurySeedCommitted`) en lugar de sortear.
-   - Confianza residual: el secuenciador/proponente L2 que produce el bloque semilla. Un VRF la eliminaría con un costo por solicitud; el esquema de comprometer sobre un bloque futuro cuesta una transacción adicional y ninguna dependencia externa.
+   - Lo que se envió por encima del precio vuelve a quien llama. Una wallet de contrato que no puede recibirlo tiene que enviar el precio exacto (si no, `RefundFailed`).
+   - Si el pago no alcanza revierte con `InsufficientPayment(required)`. `juryPrice(typeId, gasPrice)` da el precio antes de enviar.
+   - Con muy pocos verificadores, o demasiados para el tamaño del panel, revierte y nadie paga.
+   - Emite `EngagementSubmitted` y `JuryRequested(engagementId, 0, requestId, randomness, price)`. El compromiso permanece en `Pending` sin jurados.
+
+4. **Se asigna el jurado** (`assignJury`, solo JuryRandomness): cuando llega el número, VerifierManager sortea el jurado y se emite `JurorsAssigned`. El tiempo para votar empieza en ese momento. Ninguna persona envía esta transacción: la envía el proveedor del número aleatorio.
+
+   Si la asignación falla, el número queda guardado y cualquiera puede llamar a `JuryRandomness.finishAssignment(requestId)`. Si el número nunca llega, `resolveExpired` cierra el trabajo como rechazado después de su tiempo, y el participante puede apelar pagando otro sorteo. Ver [JuryRandomness](JuryRandomness.md#cuando-algo-se-demora-o-falla).
 
 ### Proceso de verificación
 
@@ -118,7 +123,7 @@ El remitente se almacena como `participant`.
 
 **Propósito**: Los jurados asignados evalúan la evidencia y emiten sus votos.
 
-**Reglas**: solo un jurado asignado (nunca el participante), una vez cada uno, antes de `verifyDeadline`, y solo mientras el compromiso no esté resuelto. El quórum es el `jurorsMin` que tenía la acción cuando se sorteó el panel, guardado como `approvalsRequired`; una actualización posterior de la acción solo se aplica a los paneles sorteados después (SHI-343). `approvalsRequired` aprobaciones lo aprueban; `jurors.length - approvalsRequired + 1` rechazos lo rechazan.
+**Reglas**: solo un jurado asignado (nunca el participante), una vez cada uno, antes de `verifyDeadline`, y solo mientras el compromiso no esté resuelto. El quórum es el `jurorsMin` que tenía la acción cuando se envió el trabajo, guardado como `approvalsRequired`. Una actualización posterior de la acción solo se aplica al trabajo enviado después. `approvalsRequired` aprobaciones lo aprueban; `jurors.length - approvalsRequired + 1` rechazos lo rechazan.
 
 ```solidity
 uint32 requiredApprovals = engagement.approvalsRequired;
@@ -165,9 +170,9 @@ El rechazo no activa ningún enfriamiento. El interruptor de pausa del registro 
 
 ### Envío de la apelación
 
-#### `submitAppeal(uint256 engagementId, string calldata reason)`
+#### `submitAppeal(uint256 engagementId, string calldata reason)` (payable)
 
-**Propósito**: Permite al participante impugnar un compromiso rechazado.
+**Propósito**: Permite al participante impugnar un compromiso rechazado. El participante paga el sorteo del jurado de la apelación en la misma transacción, como en `submit`.
 
 **Reglas**: solo el participante, el compromiso debe estar `Rejected`, motivo no vacío, una apelación por compromiso, dentro de `APPEAL_WINDOW` (7 días desde `resolvedAt`). Todo rechazo puede apelarse; no existe un interruptor de revocabilidad por acción. Los detalles están en "Resolución de la apelación" más abajo.
 
@@ -203,11 +208,6 @@ if (block.timestamp > engagement.verifyDeadline)
 
 ## 📊 Arquitectura de datos y almacenamiento
 
-### Indexación eficiente
-
-```solidity
-```
-
 ### Arquitectura orientada a eventos
 
 Todos los cambios de estado importantes emiten eventos para:
@@ -222,15 +222,27 @@ Todos los cambios de estado importantes emiten eventos para:
 ### Integración con VerifierManager
 
 ```solidity
-// Sorteo del jurado (selectJurors sin permisos en Engagements; se excluye al participante)
-IVerifierManager(verifierManager).selectJurors(engagementId, panelSize, seed, false, participant)
-// Panel de apelación
-IVerifierManager(verifierManager).selectJurorsExcluding(2**128 + appealId, panelSize, seed, false, excluded)
+// Al enviar: fijar los candidatos del jurado, o del panel de apelación (id 2**128 + appealId)
+IVerifierManager(verifierManager).freezeJury(selectionId, panelSize, excluded)
+// Cuando llega el número aleatorio: sortear entre esos candidatos
+IVerifierManager(verifierManager).drawJury(selectionId, number)
 // Reporte de voto incorrecto una vez que el resultado es definitivo
 IVerifierManager(verifierManager).reportFraud(selectionId, offenders, evidenceCID)
 ```
 
-No existe un callback de actualización de desempeño. Que la selección sea ponderada o no lo decide el parámetro de comunidad `USE_VPT_WEIGHTING`.
+No existe un callback de actualización de desempeño. Que la selección sea ponderada o no lo decide el parámetro de comunidad `USE_VPT_WEIGHTING`, leído cuando se envía el trabajo o la apelación.
+
+### Integración con JuryRandomness
+
+```solidity
+// Al enviar: precio y solicitud, con el pago exacto
+IJuryRandomness(juryRandomness).price(callbackGas)
+IJuryRandomness(juryRandomness).request{value: price}(selectionId, callbackGas)
+// JuryRandomness vuelve a llamar con el número (ENGAGEMENTS_JURY_ASSIGNER_ROLE)
+assignJury(selectionId, number)
+```
+
+`juryCallbackGas(candidates, panelSize)` calcula el gas que necesita la respuesta. Sin un proveedor configurado, `submit` y `submitAppeal` revierten con `JuryRandomnessUnavailable`.
 
 ### Integración con ValuableActionRegistry
 
@@ -277,6 +289,7 @@ Todas las funciones restringidas están protegidas por el AccessManager (`ADMIN`
 
 - `updateContracts(verifierManager, valuableActionSBT)` (la dirección cero mantiene el valor actual; `actionRegistry` y `communityId` son inmutables)
 - `setVerificationAction(actionId)` para designar la ValuableAction que acredita a los verificadores (0 la desactiva)
+- `setJuryRandomness(newRandomness)` para cambiar la fuente de números aleatorios (evento `JuryRandomnessSet`). Los números ya pedidos llegan por el contrato que usaron, mientras este conserve su rol
 
 Este contrato no tiene "ajustes de parámetros de emergencia"; los parámetros de verificación viven en cada ValuableAction y en ParamController.
 
@@ -287,19 +300,19 @@ El contrato Engagements representa el núcleo operativo del sistema de verificac
 ## Resolución de la apelación (SHI-131)
 
 - **Quién/cuándo**: solo el participante, una vez por compromiso, para un compromiso `Rejected` (incluido uno rechazado por `resolveExpired`), dentro de `APPEAL_WINDOW` (7 días desde `resolvedAt`). Los compromisos Approved/Pending no son apelables.
-- **Panel**: `submitAppeal` compromete un bloque semilla como el jurado original (SHI-190); la función sin permisos `selectAppealJurors(appealId)` sortea un **panel nuevo** del `panelSize` de la acción mediante `VerifierManager.selectJurorsExcluding`, excluyendo al participante y a todos los jurados originales (almacenado bajo `2^128 + appealId` para que nunca colisione con los ids de compromisos). El quórum es el `jurorsMin` de la acción en el momento del sorteo, guardado en la apelación como `approvalsRequired`; la ventana de votación es el `verifyWindow` de la acción, que comienza en el sorteo. Emite `AppealJurorsAssigned`.
+- **Panel**: `submitAppeal` es payable: pide el número aleatorio de un **panel nuevo** del `panelSize` de la acción, igual que `submit` (`JuryRequested` con el `appealId`). El panel excluye al participante y a todos los jurados originales, y se guarda bajo `2^128 + appealId`, por lo que nunca colisiona con los ids de compromisos. El tamaño del panel, el quórum (`jurorsMin`, guardado como `approvalsRequired`) y el tiempo para votar (`verifyWindow`) son los de la acción cuando se envía la apelación. El tiempo para votar empieza cuando se asigna el panel (`AppealJurorsAssigned`).
 - **Votos**: `voteAppeal(appealId, approve)` (solo jurados asignados a la apelación, un voto cada uno, `AppealVoted`). `approvalsRequired` aprobaciones resuelven la apelación como `Approved`; `panel - approvalsRequired + 1` rechazos la resuelven como `Rejected`. `resolveExpiredAppeal` cierra como `Rejected` una apelación que superó su plazo.
-- **Sin panel sorteado**: si el panel nunca se sortea (por ejemplo, porque no hay suficientes verificadores elegibles), cualquiera puede llamar a `resolveExpiredAppeal` una vez que pasó más de `APPEAL_WINDOW` (7 días) desde el `createdAt` de la apelación. La apelación se cierra como `Rejected`, el rechazo original se mantiene y el resultado es definitivo. Antes de eso revierte con `AppealPanelNotDrawn`. El panel todavía puede sortearse después de los 7 días mientras nadie haya cerrado la apelación; una vez sorteado, solo se aplica su plazo de votación. Este cierre no es un rechazo por quórum, y no se reporta a ningún jurado de apelación porque no hay ninguno.
+- **Sin panel asignado**: si el número nunca llega, cualquiera puede llamar a `resolveExpiredAppeal` una vez que pasó más de `APPEAL_WINDOW` (7 días) desde el `createdAt` de la apelación. La apelación se cierra como `Rejected`, el rechazo original se mantiene y el resultado es definitivo. Antes de eso revierte con `AppealPanelNotDrawn`. El panel todavía puede asignarse después de los 7 días mientras nadie haya cerrado la apelación; una vez asignado, solo se aplica su plazo de votación. Este cierre no es un rechazo por quórum, y no se reporta a ningún jurado de apelación porque no hay ninguno. Si hay muy pocos verificadores para un panel nuevo, `submitAppeal` revierte: la apelación no se crea y se puede enviar de nuevo dentro de los 7 días.
 - **Resultado**: una victoria mueve el compromiso de `Rejected -> Approved` con los mismos efectos que una aprobación normal (recompensa de membresía, enfriamiento, SBT tipado; `_applyApprovalEffects` compartido), emite `EngagementResolved(Approved)` y luego `AppealResolved(appealId, Approved)`. Una derrota es definitiva (`AppealResolved(.., Rejected)`). La doble resolución revierte.
 - **Jurados originales**: el reporte de voto incorrecto ya no se hace en la primera resolución. Ocurre en `finalizeVerification` una vez que el resultado es definitivo, de modo que los jurados que tenían razón tras un veredicto revertido nunca son reportados (ver más abajo).
-- **Cableado**: `selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` debe concederse a `VERIFIER_MANAGER_CALLER_ROLE`; figura en `apps/web/lib/deploy/access-matrix.json`, que consumen los scripts de despliegue y el asistente.
+- **Roles**: Engagements tiene `VERIFIER_MANAGER_CALLER_ROLE` (15) para fijar y sortear el panel y `JURY_RANDOMNESS_CALLER_ROLE` (23) para pedir el número; JuryRandomness tiene `ENGAGEMENTS_JURY_ASSIGNER_ROLE` (24) para asignarlo. Ver la [Matriz función-rol de acceso](../guides/Access-Role-Matrix.md).
 - **Lectura**: `getAppeal(appealId)`, `appealOf(engagementId)`.
 
 ## Tiempo de verificación y no participación (SHI-133)
 
 - **No participación** = un jurado asignado que nunca votó antes de `verifyDeadline`. Cuando `resolveExpired` cierra un compromiso, cada jurado silencioso recibe `nonParticipationCount[juror]++` y el compromiso emite `JurorsNonParticipation(engagementId, jurors)` (indexado como decisión `NO_VOTE`). Las resoluciones por quórum no registran a nadie: los jurados que no tuvieron oportunidad de votar no son penalizados. El registro es visibilidad para la revisión de la gobernanza; no hay penalización automática (el voto incorrecto se gestiona mediante `finalizeVerification`).
 - **Aprobaciones parciales al vencimiento** se reflejan en el registro (`approvalsCount`/`rejectionsCount` en `EngagementResolved`) pero no en el resultado: sin quórum el compromiso queda `Rejected` y el participante puede apelar (SHI-131).
-- **`assignJurors` eliminada**: no tenía llamadores y un panel reemplazado menor que `jurorsMin` provocaría un underflow en `verify`. El panel solo lo establece `selectJurors`, que hace cumplir `jurorsMin`.
+- **El panel solo lo establece `assignJury`**, que comprueba que tenga al menos las aprobaciones necesarias.
 
 ## Los resultados son definitivos
 

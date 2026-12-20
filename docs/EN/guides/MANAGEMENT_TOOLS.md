@@ -362,6 +362,8 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:timelock renounce admin
 
 # System Management CLI
 
+> **Not available.** `package.json` has no `manage` command, and the script behind it is in `scripts/legacy/`. Use the Manager or `cast`. To submit work and pay the draw of its jury, see [section 2.7 of the validation runbook](BaseSepolia-Admin-Validation-Runbook.md#27-test-a-jury-draw).
+
 **Script:** `scripts/manage-system.ts`
 
 **Package shortcuts:** `pnpm manage`, `pnpm status`

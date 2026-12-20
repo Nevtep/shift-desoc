@@ -77,7 +77,7 @@ Eventos: `ElectionCreated`, `CandidateApplied`, `ElectionVoteCast`, `ElectionFin
 ## 🔗 Puntos de integración
 
 - **VerifierPowerToken1155**: autoridad de mint/burn y padrón canónico.
-- **VerifierManager**: lee `getEligibleVerifiers()` y `getVerifierStatus()` para los sorteos de jurados.
+- **VerifierManager**: lee `getEligibleVerifiers()` y `getVerifierStatus()` para los sorteos de jurados. Lee la lista cuando se envía un trabajo o una apelación: un verificador que se agrega, se elimina o se bloquea después no cambia un jurado que ya se pidió. La cantidad de verificadores limita el tamaño de los paneles, ver [JuryRandomness](JuryRandomness.md#límites-aceptados).
 - **ParamController**: `ELECTION_MAX_SEATS`, `ELECTION_MIN_WINDOW`, `ELECTION_MIN_CANDIDATE_VOTES` (se leen con `getUint256`; `0` desactiva una regla). Estas tres son las únicas claves que lee este contrato. Las claves de tamaño de panel y mínimo, `VERIFIER_PANEL_SIZE` y `VERIFIER_MIN`, no las consume ningún contrato: el tamaño del panel y el quórum provienen de cada ValuableAction (`panelSize`, `jurorsMin`).
 - **CommunityRegistry**: resuelve el token de membresía cuyos votos ponderan las elecciones.
 
@@ -111,7 +111,7 @@ verifierElection.banVerifiers(offenders, "QmDisciplinaryAction...");
 
 1. Como admin/timelock, llamar a `addVerifier(newWallet, 1, "qm...")` (o `adjustVerifierPower(newWallet, 100, "qm...")`).
 2. `getVerifierSet()`, `getEligibleVerifiers()`, `getCommunityStats()` aquí y `getCommunityVerifiers(0,50)` en el VPT listan todos a `newWallet`; los totales igualan `vpt.totalSupply()`.
-3. Enviar engagements hasta que la billetera sea seleccionada como jurado (o hasta que el tamaño del panel iguale la cantidad de elegibles).
+3. Enviar engagements hasta que la billetera sea seleccionada como jurado (o hasta que el tamaño del panel iguale la cantidad de elegibles). Cada envío paga su sorteo en la moneda nativa.
 4. `removeVerifier(newWallet, "qm...")` la elimina de todas las vistas; bloquear, luego desbloquear y volver a otorgar poder la restablece solo después de volver a otorgarlo.
 
 ---

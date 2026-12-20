@@ -28,7 +28,7 @@ All community routes are scoped by `:communityId` (the on-chain community id).
 | Membership and credentials | `GET /communities/:communityId/members`, `.../members/:account`, `.../invites`, `.../credentials`, `.../credential-applications`, `.../credential-courses`, `.../credentials/readiness` |
 | Roles and positions | `GET /communities/:communityId/roles`, `.../positions`, `.../position-types`, `.../position-applications`, `.../positions/readiness` |
 | Valuable actions | `GET /communities/:communityId/valuable-actions`, `.../valuable-actions/:actionId`, `.../valuable-actions/:actionId/authority`, `.../valuable-actions/readiness` |
-| Engagements | `GET /engagements`, `GET /engagements/:id`, `GET /communities/:communityId/engagements/readiness`, `.../engagements/:engagementId/jury`, `.../appeals/:appealId`, `.../verification-events` |
+| Engagements | `GET /engagements`, `GET /engagements/:id`, `GET /communities/:communityId/engagements/readiness`, `.../engagements/:engagementId/jury`, `.../appeals/:appealId`, `.../jury-requests`, `.../verification-events` |
 | Verifiers | `GET /communities/:communityId/verifiers`, `.../verifiers/:address`, `.../verifiers/readiness`, `.../elections`, `.../verifier-set-updates`, `.../fraud-reports`, `GET /verifiers/:address/reputation` |
 | Profile and reputation | `GET /communities/:communityId/members/:address/sbts`, `GET /wallets/:address/sbts`, `GET /wallets/:address/reputation` |
 | Cohorts and investors | `GET /communities/:communityId/cohorts`, `.../cohorts/:cohortId`, `.../investments?investor=`, `.../investor-approvals?kind=&target=` |
@@ -60,9 +60,41 @@ async function getCohorts(communityId: number) {
 }
 ```
 
+### Jury draws
+
+The indexer keeps one record per requested jury. It is served as `juryRequest` by `GET /engagements`, `GET /engagements/:id` (also in each of its `appeals`), `GET /communities/:communityId/engagements/:engagementId/jury` and `GET /communities/:communityId/appeals/:appealId`. It is `null` for a jury without a request.
+
+`GET /communities/:communityId/jury-requests?status=&limit=&offset=` lists them, newest first, as `{ communityId, items, nextOffset }`. An unknown `status` returns `400`.
+
+| Field | Meaning |
+|---|---|
+| `engagementId`, `appealId` | What the jury is for. `appealId` is `null` for the first jury |
+| `communityId`, `engagementsAddress` | Community, and the Engagements contract that asked |
+| `status` | `WAITING_NUMBER`, `NUMBER_RECEIVED`, `ASSIGNED` or `CLOSED_WITHOUT_JURY` |
+| `randomness`, `requestId` | JuryRandomness contract that was used, and the id of the request in it |
+| `price` | What was paid, in wei |
+| `requestedAt`, `requestedAtBlock`, `requestTxHash` | When and where it was requested |
+| `numberReceivedAt` | When the number arrived |
+| `assignedAt`, `assignedTxHash` | When and where the jury was assigned |
+| `resolvedAt` | When the work or the appeal was closed |
+
+`NUMBER_RECEIVED` means that anyone can call `finishAssignment(requestId)` on `randomness`. `CLOSED_WITHOUT_JURY` means that the work or the appeal was closed before it had a jury.
+
 ## Contracts
 
 Every call below goes through the community's own deployed instance. Resolve module addresses from `CommunityRegistry` (see [CommunityRegistry](../contracts/CommunityRegistry.md)); do not hardcode them. Functions marked `ADMIN` are gated by the community's AccessManager `ADMIN_ROLE` (see the [Access Role Matrix](Access-Role-Matrix.md)); in a Governance-managed community they run through a governance proposal, and in an Admin-managed community the admin calls them directly. Functions marked with a dedicated role are module-to-module calls: that role is granted to a contract at deploy (for example `REVENUE_ROUTER_DISTRIBUTOR_ROLE` to the Marketplace), not to people, and they are not an integration or proposal surface.
+
+### Engagements
+
+| Function | Access | Purpose |
+|---|---|---|
+| `juryPrice(typeId, gasPrice)` | view | Price of the draw of the jury, in the native currency, at a gas price. Use the gas price you will send and add a margin. |
+| `submit(typeId, evidenceCID)` (payable) | any wallet | Submits work and pays the draw. The excess comes back in the same transaction. |
+| `submitAppeal(engagementId, reason)` (payable) | participant | Appeals a rejection within 7 days and pays the draw of a new jury. |
+| `verify(engagementId, approve)`, `voteAppeal(appealId, approve)` | assigned jurors | Vote. |
+| `resolveExpired(engagementId)`, `resolveExpiredAppeal(appealId)` | any wallet | Close what ran out of time. |
+
+`InsufficientPayment(required)` gives the exact price. `RefundFailed` means the caller cannot receive the excess: send the exact price. `JuryRandomness.finishAssignment(requestId)` is open to any wallet. See [Engagements](../contracts/Engagements.md) and [JuryRandomness](../contracts/JuryRandomness.md).
 
 ### InvestmentCohortManager
 
