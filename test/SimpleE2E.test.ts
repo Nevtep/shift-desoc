@@ -81,8 +81,8 @@ describe("Simple E2E Test - Base Sepolia", function () {
       "   └── Proposal threshold:",
       ethers.formatEther(proposalThreshold),
     );
-    console.log("   └── Voting delay:", votingDelay.toString(), "blocks");
-    console.log("   └── Voting period:", votingPeriod.toString(), "blocks");
+    console.log("   └── Voting delay:", votingDelay.toString(), "seconds");
+    console.log("   └── Voting period:", votingPeriod.toString(), "seconds");
 
     expect(votingDelay).to.be.gt(0);
     expect(votingPeriod).to.be.gt(0);

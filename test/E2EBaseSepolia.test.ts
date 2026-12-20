@@ -362,13 +362,12 @@ describe("E2E Tests - Base Sepolia Deployed Contracts", function () {
       console.log(
         "⏳ Waiting for voting delay:",
         votingDelay.toString(),
-        "blocks",
+        "seconds",
       );
 
-      // Mine blocks to reach voting period
-      for (let i = 0; i < Number(votingDelay) + 1; i++) {
-        await ethers.provider.send("evm_mine", []);
-      }
+      // Move time forward to open the vote
+      await ethers.provider.send("evm_increaseTime", [Number(votingDelay) + 1]);
+      await ethers.provider.send("evm_mine", []);
 
       // Cast votes (3 for, 1 against, 1 abstain)
       await governor.connect(user1).castVote(proposalId, 1); // For
@@ -381,9 +380,8 @@ describe("E2E Tests - Base Sepolia Deployed Contracts", function () {
 
       // Wait for voting period to end
       const votingPeriod = await governor.votingPeriod();
-      for (let i = 0; i < Number(votingPeriod) + 1; i++) {
-        await ethers.provider.send("evm_mine", []);
-      }
+      await ethers.provider.send("evm_increaseTime", [Number(votingPeriod) + 1]);
+      await ethers.provider.send("evm_mine", []);
 
       // Check proposal state
       const state = await governor.state(proposalId);
