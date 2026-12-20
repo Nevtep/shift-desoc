@@ -54,6 +54,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   const [mintInput, setMintInput] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [acceptNoWorkOffers, setAcceptNoWorkOffers] = useState(false);
+  const [acceptNoArbitrators, setAcceptNoArbitrators] = useState(false);
   const [running, setRunning] = useState(false);
   const [queue, setQueue] = useState<HandoffStep[]>([]);
   const [statuses, setStatuses] = useState<Partial<Record<HandoffStepId, StepStatus>>>({});
@@ -112,6 +113,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
     setConfirmation("");
     setMintInput("");
     setAcceptNoWorkOffers(false);
+    setAcceptNoArbitrators(false);
     setQueue([]);
     setStatuses({});
     setTxHashes([]);
@@ -130,7 +132,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
 
   const mintAmount = parseMint(mintInput);
   const needsMint = state ? state.totalSupply === 0n : false;
-  const options = { mintAmount: needsMint ? mintAmount : undefined, acceptNoWorkOffers };
+  const options = { mintAmount: needsMint ? mintAmount : undefined, acceptNoWorkOffers, acceptNoArbitrators };
   const preconditions = state ? evaluatePreconditions(state, options) : null;
   const plannedSteps = state ? buildHandoffSteps(state, options) : [];
   const phase = state ? getHandoffPhase(state) : null;
@@ -156,7 +158,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
       setRunning(false);
       return;
     }
-    const freshOptions = { mintAmount: fresh.totalSupply === 0n ? mintAmount : undefined, acceptNoWorkOffers };
+    const freshOptions = { mintAmount: fresh.totalSupply === 0n ? mintAmount : undefined, acceptNoWorkOffers, acceptNoArbitrators };
     if (!evaluatePreconditions(fresh, freshOptions).canStart) {
       setRunning(false);
       return;
@@ -261,18 +263,27 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
                 </li>
               ))}
             </ul>
-            {phase !== "governance_managed" && preconditions?.items.some((item) => item.id === "workOffersUnverified") ? (
-              <label className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={acceptNoWorkOffers}
-                  onChange={(e) => setAcceptNoWorkOffers(e.target.checked)}
-                  disabled={running}
-                />
-                <span>{t.acceptNoWorkOffers}</span>
-              </label>
-            ) : null}
+            {phase !== "governance_managed"
+              ? (
+                  [
+                    ["workOffersUnverified", acceptNoWorkOffers, setAcceptNoWorkOffers, t.acceptNoWorkOffers],
+                    ["arbitratorUnset:", acceptNoArbitrators, setAcceptNoArbitrators, t.acceptNoArbitrators],
+                  ] as const
+                )
+                  .filter(([id]) => preconditions?.items.some((item) => item.id.startsWith(id)))
+                  .map(([id, accepted, setAccepted, label]) => (
+                    <label key={id} className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={accepted}
+                        onChange={(e) => setAccepted(e.target.checked)}
+                        disabled={running}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))
+              : null}
           </section>
 
           <section className="card-tight space-y-2">

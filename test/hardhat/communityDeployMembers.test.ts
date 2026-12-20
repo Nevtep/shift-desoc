@@ -7,7 +7,6 @@ import {
   CommunityStackAddresses,
   defaultCommunityDeployConfig,
   deployCommunityStack,
-  handoffCommunityToGovernance,
   mintFounderTokens,
   ensureCommunityMembers,
   verifyCommunityDeployment,
@@ -112,12 +111,13 @@ describe("Community member backfill (SHI-236)", function () {
       allowLegacyEoaTreasury: true,
       initialMembershipTokens: FOUNDER_TOKENS,
     };
-    const { communityId, addresses: deployed } = await deployCommunityStack(config);
-    // Simulate a community deployed before SHI-236 (so without MembershipInvites or WorkOffers either): handoff without member bootstrap.
-    const addresses = { ...deployed, membershipInvites: "", workOffers: "" };
+    const { addresses } = await deployCommunityStack(config);
+    // Simulate a community handed off before SHI-236, without member bootstrap. The handoff now refuses that, so only the
+    // authority is moved here.
     await mintFounderTokens(addresses, deployer.address, FOUNDER_TOKENS);
-    await handoffCommunityToGovernance(addresses, communityId);
-    void communityId;
+    const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+    await (await accessManager.grantRole(0n, addresses.timelock, 0)).wait();
+    await (await accessManager.revokeRole(0n, deployer.address)).wait();
 
     const proposal = await buildMemberBackfillProposal(addresses, [deployer.address], deployer.address);
     // defineCourse + grant approver + grantCredential + revoke approver

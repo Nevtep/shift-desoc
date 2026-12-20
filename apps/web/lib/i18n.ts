@@ -121,7 +121,7 @@ const dictionaries = {
         nonce: "La billetera tiene una transaccion pendiente o repetida. Espera a que se confirme y usa Reanudar.",
         chainMismatch: "Tu billetera esta en otra red. Cambia a Base Sepolia y usa Reanudar.",
         communityIdTaken:
-          "Los contratos de este despliegue se crearon para un numero de comunidad que no es el suyo: otra comunidad se registro antes con ese numero. Frenamos antes de darles permisos o dinero. Esos contratos no se pueden reutilizar: hay que volver a desplegar todas las capas. Usa \"Empezar de nuevo\".",
+          "Los contratos de este despliegue se crearon para un numero de comunidad que figura como de otra: parece que otra comunidad se registro antes con ese numero. Este intento no movio permisos ni dinero. Primero usa \"Reanudar\", por si la red respondio con datos atrasados. Solo si vuelve a decir lo mismo, usa \"Empezar de nuevo\" para desplegar todas las capas otra vez, y no envies dinero a estos contratos.",
         generic: "Ocurrio un error. Corrige el problema y usa Reanudar para continuar.",
         details: "Detalles tecnicos",
         copy: "Copiar",
@@ -977,7 +977,7 @@ const dictionaries = {
         nonce: "Your wallet has a pending or repeated transaction. Wait for it to confirm and use Resume.",
         chainMismatch: "Your wallet is on another network. Switch to Base Sepolia and use Resume.",
         communityIdTaken:
-          "The contracts of this deployment were built for a community number that is not theirs: another community registered with that number first. We stopped before giving them any role or money. Those contracts cannot be reused: every layer must be deployed again. Use \"Start over\".",
+          "The contracts of this deployment were built for a community number that appears to belong to another one: it seems another community registered with it first. This attempt moved no role or money. Use \"Resume\" first, in case the network answered with old data. Only if it says the same again, use \"Start over\" to deploy every layer again, and send no money to these contracts.",
         generic: "An error occurred. Fix the issue and use Resume to continue.",
         details: "Technical details",
         copy: "Copy",

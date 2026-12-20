@@ -5,10 +5,11 @@ import {
   CommunityDeployConfig,
   defaultCommunityDeployConfig,
   deployCommunityStack,
+  handoffCommunityToGovernance,
   verifyCommunityDeployment,
   wireCommunityRoles,
 } from "../../scripts/hardhat/community-deploy-lib";
-import { SafeInfra, buildSetupData, execAsOwner, installTreasuryGuard, predictSafeAddress, provisionTreasurySafe, treasurySaltNonce } from "../../scripts/hardhat/safe-provisioning";
+import { SafeInfra, buildSetupData, completeSafeHandoff, execAsOwner, installTreasuryGuard, predictSafeAddress, provisionTreasurySafe, treasurySaltNonce } from "../../scripts/hardhat/safe-provisioning";
 
 const { ethers } = hre;
 const ART = "@safe-global/safe-smart-account/build/artifacts/contracts";
@@ -87,6 +88,27 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
     expect(await guard.isGovernanceState()).to.equal(true);
 
     expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
+  });
+
+  it("SHI-337: a handoff interrupted after the Safe moved, or after the timelock got ADMIN, still finishes", async function () {
+    for (const adminGranted of [false, true]) {
+      const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: FOUNDER_TOKENS, handoffToGovernance: false });
+      await wireCommunityRoles(communityId, addresses, config);
+      const [signer] = await ethers.getSigners();
+      await completeSafeHandoff({
+        signer,
+        safe: addresses.treasurySafe!,
+        helper: addresses.safeHandoffHelper!,
+        timelock: addresses.timelock,
+        txOverrides: {},
+      });
+      if (adminGranted) {
+        const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+        await (await accessManager.grantRole(0n, addresses.timelock, 0)).wait();
+      }
+      await handoffCommunityToGovernance(addresses, communityId);
+      expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
+    }
   });
 
   describe("a treasury work offer right after the deploy (SHI-337)", function () {

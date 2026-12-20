@@ -459,7 +459,7 @@ export const roundMilestones = schema.table("round_milestones", (t) => ({
   windowEnd: t.bigint(),
   objectedWeight: t.bigint().notNull(),
   objectors: t.integer().notNull(),
-  /** Unix time the cohort majority objected; the jury must be requested within ARBITRATION_TIMEOUT. */
+  /** Unix time the cohort majority objected; the jury must be requested within ARBITRATION_REQUEST_PERIOD. */
   objectedAt: t.bigint(),
   /** Unix time it went to the jury; the jury must rule within ARBITRATION_TIMEOUT. */
   disputedAt: t.bigint(),

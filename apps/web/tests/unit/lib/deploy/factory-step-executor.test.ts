@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { encodeAbiParameters, encodeEventTopics, keccak256, stringToBytes, toFunctionSelector } from "viem";
 
@@ -1648,9 +1648,13 @@ describe("SHI-337: the modules and the registered community must have the same i
     moduleId?: (address: string) => unknown;
     moduleRegistry?: (address: string) => unknown;
     eventsFail?: boolean;
+    /** A lagging node: what it answers the first `times` reads of one function. */
+    lag?: { read: string; answer: unknown; times: number };
   };
 
   function setup(o: Chain = {}) {
+    let lagged = 0;
+    const late = (read: string) => o.lag?.read === read && lagged++ < o.lag.times;
     const ZERO = "0x0000000000000000000000000000000000000000";
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
@@ -1658,12 +1662,15 @@ describe("SHI-337: the modules and the registered community must have the same i
       getTransaction: vi.fn().mockResolvedValue({ to: ZERO }),
       getTransactionReceipt: vi.fn().mockRejectedValue(new Error("receipt not found")),
       getBlock: vi.fn(async ({ blockNumber }: { blockNumber?: bigint } = {}) => ({ number: blockNumber ?? 9n, timestamp: blockNumber ?? 9n })),
-      getContractEvents: vi.fn(async ({ args }: any) => {
+      getContractEvents: vi.fn(async ({ args, fromBlock, toBlock }: any) => {
+        if (fromBlock > 4n || toBlock < 4n) return []; // registered in block 4
         if (o.eventsFail) throw new Error("rpc down");
+        if (late("getContractEvents")) return o.lag!.answer;
         const creator = o.creator ?? DEPLOYER;
         return args.creator.toLowerCase() === creator.toLowerCase() ? [{ args: { communityId: args.communityId, creator } }] : [];
       }),
       readContract: vi.fn(async ({ address, functionName }: { address: string; functionName: string }) => {
+        if (late(functionName)) return o.lag!.answer;
         if (functionName === "nextCommunityId") return o.next ?? BUILT;
         if (functionName === "communityId") return o.moduleId ? o.moduleId(address) : BUILT;
         if (functionName === "boundCommunityId") return 0n;
@@ -1693,11 +1700,39 @@ describe("SHI-337: the modules and the registered community must have the same i
     value.steps = [{ key: step, status: "failed", expectedTxCount: 1, confirmedTxCount: txHashes.length, txHashes }];
     return value;
   }
+  let waits: { mockRestore: () => void };
   const configure = (chain: ReturnType<typeof setup>, value = session("CONFIGURE_ACCESS_PERMISSIONS")) =>
     chain.executor("CONFIGURE_ACCESS_PERMISSIONS", value, makeContext());
 
   beforeEach(() => {
     process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = "0x2000000000000000000000000000000000000002";
+    waits = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
+      queueMicrotask(run);
+      return 0;
+    }) as never);
+  });
+  afterEach(() => waits.mockRestore());
+
+  it.each([
+    ["not admin", "communityAdmins", false],
+    ["empty modules", "getCommunityModules", {}],
+    ["no creation time", "getCommunity", { createdAt: 0n }],
+    ["no event", "getContractEvents", []],
+  ])("a lagging node that first answers %s is asked again before deciding", async (_name, read, answer) => {
+    const chain = setup({ next: 7n, lag: { read, answer, times: 2 } });
+    expect((await configure(chain)).communityId).toBe(6);
+    expect(chain.sent()).not.toContain("bootstrapCommunity");
+    expect(waits).toHaveBeenCalled();
+  });
+
+  it("after the reads run out it suggests Resume first, and claims only what this attempt did", async () => {
+    const chain = setup({ next: 7n, lag: { read: "communityAdmins", answer: false, times: 99 } });
+    // an earlier attempt already finished part of the configuration
+    const message = await configure(chain, session("CONFIGURE_ACCESS_PERMISSIONS", [`0x${"1".repeat(64)}`])).then(() => "", (e: Error) => e.message);
+    expect(message).toMatch(/Use Resume first.*"Start over" only if/s);
+    expect(message).toMatch(/This attempt moved no role or money/);
+    expect(message).not.toMatch(/No role or money was moved|Resume cannot/);
+    expect(chain.sent()).toEqual([]);
   });
 
   it("a lost receipt: continues with the community this run already registered and registers no other", async () => {
@@ -1721,7 +1756,7 @@ describe("SHI-337: the modules and the registered community must have the same i
 
   it("a stranger's community: stops and sends nothing, even when it points at these modules and names this wallet admin", async () => {
     const chain = setup({ next: 7n, creator: STRANGER });
-    await expect(configure(chain)).rejects.toThrow(/Community ID mismatch.*community 6 .*layers must be deployed again/s);
+    await expect(configure(chain)).rejects.toThrow(/Community ID mismatch.*community 6 .*community first/s);
     expect(chain.sent()).toEqual([]);
   });
 

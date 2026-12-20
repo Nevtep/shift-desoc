@@ -100,7 +100,7 @@ Comunidad administrada por admin: firmar con la wallet admin (`--account <nombre
 
 Comunidad gobernada: ninguna wallet puede enviar esto; las mismas llamadas (destinos y calldata con `cast calldata`) van en una propuesta de gobernanza.
 
-Esta sección se hace antes de cualquier traspaso a gobernanza: `handoff-community-governance.ts` traspasa primero y verifica después, así que un faltante requeriría entonces una propuesta de gobernanza.
+Esta sección se hace antes de cualquier traspaso a gobernanza: `handoff-community-governance.ts` se detiene antes de su primera transacción si falta algo que VERIFY exige. Después del traspaso, corregir un faltante requiere una propuesta de gobernanza.
 
 ## 1. Chequeos por script (correr primero, todos deben pasar)
 
@@ -152,6 +152,8 @@ Traspasar más tarde una comunidad administrada por admin (acuña primero el pod
 ```bash
 INITIAL_MEMBERSHIP_TOKENS=1000000000000000000000 npx hardhat run scripts/hardhat/handoff-community-governance.ts --network base_sepolia
 ```
+
+Para una comunidad desplegada antes de que existieran MembershipInvites o WorkOffers, se agrega `ALLOW_MISSING_MODULES=true`. VERIFY informa entonces los módulos faltantes como advertencias, y cada VERIFY posterior de esa comunidad necesita la misma variable.
 
 `verify-community-deployment.ts` acepta ambas fases y rechaza estados ambiguos (que el deployer y el timelock tengan admin a la vez o ninguno, o una comunidad gobernada con supply cero).
 

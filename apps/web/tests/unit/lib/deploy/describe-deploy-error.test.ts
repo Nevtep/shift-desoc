@@ -37,11 +37,14 @@ describe("describeDeployError", () => {
     expect(detail).toMatch(/gas limit too high/);
   });
 
-  it("SHI-337: tells in both languages that the community id was taken and to start over, never to resume", () => {
+  it("SHI-337: tells in both languages to resume first and start over only if it repeats, without claiming that nothing ever moved", () => {
     for (const language of ["es", "en"] as const) {
       const { errors, startOver, resume } = getI18n(language).wizard;
       expect(errors.communityIdTaken).toContain(startOver);
-      expect(errors.communityIdTaken).not.toContain(resume);
+      expect(errors.communityIdTaken.indexOf(resume)).toBeGreaterThan(-1);
+      expect(errors.communityIdTaken.indexOf(resume)).toBeLessThan(errors.communityIdTaken.indexOf(startOver));
+      expect(errors.communityIdTaken).toMatch(/este intento|this attempt/i);
+      expect(errors.communityIdTaken).not.toMatch(/antes de darles|before giving them/);
     }
   });
 });

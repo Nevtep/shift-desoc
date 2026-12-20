@@ -120,11 +120,14 @@ export function withRegistryModules(run: CommunityBoundAddresses, registered: Re
   return addresses;
 }
 
-/** The modules of the run cannot serve the community: only deploying the layers again fixes it. */
+/**
+ * The modules of the run cannot serve the community. Earlier attempts may have given them roles, so the message speaks
+ * only of this one; every caller throws it before sending any role or money.
+ */
 export class CommunityIdMismatchError extends Error {
   constructor(reason: string) {
     super(
-      `Community ID mismatch: ${reason}. No role or money was moved. Resume cannot fix this: the contract layers must be deployed again with "Start over".`,
+      `Community ID mismatch: ${reason}. This attempt moved no role or money. Use Resume first, in case the network node was behind; deploy the contract layers again with "Start over" only if it says the same.`,
     );
     this.name = "CommunityIdMismatchError";
   }
@@ -246,19 +249,30 @@ export async function isCommunityOfThisRun(
   });
 }
 
-/** Passes only when `isCommunityOfThisRun`; otherwise the id belongs to somebody else and the run cannot continue. */
+const OWNERSHIP_READS = 4;
+const OWNERSHIP_WAIT_MS = 2_000;
+
+/**
+ * Passes only when `isCommunityOfThisRun`; otherwise the id belongs to somebody else and the run cannot continue. A node
+ * that is behind also answers "no" (not admin, no modules, no event), so it is asked again before concluding.
+ */
 export async function requireCommunityOfThisRun(client: PublicClient, run: Parameters<typeof isCommunityOfThisRun>[1]): Promise<void> {
-  let ours: boolean;
-  try {
-    ours = await isCommunityOfThisRun(client, run);
-  } catch (error) {
+  let failure: unknown;
+  for (let read = 1; read <= OWNERSHIP_READS; read += 1) {
+    try {
+      if (await isCommunityOfThisRun(client, run)) return;
+      failure = undefined;
+    } catch (error) {
+      failure = error;
+    }
+    if (read < OWNERSHIP_READS) await new Promise((resolve) => setTimeout(resolve, OWNERSHIP_WAIT_MS));
+  }
+  if (failure !== undefined) {
     throw new Error(
-      `Cannot confirm who registered community ${run.communityId}: ${error instanceof Error ? error.message : String(error)}. No role or money was moved; use Resume to try again.`,
+      `Cannot confirm who registered community ${run.communityId}: ${failure instanceof Error ? failure.message : String(failure)}. This attempt moved no role or money; use Resume to try again.`,
     );
   }
-  if (!ours) {
-    throw new CommunityIdMismatchError(
-      `the contracts of this deployment were built for community ${run.communityId} of registry ${run.communityRegistry}, but another deployment registered that community first`,
-    );
-  }
+  throw new CommunityIdMismatchError(
+    `the contracts of this deployment were built for community ${run.communityId} of registry ${run.communityRegistry}, but another deployment registered that community first`,
+  );
 }

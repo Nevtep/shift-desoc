@@ -142,6 +142,18 @@ describe("HandoffPanel", () => {
     expect((startButton() as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("SHI-337: names each unset arbitrator and starts only after accepting it", async () => {
+    h.readHandoffState.mockResolvedValue(chainState({ unsetArbitrators: ["commerce", "workOffers"] }));
+    render(<HandoffPanel communityId={7} />);
+    await screen.findByTestId("handoff-phase");
+    typeConfirmation("MOVE TO GOVERNANCE");
+    const warnings = screen.getAllByTestId("precondition").filter((li) => li.getAttribute("data-status") === "warning");
+    expect(warnings.map((li) => li.textContent)).toEqual([expect.stringMatching(/tienda|store/i), expect.stringMatching(/ofertas de trabajo|work offers/i)]);
+    expect((startButton() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /árbitro|arbitrator/i }));
+    expect((startButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("stops sending when the panel unmounts mid-run (old run token invalidated)", async () => {
     h.readHandoffState.mockResolvedValue(chainState());
     let release!: () => void;
