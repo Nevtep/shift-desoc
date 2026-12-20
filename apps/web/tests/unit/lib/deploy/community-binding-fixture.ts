@@ -48,6 +48,13 @@ export function wiredJury(run: { engagements: string; juryRandomness: string }) 
   };
 }
 
+/** SHI-348: RoleGranted events that give every role to these accounts, as both contracts emit when they are created. */
+export const grantLogs = (accounts: readonly string[]) =>
+  accounts.flatMap((account) => [
+    ...[0n, 15n, 23n, 24n].map((roleId) => ({ args: { roleId, account } })),
+    ...[0, 1, 2, 3].map((id) => ({ args: { role: `0x${String(id).repeat(64)}`, account } })),
+  ]);
+
 /** SHI-348: each role a module must hold, and what the chain answers when that grant is missing or acts with a delay. */
 export const PAIRS = MODULE_ROLE_HOLDERS.map(({ role, holder, who }) => ({ name: role, role: accessRoleId(role), holder, who }));
 export const BROKEN_PAIRS = PAIRS.flatMap((pair) => [

@@ -5,7 +5,7 @@ import { HttpRequestError, keccak256, stringToBytes, toFunctionSelector } from "
 import { getContractAddress } from "../../../../lib/contracts";
 import { readVerificationSnapshot } from "../../../../lib/deploy/onchain";
 import { evaluateVerificationSnapshot } from "../../../../lib/deploy/verification";
-import { BROKEN_PAIRS, PAIRS, wiredJury } from "./community-binding-fixture";
+import { BROKEN_PAIRS, PAIRS, wiredJury, grantLogs } from "./community-binding-fixture";
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 const REGISTRY = "0x1000000000000000000000000000000000000001";
@@ -292,7 +292,7 @@ describe("readVerificationSnapshot jury randomness (SHI-348)", () => {
       return jury(call.functionName, call.args) ?? fallback(call);
     });
     base.getBlockNumber = async () => 10n;
-    base.getContractEvents = async () => [];
+    base.getContractEvents = async () => grantLogs([addr(0x99)]);
     base.getBytecode = async () => {
       if (o.code instanceof Error) throw o.code;
       return o.code ?? `0x1234${SETTER}`;
@@ -301,7 +301,7 @@ describe("readVerificationSnapshot jury randomness (SHI-348)", () => {
   }
 
   it("finds the provider through Engagements, so the handoff page checks it without the records of the run", async () => {
-    expect(await read()).toEqual({ provider: [], network: [], roles: [], fullHistory: true });
+    expect(await read()).toEqual({ provider: [], network: [], roles: [] });
     expect((await read({ overrides: { juryRandomness: ZERO } }))?.provider).not.toEqual([]);
     expect((await read({ run: { juryRandomness: addr(0x62) } }))?.provider).not.toEqual([]);
   });
@@ -336,7 +336,7 @@ describe("SHI-348: readVerificationSnapshot access wiring", () => {
       return override(call) ?? wired(call.functionName, call.args) ?? fallback(call);
     });
     base.getBlockNumber = async () => 10n;
-    base.getContractEvents = async () => [];
+    base.getContractEvents = async () => grantLogs([addr(0x99)]);
     base.getBytecode = async () => "0x1234";
     return readVerificationSnapshot(base, 84532, 1, undefined, { deployer: DEPLOYER, timelock: addr(0x43), governor: addr(0x44) });
   }
@@ -389,7 +389,7 @@ describe("SHI-348: VERIFY and the handoff page read who holds each role", () => 
     base.getBlockNumber = async () => 10n;
     base.getContractEvents = async () => {
       if (history instanceof Error) throw history;
-      return history.map((account) => ({ args: { account } }));
+      return grantLogs([addr(0x99), ...history]);
     };
     base.getBytecode = async () => "0x1234";
     return base;
@@ -414,8 +414,8 @@ describe("SHI-348: VERIFY and the handoff page read who holds each role", () => 
   it("finds nobody else in a correct community, with and without the history", async () => {
     const c = (history: string[] | Error) =>
       chain(({ functionName, args }) => (functionName === "getAccess" && args[0] === 0n ? [[DEPLOYER, TIMELOCK, COORDINATOR].includes(args[1]) ? 1 : 0, 0, 0, 0] : undefined), history);
-    expect((await read(c([DEPLOYER, TIMELOCK, GOVERNOR, COORDINATOR]))).otherAuthority).toEqual({ problems: [], fullHistory: true });
-    expect((await read(c(new Error("range too large")))).otherAuthority).toEqual({ problems: [], fullHistory: false });
+    expect((await read(c([DEPLOYER, TIMELOCK, GOVERNOR, COORDINATOR]))).otherAuthority).toEqual({ problems: [] });
+    expect((await read(c(new Error("range too large")))).otherAuthority).toEqual({ problems: [], historyGap: expect.stringMatching(/refused/) });
   });
 
   it("names another wallet with each power", async () => {
@@ -459,6 +459,14 @@ describe("SHI-348: VERIFY and the handoff page read who holds each role", () => 
         return undefined;
       })
     );
+    // SHI-348: every query of events is limited and the rest answers: only the history is missing, and it blocks
+    const noEvents = chain();
+    noEvents.getContractEvents = async () => {
+      throw limited();
+    };
+    const blind = await run(noEvents);
+    expect(blind).toMatchObject({ unansweredReads: 0, accessWiring: [], otherAuthority: { problems: [], historyGap: expect.stringMatching(/did not answer/) } });
+    expect(reason(blind, "AUTHORITY_OTHER_HOLDERS", "admin_managed")).toMatch(/could not be read|did not answer.*try again or use another RPC/i);
     expect(dead.unansweredReads).toBeGreaterThan(0);
     expect(reason(dead, "CHAIN_READS")).toMatch(/Try again/);
     expect(reason(dead, "ACCESS_SELECTOR_BINDINGS")).toMatch(/did not answer/);

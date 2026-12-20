@@ -23,6 +23,7 @@ const wizardPrereqs = {
     zeroPowerWarning:
       "Esta comunidad tendrá poder de voto cero. Nunca podrá pasar a gobernanza hasta que un fundador reciba tokens.",
     zeroPowerAck: "Entiendo que la comunidad queda con poder de voto cero",
+    roleHistory: (percent: number) => `Leyendo quién recibió cada rol: ${percent} %`,
     juryVrf: {
       missingWrapper: (chainId: number) =>
         `La red ${chainId} no tiene un wrapper de Chainlink VRF configurado, así que no se podrían sortear jurados. No se envió ninguna transacción.`,
@@ -83,6 +84,7 @@ const wizardPrereqs = {
     zeroPowerWarning:
       "This community will have zero voting power. It can never be handed to governance until a founder receives tokens.",
     zeroPowerAck: "I understand the community will have zero voting power",
+    roleHistory: (percent: number) => `Reading who was granted each role: ${percent} %`,
     juryVrf: {
       missingWrapper: (chainId: number) =>
         `Network ${chainId} has no Chainlink VRF wrapper in the settings, so juries could not be drawn. Nothing was sent.`,

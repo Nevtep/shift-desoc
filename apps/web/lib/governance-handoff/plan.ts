@@ -238,7 +238,10 @@ export function evaluatePreconditions(state: HandoffChainState, options: Handoff
   // Mid-handoff only the checks that the handoff itself flips can no longer pass; every other invariant is still enforced
   // before any further irreversible step (the Safe ownership is validated by the reader against the timelock owner).
   for (const check of state.wiringChecks) {
-    if (check.passed) continue;
+    if (check.passed) {
+      if (check.warning) items.push({ id: `wiring:${check.key}`, status: "pass", detail: check.warning });
+      continue;
+    }
     if (phase === "in_progress" && TRANSITIONAL_CHECKS.has(check.key)) continue;
     items.push({ id: `wiring:${check.key}`, status: "fail", detail: check.failureReason ?? check.label });
   }

@@ -201,6 +201,8 @@ export type VerificationCheckResult = {
   label: string;
   passed: boolean;
   failureReason?: string;
+  /** The check passed, and the reader still has to know this. Always shown. */
+  warning?: string;
   /** Set on authority-mode checks: positive = must hold ADMIN, negative = must not. */
   polarity?: "positive" | "negative";
 };
@@ -299,11 +301,11 @@ export type VerificationSnapshot = {
     arbitratorSet?: boolean;
   };
   /** SHI-348: what stops the community from drawing juries, read from chain. Absent when Engagements predates the provider. */
-  juryRandomness?: { provider: string[]; network: string[]; roles: string[]; fullHistory: boolean };
+  juryRandomness?: { provider: string[]; network: string[]; roles: string[]; historyGap?: string };
   /** SHI-348: what differs from the access matrix (function roles, closed modules, admins and holders of the roles). */
   accessWiring?: string[];
   /** SHI-348: other wallets with the powers of the timelock. Read with the authority probe when the Governor is known. */
-  otherAuthority?: { problems: string[]; fullHistory: boolean };
+  otherAuthority?: { problems: string[]; historyGap?: string };
   /** SHI-348: reads the node never answered. Any check can fail because of them, so the result is not final. */
   unansweredReads?: number;
   /** SHI-327 (R-07): does the admin wallet hold role 16? Checked in admin-managed mode only. */
