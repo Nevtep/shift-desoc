@@ -12,6 +12,7 @@ let accountStatus: "connected" | "disconnected" = "connected";
 
 vi.mock("wagmi", () => ({
   usePublicClient: () => publicClient,
+  useChainId: () => 84532,
   useWriteContract: () => ({ writeContractAsync }),
   useAccount: () => ({ status: accountStatus, address: "0x00000000000000000000000000000000000000aa" })
 }));

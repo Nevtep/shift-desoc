@@ -1,8 +1,9 @@
 "use client";
 
+import { useWriteContract } from "./useWriteContract";
 import { getEnabledChainIds } from "../lib/chains/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAccount, useChainId, useWalletClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, useWalletClient } from "wagmi";
 
 import {
   type CommunityDeploymentConfig,

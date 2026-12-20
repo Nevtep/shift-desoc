@@ -3,8 +3,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { useState } from "react";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
 import { useJuryDraw } from "../../hooks/useJuryDraw";

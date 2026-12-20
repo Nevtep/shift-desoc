@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseUnits } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { useOptionalApiBaseUrl } from "../../app/providers";
 import { readCommunityCreator } from "../../lib/community-overview/community-creator";
 import { useCommunityModules } from "../../hooks/useCommunityModules";

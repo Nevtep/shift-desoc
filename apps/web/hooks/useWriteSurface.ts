@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 import type { Abi, Address } from "viem";
 
+import { useWriteContract } from "./useWriteContract";
 import { getContractConfig } from "../lib/contracts";
 import { getTargetAbi, type ActionTargetId } from "../lib/actions/registry";
 import { resolveTargetAddress } from "../lib/actions/target-resolution";

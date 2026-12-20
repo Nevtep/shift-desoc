@@ -1,11 +1,12 @@
 "use client";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { CommunityScopeRedirect } from "../routing/community-scope-redirect";
 import { communityDraftDetailPath } from "../../lib/governance/community-scoped-routes";
 import Link from "next/link";
 import type { Route } from "next";
 import { useMemo, useState } from "react";
-import { useAccount, useChainId, usePublicClient, useReadContract, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useReadContract } from "wagmi";
 import { useRouter } from "next/navigation";
 import { decodeEventLog, type AbiFunction, type Address, type Hash, type Hex } from "viem";
 

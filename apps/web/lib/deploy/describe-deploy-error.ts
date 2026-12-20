@@ -48,6 +48,6 @@ export function describeDeployError(error: unknown): DescribedDeployError {
   else if (/community id mismatch/.test(text)) key = "communityIdTaken";
   else if (/insufficient funds/.test(text)) key = "insufficientFunds";
   else if (/nonce too low|replacement transaction underpriced|nonce has already been used/.test(text)) key = "nonce";
-  else if (/does not match the target chain|chain mismatch|wrong network/.test(text)) key = "chainMismatch";
+  else if (/does not match the target chain|chain mismatch|wrong network|another network|otra red/.test(text)) key = "chainMismatch";
   return { key, detail: key === "generic" ? detail.replace(/\(.*$/s, "").trim() : detail };
 }

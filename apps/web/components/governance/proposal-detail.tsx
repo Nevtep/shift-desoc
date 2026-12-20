@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 import { Check, Copy } from "lucide-react";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { CommunityScopeRedirect } from "../routing/community-scope-redirect";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";

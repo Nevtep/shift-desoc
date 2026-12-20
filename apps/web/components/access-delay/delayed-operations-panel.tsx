@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isAddress } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { classifyOperation, loadPendingOperations, lookupOperation, parseScheduleInput, type PendingOperation } from "../../lib/access-delay/operations";
 import { SHIFT_ACCESS_MANAGER_ABI } from "../../lib/deploy/compiled-abis";

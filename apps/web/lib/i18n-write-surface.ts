@@ -27,6 +27,7 @@ const writeSurface = {
     confirming: "Esperando la confirmación de la red…",
     positionHolder: "Actuás con tu posición; la simulación confirma el permiso antes de enviar",
     simulationFailed: "La simulación falló; no se envió nada:",
+    walletOnAnotherNetwork: "Tu wallet está en otra red. Cambiá a {network} y volvé a intentar; no se envió nada.",
     signatureRejected: "Rechazaste la firma en tu wallet; no se envió nada.",
   },
   en: {
@@ -52,6 +53,7 @@ const writeSurface = {
     confirming: "Waiting for network confirmation…",
     positionHolder: "Acting with your position; the simulation checks the permission before sending",
     simulationFailed: "The simulation failed; nothing was sent:",
+    walletOnAnotherNetwork: "Your wallet is on another network. Switch to {network} and try again; nothing was sent.",
     signatureRejected: "You rejected the signature in your wallet; nothing was sent.",
   },
 } as const;

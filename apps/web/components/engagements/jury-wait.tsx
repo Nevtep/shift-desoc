@@ -2,8 +2,9 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { FINISH_ASSIGNMENT_ABI } from "../../lib/engagements/jury-abi";
 import { juryErrorText } from "../../lib/engagements/jury-draw";
 import type { JuryRequest, JuryWaitState } from "../../lib/engagements/jury-progress";

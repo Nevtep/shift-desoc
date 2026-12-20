@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 import type { Address } from "viem";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { useApiQuery } from "../../hooks/useApiQuery";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { useAppealChainState } from "../../hooks/useEngagementChainState";

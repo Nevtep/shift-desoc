@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAccount, useChainId, usePublicClient, useReadContract, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useReadContract } from "wagmi";
 
+import { useWriteContract } from "./useWriteContract";
 import { getWriteSurfaceI18n } from "../lib/i18n-write-surface";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "./useCommunityModules";
 

@@ -86,7 +86,7 @@ describe("useWriteSurface", () => {
     });
     expect(out?.txHash).toBe("0xhash");
     expect(simulate).toHaveBeenCalledWith(expect.objectContaining({ address: TOKEN, functionName: "setCommunityActive", account: ME }));
-    expect(write).toHaveBeenCalledWith({ functionName: "setCommunityActive", simulated: true });
+    expect(write).toHaveBeenCalledWith({ functionName: "setCommunityActive", simulated: true, chainId: 84532 });
     expect(simulate.mock.invocationCallOrder[0]).toBeLessThan(write.mock.invocationCallOrder[0]);
   });
 
