@@ -28,22 +28,17 @@ struct ValuableAction {
     uint32 jurorsMin;               // M in M-of-N (must be > 0 and <= panelSize)
     uint32 panelSize;               // N in M-of-N (must be > 0)
     uint32 verifyWindow;            // time limit for verification, seconds (must be > 0)
-    uint32 verifierRewardWeight;    // stored but not consumed
-    uint32 slashVerifierBps;        // stored but not consumed (validated <= 10000)
     uint32 cooldownPeriod;          // minimum time between approved engagements (must be > 0)
     uint32 maxConcurrent;           // maximum pending engagements per person
-    uint32 evidenceTypes;           // bitmask of required evidence formats
-    uint256 proposalThreshold;      // stored, not enforced here (member proposals check membership)
     address proposer;               // who proposed it
     string evidenceSpecCID;         // IPFS hash of evidence requirements (must be non-empty)
     string titleTemplate;           // template for engagement titles
-    bytes32[] automationRules;      // integration hooks (stored)
 }
 ```
 
 There are no `requiresGovernanceApproval` or `founderVerified` fields: every action starts pending and becomes active only through `activateFromGovernance` (the authority path or governance).
 
-**Which fields do something today.** Engagements reads `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` and `category`. `verifierRewardWeight` and `slashVerifierBps` are stored but not consumed: verifier credit comes from the "verify engagements" action (Engagements), and sanctions are governance decisions without staking.
+**Which fields do something today.** Engagements reads `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` and `category`. Verifier incentives are not part of the action: verifier credit comes from the "verify engagements" action (Engagements), and sanctions are governance decisions without staking.
 
 ### Design Philosophy
 
@@ -136,7 +131,6 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
     // Time windows must be reasonable
     if (params.verifyWindow == 0) revert Errors.InvalidInput("Verify window cannot be zero");
-    if (params.slashVerifierBps > 10000) revert Errors.InvalidInput("Slash rate cannot exceed 100%");
 
     // Panel and cooldown
     if (params.jurorsMin == 0) revert Errors.InvalidInput("Minimum jurors cannot be zero");
@@ -174,7 +168,7 @@ Each approved engagement mints the action's `membershipTokenReward` (governance 
 
 ### Verifier Incentives
 
-`verifierRewardWeight` and `slashVerifierBps` are **not implemented behavior**. Verifier recognition is a governance-defined "verify engagements" ValuableAction claimed by jurors who matched the final outcome (see Engagements), and sanction without staking is removal or ban in VerifierElection.
+The action carries no verifier reward or penalty fields. Verifier recognition is a governance-defined "verify engagements" ValuableAction claimed by jurors who matched the final outcome (see Engagements), and sanction without staking is removal or ban in VerifierElection.
 
 > **Verifier accuracy reputation:** computed by the indexer and shown in the Manager; it is not stored on-chain.
 
@@ -259,7 +253,7 @@ membershipTokenReward: 300, jurorsMin: 2, panelSize: 3, verifyWindow: 86400,
 cooldownPeriod: 3600, maxConcurrent: 5, evidenceSpecCID: "Qm..."
 ```
 
-All other fields are set as in the struct above; `verifierRewardWeight` and `slashVerifierBps` can be 0 because nothing consumes them.
+All other fields are set as in the struct above.
 
 ## 🔍 Frontend Integration
 

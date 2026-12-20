@@ -56,19 +56,14 @@ export type ValuableActionMutationPayload = {
   panelSize?: number;
   verifyWindow?: number;
   cooldownPeriod?: number;
-  proposalThreshold?: string;
   roleTypeId?: string;
   positionPoints?: number;
   metadataSchemaId?: string;
-  verifierRewardWeight?: number;
-  slashVerifierBps?: number;
   maxConcurrent?: number;
-  evidenceTypes?: number;
   proposer?: string;
   titleTemplate?: string;
   activationDelay?: number;
   deprecationWarning?: number;
-  automationRules?: string[];
 };
 
 export type ValuableActionContractPayload = {
@@ -81,16 +76,11 @@ export type ValuableActionContractPayload = {
   jurorsMin: number;
   panelSize: number;
   verifyWindow: number;
-  verifierRewardWeight: number;
-  slashVerifierBps: number;
   cooldownPeriod: number;
   maxConcurrent: number;
-  evidenceTypes: number;
-  proposalThreshold: bigint;
   proposer: `0x${string}`;
   evidenceSpecCID: string;
   titleTemplate: string;
-  automationRules: `0x${string}`[];
   activationDelay: number;
   deprecationWarning: number;
 };
@@ -134,16 +124,11 @@ export function buildValuableActionContractPayload(payload: ValuableActionMutati
     jurorsMin: clampUnsigned(payload.jurorsMin ?? 0, 2 ** 32 - 1),
     panelSize: clampUnsigned(payload.panelSize ?? 0, 2 ** 32 - 1),
     verifyWindow: clampUnsigned(payload.verifyWindow ?? 0, 2 ** 32 - 1),
-    verifierRewardWeight: clampUnsigned(payload.verifierRewardWeight ?? 0, 2 ** 32 - 1),
-    slashVerifierBps: clampUnsigned(payload.slashVerifierBps ?? 0, 10_000),
     cooldownPeriod: clampUnsigned(payload.cooldownPeriod ?? 0, 2 ** 32 - 1),
     maxConcurrent: clampUnsigned(payload.maxConcurrent ?? 0, 2 ** 32 - 1),
-    evidenceTypes: clampUnsigned(payload.evidenceTypes ?? 0, 2 ** 32 - 1),
-    proposalThreshold: BigInt(payload.proposalThreshold && /^\d+$/.test(payload.proposalThreshold) ? payload.proposalThreshold : "0"),
     proposer: normalizeAddress(payload.proposer),
     evidenceSpecCID: metadataCid,
     titleTemplate: (payload.titleTemplate ?? payload.title ?? "").trim(),
-    automationRules: (payload.automationRules ?? []).map((entry) => toBytes32Hex(entry)),
     activationDelay: clampUnsigned(payload.activationDelay ?? 0, 2 ** 64 - 1),
     deprecationWarning: clampUnsigned(payload.deprecationWarning ?? 0, 2 ** 64 - 1),
   };

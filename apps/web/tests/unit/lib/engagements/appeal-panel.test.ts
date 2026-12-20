@@ -7,6 +7,7 @@ import {
   appealDetailPath,
   evaluateAppealPhase,
   classifyAppealActionError,
+  closeWithoutPanelState,
   didDrawAppealPanel,
   mergeAppealPanel,
   parseAppealDetail,
@@ -89,6 +90,15 @@ describe("evaluateAppealPhase", () => {
       phase: "resolved",
       outcome: "REJECTED"
     });
+  });
+});
+
+describe("closeWithoutPanelState", () => {
+  it("opens one second after createdAt + 7 days, like the contract", () => {
+    const createdAt = new Date(NOW);
+    const limit = NOW + 7 * 86_400_000;
+    expect(closeWithoutPanelState(createdAt, limit)).toEqual({ closable: false, from: new Date(limit + 1000) });
+    expect(closeWithoutPanelState(createdAt, limit + 1000).closable).toBe(true);
   });
 });
 

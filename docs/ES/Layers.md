@@ -263,17 +263,19 @@ struct ValuableAction {
     bytes32 roleTypeId;             // Tipo de posición por defecto (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // Puntos por defecto para asignaciones de posición
     VerifierPolicy verifierPolicy;
+    bytes32 metadataSchemaId;       // Identificador del esquema de metadatos
     uint32 jurorsMin;               // M (aprobaciones mínimas)
     uint32 panelSize;               // N (jurados totales)
     uint32 verifyWindow;            // Límite de tiempo para verificación
     uint32 cooldownPeriod;          // Tiempo entre compromisos (debe ser > 0)
     uint32 maxConcurrent;
+    address proposer;               // Quién propuso la acción
     string evidenceSpecCID;         // Requisitos de evidencia IPFS (no puede estar vacío)
-    // ... más campos almacenados pero inertes, ver abajo
+    string titleTemplate;
 }
 ```
 
-Varios campos se almacenan y se emiten pero ningún contrato los lee: `verifierRewardWeight`, `slashVerifierBps` (solo se valida que sea <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. Hoy no tienen efecto on-chain. El pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
+El pago a los trabajadores proviene de los puntos de posición en el RevenueRouter. Ver [ValuableActionRegistry](./contracts/ValuableActionRegistry.md).
 
 Un miembro propone una acción con `proposeValuableAction` (pendiente, con tope por proponente y vencimiento); la gobernanza la activa con `activateFromGovernance`. No existe una vía por acción de "sin votación".
 
@@ -289,7 +291,8 @@ Verificación de compromisos de trabajo únicos con votación de jurados M-de-N.
 - `verify(engagementId, approve)` — Votación de jurados
 - `resolveExpired(engagementId)` — Resolución terminal cuando vence la ventana de verificación
 - `submitAppeal(engagementId, reason)` → appealId — Apelación del trabajador
-- `voteAppeal(appealId, approve)` / `resolveExpiredAppeal(appealId)` — Jurados de apelación (los jurados de compromisos y las apelaciones son el único jurado comunitario; las disputas comerciales no usan jurados comunitarios, ver Capa 5)
+- `resolveExpiredAppeal(appealId)`: cualquiera cierra una apelación que superó su plazo de votación, o una cuyo panel no se sorteó dentro de los 7 días posteriores a su envío; el rechazo se mantiene
+- `voteAppeal(appealId, approve)` — Jurados de apelación (los jurados de compromisos y las apelaciones son el único jurado comunitario; las disputas comerciales no usan jurados comunitarios, ver Capa 5)
 
 **Modelo de Privacidad**: Doble capa (agregados públicos + votos individuales internos)
 

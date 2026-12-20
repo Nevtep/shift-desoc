@@ -5,8 +5,9 @@ import { useState } from "react";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
+import { useMissingAppealVerifiers } from "../../hooks/useEngagementChainState";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
-import { formatAppealError } from "../../lib/engagements/appeal";
+import { formatAppealError, isAppealWindowOpen } from "../../lib/engagements/appeal";
 import { txExplorerUrl } from "../../lib/engagements/explorer";
 import { normalizeEngagementStatus } from "../../lib/engagements/engagement-status";
 import {
@@ -127,12 +128,14 @@ function EngagementAppeals({ engagement, appeals }: { engagement: EngagementNode
           {t.repeatAppeal(appeals.length)}
         </p>
       ) : null}
-      {canAppeal ? <AppealForm engagement={engagement} /> : null}
+      {canAppeal ? (
+        <AppealForm engagement={engagement} warnMissingVerifiers={appeals.length === 0 && isAppealWindowOpen(engagement.resolvedAt, Date.now())} />
+      ) : null}
     </div>
   );
 }
 
-function AppealForm({ engagement }: { engagement: EngagementNode }) {
+function AppealForm({ engagement, warnMissingVerifiers }: { engagement: EngagementNode; warnMissingVerifiers: boolean }) {
   const t = getEngagementsUiI18n().lifecycle;
   const shared = getEngagementsUiI18n().shared;
   const chainId = useChainId();
@@ -140,6 +143,7 @@ function AppealForm({ engagement }: { engagement: EngagementNode }) {
   const publicClient = usePublicClient();
   const { writeContractAsync, isPending } = useWriteContract();
   const { modules } = useCommunityModules({ communityId: engagement.communityId, chainId, enabled: true });
+  const missingVerifiers = useMissingAppealVerifiers(engagement);
   const [reason, setReason] = useState("");
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -179,6 +183,11 @@ function AppealForm({ engagement }: { engagement: EngagementNode }) {
           className="min-h-[80px] rounded border border-border bg-background px-3 py-2"
         />
       </label>
+      {warnMissingVerifiers && missingVerifiers ? (
+        <p role="note" className="text-xs text-amber-600">
+          {t.appealMissingVerifiers(missingVerifiers)}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={!reason.trim() || isPending}>
           {isPending ? shared.submitting : t.submitAppeal}

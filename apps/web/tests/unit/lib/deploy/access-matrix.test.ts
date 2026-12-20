@@ -28,8 +28,8 @@ const signaturesOf = (contract: string) =>
 // governance reject are the new restricted functions. The "before" snapshots predate this change.
 const VA_PARAMS = "(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[],uint64,uint64)";
 const SHI_238_REMOVED = `valuableActionRegistry|proposeValuableAction(${VA_PARAMS},bytes32)|ADMIN`;
-// The struct lost its unused timing fields and the community-token reward since the snapshot was taken.
-const VA_PARAMS_NOW = "(uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[])";
+// The struct lost every field that no contract read since the snapshot was taken.
+const VA_PARAMS_NOW = "(uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string)";
 const SHI_238_ADDED = [
   `valuableActionRegistry|proposeValuableActionByAuthority(${VA_PARAMS_NOW},bytes32)|ADMIN`,
   "valuableActionRegistry|rejectPendingValuableAction(uint256)|ADMIN"

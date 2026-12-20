@@ -263,17 +263,17 @@ struct ValuableAction {
     bytes32 roleTypeId;             // Default position type (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // Default points for position assignments
     VerifierPolicy verifierPolicy;
+    bytes32 metadataSchemaId;       // Metadata schema identifier
     uint32 jurorsMin;               // M (minimum approvals)
     uint32 panelSize;               // N (total jurors)
     uint32 verifyWindow;            // Time limit for verification
     uint32 cooldownPeriod;          // Time between engagements (must be > 0)
     uint32 maxConcurrent;
+    address proposer;               // Who proposed the action
     string evidenceSpecCID;         // IPFS evidence requirements (must be non-empty)
-    // ... plus stored-but-inert fields, see below
+    string titleTemplate;
 }
 ```
-
-Several fields are stored and emitted but no contract reads them: `verifierRewardWeight`, `slashVerifierBps` (validated only as <= 10000), `evidenceTypes`, `proposalThreshold`, `automationRules`. They have no on-chain effect today.
 
 A member proposes an action with `proposeValuableAction` (pending, capped per proposer, with expiry); governance activates it with `activateFromGovernance`. There is no per-action "no vote needed" path.
 
@@ -289,7 +289,8 @@ One-shot work verification with M-of-N juror voting.
 - `verify(engagementId, approve)` — Juror voting
 - `resolveExpired(engagementId)` — Terminal resolution when the verify window passes
 - `submitAppeal(engagementId, reason)` → appealId — Worker appeal
-- `voteAppeal(appealId, approve)` / `resolveExpiredAppeal(appealId)` — Appeal jurors (engagement juries and appeals are the only community jury; commerce disputes do not use community jurors, see Layer 5)
+- `resolveExpiredAppeal(appealId)`: anyone closes an appeal past its voting deadline, or one whose panel was not drawn within 7 days of being submitted; the rejection stands
+- `voteAppeal(appealId, approve)` — Appeal jurors (engagement juries and appeals are the only community jury; commerce disputes do not use community jurors, see Layer 5)
 
 **Privacy Model**: Dual-layer (public aggregates + internal individual votes)
 

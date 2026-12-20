@@ -22,7 +22,6 @@ export type ValuableActionFormValue = {
   panelSize: number;
   verifyWindow: number;
   cooldownPeriod: number;
-  proposalThreshold: string;
 };
 
 type Props = {
@@ -71,7 +70,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
   const [panelSize, setPanelSize] = useState(initialValue?.panelSize ?? 5);
   const [verifyWindow, setVerifyWindow] = useState(initialValue?.verifyWindow ?? 604800);
   const [cooldownPeriod, setCooldownPeriod] = useState(initialValue?.cooldownPeriod ?? 86400);
-  const [proposalThreshold, setProposalThreshold] = useState(initialValue?.proposalThreshold ?? "0");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -93,7 +91,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
       panelSize,
       verifyWindow,
       cooldownPeriod,
-      proposalThreshold,
     }),
     [
       title,
@@ -110,7 +107,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
       panelSize,
       verifyWindow,
       cooldownPeriod,
-      proposalThreshold,
     ]
   );
   const errors = useMemo(
@@ -292,10 +288,6 @@ export function ValuableActionForm({ initialValue, onSubmit }: Props) {
           <label className="block text-sm">
             <span className="mb-1 block">{t.cooldown}</span>
             <Input type="number" min={1} className="input" value={cooldownPeriod} onChange={(e) => setCooldownPeriod(Number(e.target.value || 0))} />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block">{t.proposalThreshold}</span>
-            <Input className="input" value={proposalThreshold} onChange={(e) => setProposalThreshold(e.target.value)} />
           </label>
         </div>
       ) : null}

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { appealJurors, verifierEvents, verifierReputation, verifiers } from "../../ponder.schema";
+import { appealJurors, engagementAppeals, verifierEvents, verifierReputation, verifiers } from "../../ponder.schema";
 import { addr, createFlow } from "../support/appeal-flow";
 import { get } from "../support/route-client";
 
@@ -87,6 +87,18 @@ describe("verifier accuracy against the final outcome (SHI-302)", () => {
     expect(reputationOf(flow.db, C)).toEqual(rep(0, 0, 1, null));
     expect(reputationOf(flow.db, D)).toEqual(rep(1, 0, 0, 0));
     expect(reputationOf(flow.db, A)).toEqual(rep(1, 1, 0, 10_000));
+  });
+
+  it("closes an appeal whose panel was never drawn without inventing jurors (SHI-346)", async () => {
+    const flow = await rejected();
+    await flow.appeal(5n, 7n);
+    await flow.expireAppeal(5n);
+
+    expect(flow.db.__rows(engagementAppeals)).toMatchObject([{ appealId: 5, status: "REJECTED" }]);
+    expect(flow.db.__rows(appealJurors)).toEqual([]);
+    expect(reputationOf(flow.db, A)).toEqual(rep(1, 1, 0, 10_000));
+    expect(reputationOf(flow.db, B)).toEqual(rep(1, 0, 0, 0));
+    expect(reputationOf(flow.db, C)).toBeUndefined();
   });
 
   it("rounds accuracy to basis points", async () => {

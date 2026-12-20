@@ -41,22 +41,17 @@ library Types {
         uint32 jurorsMin;              // M (minimum approvals needed)
         uint32 panelSize;              // N (total jurors selected)
         uint32 verifyWindow;           // Time limit for jury decision
-        uint32 verifierRewardWeight;   // Points earned by accurate verifiers
-        uint32 slashVerifierBps;       // Penalty for inaccurate verification (0..10000)
         
         // Quality Control
         uint32 cooldownPeriod;         // Minimum time between engagements of this type
         uint32 maxConcurrent;          // Maximum active engagements per person
-        uint32 evidenceTypes;          // Bitmask of required evidence formats
         
-        // Governance Requirements
-        uint256 proposalThreshold;     // Governance tokens needed to propose new Valuable Actions
+        // Proposal
         address proposer;              // Who proposed this Valuable Action
         
-        // Metadata & Automation
+        // Metadata
         string evidenceSpecCID;        // IPFS: detailed evidence requirements
         string titleTemplate;          // Template for engagement titles
-        bytes32[] automationRules;     // Integration with external systems (GitHub, etc)
     }
     
     // Legacy support - will be removed after migration
@@ -67,7 +62,6 @@ library Types {
         uint32 verifyWindow;        // segundos
         uint32 cooldown;            // segundos
         uint32 rewardVerify;        // puntos para verificador
-        uint32 slashVerifierBps;    // 0..10000
         bool   revocable;
         string evidenceSpecCID;     // IPFS: foto/video + geo + ts
     }

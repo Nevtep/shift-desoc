@@ -215,18 +215,17 @@ struct ValuableAction {
     bytes32 roleTypeId;             // Default position type (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // Default points for position assignments
     VerifierPolicy verifierPolicy;  // NONE | FIXED | ROLE_BASED | JURY | MULTISIG
+    bytes32 metadataSchemaId;       // Metadata schema identifier
     uint32 jurorsMin;               // M (minimum approvals, must be > 0)
     uint32 panelSize;               // N (total jurors, must be >= jurorsMin)
     uint32 verifyWindow;            // Time limit for the jury decision (must be > 0)
     uint32 cooldownPeriod;          // Minimum time between engagements of this type (must be > 0)
     uint32 maxConcurrent;           // Maximum active engagements per person
+    address proposer;               // Who proposed the action
     string evidenceSpecCID;         // IPFS: evidence requirements (must be non-empty)
     string titleTemplate;
-    // ...plus the stored-but-inert fields listed below
 }
 ```
-
-**Stored but not enforced today.** These fields are validated or stored and emitted in events, but no contract reads them, so they have no on-chain effect: `verifierRewardWeight`, `slashVerifierBps` (only checked to be <= 10000), `evidenceTypes`, `proposalThreshold` and `automationRules`.
 
 > **Verifier incentives (implemented):** governance can designate a "verify engagements" valuable action that jurors who matched the final outcome claim (`claimVerificationCredit`); sanction without staking is `removeVerifier` or `banVerifiers` by governance, and `finalizeVerification` reports jurors whose vote differed from the final outcome (informational, no automatic slash). Cumulative verifier accuracy is computed by the indexer and shown in the Manager.
 
@@ -1002,7 +1001,7 @@ function verify(uint256 engagementId, bool approve) external;          // assign
 function resolveExpired(uint256 engagementId) external;
 function submitAppeal(uint256 engagementId, string calldata reason) external returns (uint256 appealId);
 function voteAppeal(uint256 appealId, bool approve) external;
-function resolveExpiredAppeal(uint256 appealId) external;
+function resolveExpiredAppeal(uint256 appealId) external;             // anyone: past its deadline, or 7 days after submission if no panel was drawn
 ```
 
 #### **Governance-Elected Verification System**

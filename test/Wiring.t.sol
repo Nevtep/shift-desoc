@@ -260,16 +260,11 @@ contract WiringTest is CohortWiring {
             jurorsMin: 1,
             panelSize: 1,
             verifyWindow: 1 days,
-            verifierRewardWeight: 0,
-            slashVerifierBps: 0,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            evidenceTypes: 1,
-            proposalThreshold: 0,
             proposer: governance,
             evidenceSpecCID: "cid",
-            titleTemplate: "title",
-            automationRules: new bytes32[](0)
+            titleTemplate: "title"
         });
 
         vm.startPrank(governance, governance);

@@ -217,18 +217,17 @@ struct ValuableAction {
     bytes32 roleTypeId;             // Tipo de posición por defecto (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // Puntos por defecto para asignaciones de posición
     VerifierPolicy verifierPolicy;  // NONE | FIXED | ROLE_BASED | JURY | MULTISIG
+    bytes32 metadataSchemaId;       // Identificador del esquema de metadatos
     uint32 jurorsMin;               // M (aprobaciones mínimas, debe ser > 0)
     uint32 panelSize;               // N (jurados totales, debe ser >= jurorsMin)
     uint32 verifyWindow;            // Límite de tiempo para la decisión del jurado (debe ser > 0)
     uint32 cooldownPeriod;          // Tiempo mínimo entre compromisos de este tipo (debe ser > 0)
     uint32 maxConcurrent;           // Máximo de compromisos activos por persona
+    address proposer;               // Quién propuso la acción
     string evidenceSpecCID;         // IPFS: requisitos de evidencia (no puede estar vacío)
     string titleTemplate;
-    // ...más los campos almacenados pero inertes listados abajo
 }
 ```
-
-**Almacenados pero no aplicados hoy.** Estos campos se validan o se almacenan y se emiten en eventos, pero ningún contrato los lee, por lo que no tienen efecto on-chain: `verifierRewardWeight`, `slashVerifierBps` (solo se verifica que sea <= 10000), `evidenceTypes`, `proposalThreshold` y `automationRules`.
 
 > **Incentivos de verificadores (implementados):** la gobernanza puede designar una acción valiosa "verificar engagements" que reclaman los jurados cuyo voto coincidió con el resultado final (`claimVerificationCredit`); la sanción sin staking es `removeVerifier` o `banVerifiers` por gobernanza, y `finalizeVerification` reporta a los jurados cuyo voto difirió del resultado final (informativo, sin slash automático). El indexador calcula la precisión acumulada del verificador y el Manager la muestra.
 
@@ -878,7 +877,7 @@ function verify(uint256 engagementId, bool approve) external;          // solo j
 function resolveExpired(uint256 engagementId) external;
 function submitAppeal(uint256 engagementId, string calldata reason) external returns (uint256 appealId);
 function voteAppeal(uint256 appealId, bool approve) external;
-function resolveExpiredAppeal(uint256 appealId) external;
+function resolveExpiredAppeal(uint256 appealId) external;             // cualquiera: vencido su plazo, o 7 días después del envío si no se sorteó un panel
 ```
 
 #### **Sistema de Verificación Elegido por Gobernanza**

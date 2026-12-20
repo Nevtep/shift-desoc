@@ -268,7 +268,7 @@ export function DirectProposalCreateContainer({
           calldata,
           targetLabel: getTargetDefinition("valuableActionRegistry").label,
           functionSignature:
-            "update(uint256,(uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,uint256,address,string,string,bytes32[]))",
+            "update(uint256,(uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string))",
           argsPreview: [
             `valuableActionId: ${actionId.toString()}`,
             `title: ${payload.title ?? ""}`,

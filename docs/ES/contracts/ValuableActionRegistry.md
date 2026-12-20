@@ -28,22 +28,17 @@ struct ValuableAction {
     uint32 jurorsMin;               // M en M-de-N (debe ser > 0 y <= panelSize)
     uint32 panelSize;               // N en M-de-N (debe ser > 0)
     uint32 verifyWindow;            // límite de tiempo para la verificación, en segundos (debe ser > 0)
-    uint32 verifierRewardWeight;    // almacenado pero no consumido
-    uint32 slashVerifierBps;        // almacenado pero no consumido (validado <= 10000)
     uint32 cooldownPeriod;          // tiempo mínimo entre compromisos aprobados (debe ser > 0)
     uint32 maxConcurrent;           // máximo de compromisos pendientes por persona
-    uint32 evidenceTypes;           // máscara de bits de los formatos de evidencia requeridos
-    uint256 proposalThreshold;      // almacenado, no se aplica aquí (las propuestas de miembros verifican la membresía)
     address proposer;               // quién lo propuso
     string evidenceSpecCID;         // hash IPFS de los requisitos de evidencia (debe ser no vacío)
     string titleTemplate;           // plantilla para los títulos de los compromisos
-    bytes32[] automationRules;      // ganchos de integración (almacenados)
 }
 ```
 
 No existen los campos `requiresGovernanceApproval` ni `founderVerified`: toda acción comienza pendiente y se activa únicamente mediante `activateFromGovernance` (la ruta de autoridad o la gobernanza).
 
-**Qué campos hacen algo hoy.** Engagements lee `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` y `category`. `verifierRewardWeight` y `slashVerifierBps` se almacenan pero no se consumen: el crédito del verificador proviene de la acción "verificar compromisos" (Engagements), y las sanciones son decisiones de gobernanza sin staking.
+**Qué campos hacen algo hoy.** Engagements lee `membershipTokenReward`, `jurorsMin`, `panelSize`, `verifyWindow`, `cooldownPeriod`, `maxConcurrent` y `category`. Los incentivos de verificadores no forman parte de la acción: el crédito del verificador proviene de la acción "verificar compromisos" (Engagements), y las sanciones son decisiones de gobernanza sin staking.
 
 ### Filosofía de diseño
 
@@ -136,7 +131,6 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
     // Las ventanas de tiempo deben ser razonables
     if (params.verifyWindow == 0) revert Errors.InvalidInput("Verify window cannot be zero");
-    if (params.slashVerifierBps > 10000) revert Errors.InvalidInput("Slash rate cannot exceed 100%");
 
     // Panel y enfriamiento
     if (params.jurorsMin == 0) revert Errors.InvalidInput("Minimum jurors cannot be zero");
@@ -174,7 +168,7 @@ Cada compromiso aprobado acuña el `membershipTokenReward` de la acción (peso d
 
 ### Incentivos para verificadores
 
-`verifierRewardWeight` y `slashVerifierBps` **no son comportamiento implementado**. El reconocimiento de verificadores es una ValuableAction "verificar compromisos" definida por la gobernanza que reclaman los jurados que coincidieron con el resultado final (ver Engagements), y la sanción sin staking es la remoción o el veto en VerifierElection.
+La acción no tiene campos de recompensa ni de penalización para verificadores. El reconocimiento de verificadores es una ValuableAction "verificar compromisos" definida por la gobernanza que reclaman los jurados que coincidieron con el resultado final (ver Engagements), y la sanción sin staking es la remoción o el veto en VerifierElection.
 
 > **Reputación de precisión del verificador:** la calcula el indexador y la muestra el Manager; no se almacena on-chain.
 
@@ -259,7 +253,7 @@ membershipTokenReward: 300, jurorsMin: 2, panelSize: 3, verifyWindow: 86400,
 cooldownPeriod: 3600, maxConcurrent: 5, evidenceSpecCID: "Qm..."
 ```
 
-Todos los demás campos se establecen como en la estructura anterior; `verifierRewardWeight` y `slashVerifierBps` pueden ser 0 porque nada los consume.
+Todos los demás campos se establecen como en la estructura anterior.
 
 ## 🔍 Integración con el frontend
 
