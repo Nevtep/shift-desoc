@@ -1,4 +1,6 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 /**
  * Working E2E Test - Simple Governance Flow
@@ -16,6 +18,7 @@ const CONTRACT_ADDRESSES = {
 const COMMUNITY_ID = 1;
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("🎯 Working E2E Governance Test - Base Sepolia");
   console.log("=".repeat(50));
 

@@ -180,7 +180,8 @@ describe("networks (SHI-349)", function () {
         if (!file.endsWith(".ts") || READ_ONLY.includes(file)) return false;
         const source = readFileSync(path.join(ROOT, file), "utf8");
         return source.includes("getSigners(") && /^\s*main\(\)/m.test(source);
-      });
+      })
+      .concat("scripts/legacy/working-e2e-test.ts");
 
     it("refuses a production network before anything else", async function () {
       expect(scripts).to.include.members(["scripts/hardhat/bump-nonce.ts", "scripts/hardhat/benchmark-community-gas.ts", "scripts/manage-communities.ts"]);
