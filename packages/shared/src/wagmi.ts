@@ -40,8 +40,11 @@ export function resolveRpcUrl({ chainId, env, isBrowser }: { chainId: number; en
   const network = NETWORKS.find((candidate) => candidate.id === chainId);
   if (!network) throw new Error(`Chain id ${chainId} is not in config/networks.json.`);
   const values = env as Record<string, string | undefined>;
-  const client = values[`NEXT_PUBLIC_${network.rpcEnv}`];
-  const server = values[network.rpcEnv];
+  const [client, server] = [`NEXT_PUBLIC_${network.rpcEnv}`, network.rpcEnv].map((variable) => {
+    const value = values[variable];
+    if (value && !URL.canParse(value)) throw new Error(`${variable} is not a valid URL.`);
+    return value;
+  });
   return (isBrowser ? (client ?? server) : (server ?? client)) ?? network.publicRpc;
 }
 

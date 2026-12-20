@@ -75,6 +75,27 @@ describe("the network of the Manager (SHI-349)", () => {
     expect(one.overview.buildOverviewHeaderState({ communityId: 1, displayName: "C", health: "synced", canEdit: false }).environment).toBe("production");
   });
 
+  it("never applies the addresses of the variables to a production network because of the order of the list", async () => {
+    for (const ids of ["84532,8453", "8453,84532"]) {
+      const m = await managerWith({ NEXT_PUBLIC_CHAIN_IDS: ids });
+      expect(m.chains.getDefaultChainId()).toBe(84532);
+      expect(m.wagmi.chains[0].id).toBe(84532);
+      expect(m.contracts.getContractAddress("communityRegistry", 84532)).toBe(REGISTRY);
+      expect(() => m.contracts.getContractAddress("communityRegistry", 8453)).toThrow("Unsupported chain. Switch to Base Sepolia.");
+    }
+    await expect(managerWith({ NEXT_PUBLIC_CHAIN_IDS: "8453,42161" })).rejects.toThrow(/only one production network/);
+    const alone = await managerWith({ NEXT_PUBLIC_CHAIN_IDS: "8453" });
+    expect(alone.contracts.getContractAddress("communityRegistry", 8453)).toBe(REGISTRY);
+  });
+
+  it("stops on a malformed RPC address of a network in use, and ignores the others", async () => {
+    const m = await managerWith({ NEXT_PUBLIC_CHAIN_IDS: "84532", RPC_SEPOLIA: "not a url", NEXT_PUBLIC_RPC_ETHEREUM: "x" });
+    expect(m.wagmi.chains.map((chain) => chain.id)).toEqual([84532]);
+    for (const variable of ["RPC_SEPOLIA", "NEXT_PUBLIC_RPC_SEPOLIA"]) {
+      await expect(managerWith({ NEXT_PUBLIC_CHAIN_IDS: "84532,11155111", [variable]: "not a url" })).rejects.toThrow(`${variable} is not a valid URL`);
+    }
+  });
+
   it("gives every network of the list a wallet definition that agrees with it, and its own RPC variables", async () => {
     for (const network of Object.values(networks.networks)) {
       const client = `NEXT_PUBLIC_${network.rpcEnv}`;

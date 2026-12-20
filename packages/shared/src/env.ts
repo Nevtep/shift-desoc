@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-/** A variable left empty counts as not set. */
-const rpcUrl = z.preprocess((value) => value || undefined, z.string().url().optional());
+/** A variable left empty counts as not set. resolveRpcUrl checks the URL, for the networks in use only. */
+const rpcUrl = z.preprocess((value) => value || undefined, z.string().optional());
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),

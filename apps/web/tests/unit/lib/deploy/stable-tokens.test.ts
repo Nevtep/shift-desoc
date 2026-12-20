@@ -15,7 +15,7 @@ describe("getStableTokenOptions", () => {
   it("never borrows another chain's token for an enabled chain without USDC", () => {
     const prev = process.env.NEXT_PUBLIC_CHAIN_IDS;
     try {
-      process.env.NEXT_PUBLIC_CHAIN_IDS = "8453,1";
+      process.env.NEXT_PUBLIC_CHAIN_IDS = "84532,1";
       expect(getStableTokenOptions(1)).toEqual([]);
     } finally {
       if (prev === undefined) delete process.env.NEXT_PUBLIC_CHAIN_IDS;

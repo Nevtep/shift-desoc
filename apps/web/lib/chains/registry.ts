@@ -47,7 +47,11 @@ export const CHAINS: Readonly<Record<number, ChainInfo>> = Object.fromEntries(
   ])
 );
 
-/** Parses `NEXT_PUBLIC_CHAIN_IDS`. Unset/blank means the default network only; unknown or malformed ids throw. */
+/**
+ * Parses `NEXT_PUBLIC_CHAIN_IDS`. Unset/blank means the default network only; unknown or malformed ids throw.
+ * Test networks go first, whatever the order: the contract addresses of the environment belong to the first one, so they
+ * reach a production network only when it is listed without a test network, and then alone.
+ */
 export function parseEnabledChainIds(raw: string | undefined): number[] {
   if (!raw || raw.trim() === "") return [DEFAULT_ID];
   const ids: number[] = [];
@@ -62,7 +66,12 @@ export function parseEnabledChainIds(raw: string | undefined): number[] {
     }
     if (!ids.includes(id)) ids.push(id);
   }
-  return ids.length > 0 ? ids : [DEFAULT_ID];
+  if (ids.length === 0) return [DEFAULT_ID];
+  const testNetworks = ids.filter((id) => !CHAINS[id].isProduction);
+  if (testNetworks.length === 0 && ids.length > 1) {
+    throw new Error(`NEXT_PUBLIC_CHAIN_IDS may have only one production network: the contract addresses belong to one. Received: ${ids.join(", ")}.`);
+  }
+  return [...testNetworks, ...ids.filter((id) => CHAINS[id].isProduction)];
 }
 
 /** Read at call time; Next.js inlines the literal `process.env.NEXT_PUBLIC_CHAIN_IDS` in client bundles. */
@@ -78,7 +87,7 @@ export function isChainEnabled(chainId: number): boolean {
   return getEnabledChainIds().includes(chainId);
 }
 
-/** First enabled chain: the chain the app expects the wallet to be on. */
+/** First enabled chain, a test network if there is one: the chain the app expects the wallet to be on. */
 export function getDefaultChainId(): number {
   return getEnabledChainIds()[0];
 }
