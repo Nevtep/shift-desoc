@@ -54,6 +54,7 @@ function wiringReads(functionName: string, args?: readonly unknown[]): unknown {
   }
   if (functionName === "getRevenuePolicy") return [1000n, 2000n, 1n, 5000n];
   if (functionName === "extensionModules") return makeSession().deploymentAddresses.workOffers;
+  if (functionName === "tokenAllowed") return false;
   return undefined;
 }
 
@@ -1134,7 +1135,7 @@ describe("SHI-182: one registration path, community id only from this session's 
   });
 
   describe("FINALIZE_AUTHORITY_MODE refuses to revoke while the wiring is incomplete", () => {
-    function finalizeChain(reads: { modules?: Record<string, string>; revenue?: bigint[]; workOffers?: string; callAllowed?: (target: unknown) => boolean }) {
+    function finalizeChain(reads: { modules?: Record<string, string>; revenue?: bigint[]; workOffers?: string; callAllowed?: (target: unknown) => boolean; tokenAllowed?: (target: unknown) => boolean }) {
       const publicClient = {
         getTransactionCount: vi.fn().mockResolvedValue(5n),
         getBytecode: vi.fn().mockResolvedValue("0x1234"),
@@ -1145,6 +1146,7 @@ describe("SHI-182: one registration path, community id only from this session's 
           if (functionName === "getRevenuePolicy") return reads.revenue ?? wiringReads(functionName);
           if (functionName === "extensionModules") return reads.workOffers ?? wiringReads(functionName);
           if (functionName === "callAllowed") return reads.callAllowed?.(args?.[0]) ?? true;
+          if (functionName === "tokenAllowed") return reads.tokenAllowed?.(args?.[0]) ?? false;
           const wired = wiringReads(functionName, args);
           if (wired !== undefined) return wired;
           if (functionName === "ADMIN_ROLE") return 0n;
@@ -1243,6 +1245,10 @@ describe("SHI-182: one registration path, community id only from this session's 
         );
         // SHI-352
         expect(await run({ callAllowed: (target) => target !== revenueRouter })).toMatch(
+          /wiring is incomplete \(treasury not allowed to collect its sales revenue\)/
+        );
+        // Registered, but the guard refuses calls to an allowed token
+        expect(await run({ tokenAllowed: (target) => target === revenueRouter })).toMatch(
           /wiring is incomplete \(treasury not allowed to collect its sales revenue\)/
         );
       });

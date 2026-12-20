@@ -189,7 +189,7 @@ describe("readVerificationSnapshot commerce wiring", () => {
     vi.unstubAllEnvs();
   });
 
-  const reader = (wired: boolean) => {
+  const reader = (wired: boolean, routerIsToken: boolean | Error = false) => {
     const base = client(modules);
     const fallback = base.readContract.getMockImplementation()!;
     base.readContract.mockImplementation(async (call: any) => {
@@ -199,6 +199,10 @@ describe("readVerificationSnapshot commerce wiring", () => {
       if (call.functionName === "callAllowed") {
         return wired && call.address === modules.treasuryAdapter && call.args[0] === modules.revenueRouter
           && call.args[1] === toFunctionSelector("withdrawTreasury(address,uint256,address)");
+      }
+      if (call.functionName === "tokenAllowed") {
+        if (routerIsToken instanceof Error) throw routerIsToken;
+        return call.args[0] === modules.revenueRouter && routerIsToken;
       }
       if (call.functionName === "disputeReceiver") return wired ? modules.marketplace : ZERO;
       if (call.functionName === "arbitrator") return wired ? ARBITRATOR : ZERO;
@@ -217,6 +221,11 @@ describe("readVerificationSnapshot commerce wiring", () => {
       disputeReceiverSet: wired,
       arbitratorSet: wired
     });
+  });
+
+  it.each([true, new Error("node down")])("does not report a registered withdrawal that the guard refuses (token: %s)", async (routerIsToken) => {
+    const snapshot = await readVerificationSnapshot(reader(true, routerIsToken), 84532, 1, undefined, undefined, { arbitrator: ARBITRATOR });
+    expect(snapshot.commerce?.treasuryCanCollect).toBe(false);
   });
 });
 
@@ -243,6 +252,7 @@ describe("readVerificationSnapshot work offers (SHI-337)", () => {
         return call.address === ADAPTER && call.args[0] === OFFERS
           && call.args[1] === toFunctionSelector("publish(uint256,address,uint256,uint32,address,string)") && Boolean(chain.allowed);
       }
+      if (call.functionName === "tokenAllowed") return false;
       if (call.functionName === "arbitrator" && call.address === OFFERS) return chain.arbitrator ?? ZERO;
       return fallback(call);
     });

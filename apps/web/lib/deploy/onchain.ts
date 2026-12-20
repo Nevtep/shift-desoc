@@ -600,17 +600,17 @@ export async function readVerificationSnapshot(
   const disputesResolver = await roleHeld(ROLES.COMMERCE_DISPUTES_RESOLVER_ROLE, commerceDisputes);
   const storeCheckout = await roleHeld(ROLES.STORE_CHECKOUT_CALLER_ROLE, marketplace);
   const sanctionsRole = await roleHeld(ROLES.REVENUE_ROUTER_SANCTIONS_ROLE, positionSanctions);
-  const treasuryCallAllowed = (target: string, selector: `0x${string}`) =>
-    holds(
-      () =>
-        publicClient.readContract({
-          address: (nonZero(modules.treasuryAdapter) ?? nonZero(deploymentAddresses?.treasuryAdapter) ?? ZERO_ADDRESS) as `0x${string}`,
-          abi: TREASURY_ADAPTER_ABI,
-          functionName: "callAllowed",
-          args: [target, selector]
-        }),
-      true
-    );
+  const readTreasuryAdapter = (functionName: string, args: readonly unknown[]) => () =>
+    publicClient.readContract({
+      address: (nonZero(modules.treasuryAdapter) ?? nonZero(deploymentAddresses?.treasuryAdapter) ?? ZERO_ADDRESS) as `0x${string}`,
+      abi: TREASURY_ADAPTER_ABI,
+      functionName,
+      args
+    });
+  // The guard refuses every call to an allowed token, also a registered one.
+  const treasuryCallAllowed = async (target: string, selector: `0x${string}`) =>
+    (await holds(readTreasuryAdapter("callAllowed", [target, selector]), true)) &&
+    (await holds(readTreasuryAdapter("tokenAllowed", [target]), false));
   const commerce: NonNullable<VerificationSnapshot["commerce"]> = {
     paymentTokenSet: await holds(
       () => publicClient.readContract({ address: marketplace, abi: marketplaceAbi, functionName: "usdc" }),

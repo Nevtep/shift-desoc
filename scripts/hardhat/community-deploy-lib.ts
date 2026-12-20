@@ -1572,6 +1572,10 @@ async function verifyTreasuryCollection(addresses: CommunityStackAddresses): Pro
   if (!(await adapter.callAllowed(addresses.revenueRouter, selector))) {
     throw new Error("The treasury cannot collect its sales revenue: TreasuryAdapter does not allow RevenueRouter.withdrawTreasury");
   }
+  // The guard refuses every call to an allowed token, also a registered one.
+  if (await adapter.tokenAllowed(addresses.revenueRouter)) {
+    throw new Error("The treasury cannot collect its sales revenue: RevenueRouter is an allowed token of TreasuryAdapter");
+  }
 }
 
 /** CommunityRegistry extension key of WorkOffers. */
@@ -1640,6 +1644,9 @@ async function verifyWorkOffersWiring(
   }
   if (!(await adapter.callAllowed(addresses.workOffers, offers.interface.getFunction("publish")!.selector))) {
     throw new Error("The treasury cannot publish work offers: TreasuryAdapter does not allow WorkOffers.publish");
+  }
+  if (await adapter.tokenAllowed(addresses.workOffers)) {
+    throw new Error("The treasury cannot publish work offers: WorkOffers is an allowed token of TreasuryAdapter");
   }
   if (arbitrator && !same(await offers.arbitrator(), arbitrator)) {
     throw new Error("WorkOffers arbitrator differs from WORK_OFFERS_ARBITRATOR");

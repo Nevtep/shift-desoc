@@ -237,6 +237,7 @@ const EXPECTED_SIGNATURES: Record<string, string> = {
   "INVESTMENT_COHORT_MANAGER_ABI.setArbitrator": "setArbitrator(address,bytes)",
   "WORK_OFFERS_ABI.setArbitrator": "setArbitrator(address,bytes)",
   "TREASURY_ADAPTER_ABI.callAllowed": "callAllowed(address,bytes4)",
+  "TREASURY_ADAPTER_ABI.tokenAllowed": "tokenAllowed(address)",
   "TREASURY_ADAPTER_ABI.setCallAllowed": "setCallAllowed(address,bytes4,bool)",
   "COMMUNITY_REGISTRY_ABI.communityAdmins": "communityAdmins(uint256,address)",
   "COMMUNITY_REGISTRY_ABI.transferCommunityAdmin": "transferCommunityAdmin(uint256,address)",
