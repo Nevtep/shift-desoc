@@ -11,7 +11,7 @@ Line numbers stay the same, so the report matches the repository sources.
 
 --- a/contracts/core/ShiftGovernor.sol
 +++ b/contracts/core/ShiftGovernor.sol
-@@ -166,6 +166,6 @@
+@@ -168,6 +168,6 @@
      function proposeMultiChoice(
 -        address[][] calldata targets,
 -        uint256[][] calldata values,

@@ -49,8 +49,6 @@ export function communityConfigFromEnv(base: CommunityDeployConfig, env: Env = p
     handoffToGovernance: parseHandoffFlag(env.HANDOFF_TO_GOVERNANCE),
     vptMetadataURI: env.VPT_METADATA_URI || base.vptMetadataURI,
     proposalThreshold: BigInt(env.PROPOSAL_THRESHOLD || "0"),
-    votingDelay: Number(env.VOTING_DELAY || base.votingDelay),
-    votingPeriod: Number(env.VOTING_PERIOD || base.votingPeriod),
     executionDelay: Number(env.EXECUTION_DELAY || base.executionDelay),
     verifierPanelSize: Number(env.VERIFIER_PANEL_SIZE || base.verifierPanelSize),
     verifierMin: Number(env.VERIFIER_MIN || base.verifierMin),

@@ -4,6 +4,7 @@ import hre from "hardhat";
 import {
   defaultCommunityDeployConfig,
   deployCommunityStack,
+  loadDeploymentFile,
   verifyCommunityDeployment,
   wireCommunityRoles,
 } from "../../scripts/hardhat/community-deploy-lib";
@@ -24,6 +25,18 @@ describe("Community deploy dry-run", function () {
 
     const { communityId, addresses } = await deployCommunityStack(config);
     expect(communityId).to.be.greaterThan(0);
+
+    // SHI-347: what the registry shows is what the Governor applies, in seconds (1 day and 5 days).
+    const governor = await ethers.getContractAt("ShiftGovernor", addresses.governor);
+    expect(await governor.CLOCK_MODE()).to.equal("mode=timestamp");
+    expect(await governor.votingDelay()).to.equal(86_400n);
+    expect(await governor.votingPeriod()).to.equal(432_000n);
+    const paramController = await ethers.getContractAt("ParamController", addresses.paramController);
+    const [debateWindow, voteWindow] = await paramController.getGovernanceParams(communityId);
+    expect(debateWindow).to.equal(await governor.votingDelay());
+    expect(voteWindow).to.equal(await governor.votingPeriod());
+    const { configuration } = loadDeploymentFile(hre.network.name)!;
+    expect(configuration).to.include({ votingDelay: 86_400, votingPeriod: 432_000 });
 
     await wireCommunityRoles(communityId, addresses, config);
     await verifyCommunityDeployment(communityId, addresses);

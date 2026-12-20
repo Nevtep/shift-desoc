@@ -200,6 +200,18 @@ contract MembershipTokenERC20Votes is ERC20, ERC20Permit, ERC20Votes, AccessMana
                          REQUIRED OVERRIDES
     //////////////////////////////////////////////////////////////*/
     
+    /// @notice Voting power is recorded by second, not by block: block times differ between networks and change.
+    /// @dev OpenZeppelin's timestamp mode (ERC-6372). The Governor and VerifierElection follow this clock.
+    function clock() public view override returns (uint48) {
+        return uint48(block.timestamp);
+    }
+
+    /// @notice Tells wallets and tools that `clock` counts seconds
+    // solhint-disable-next-line func-name-mixedcase
+    function CLOCK_MODE() public pure override returns (string memory) {
+        return "mode=timestamp";
+    }
+
     /// @notice Update function override for ERC20 and ERC20Votes
     function _update(address from, address to, uint256 amount) 
         internal override(ERC20, ERC20Votes) {
