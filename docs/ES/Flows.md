@@ -137,6 +137,59 @@ sequenceDiagram
 
 ---
 
+## Ofertas de Trabajo: Pagar Tareas Puntuales
+
+La comunidad, o un miembro, puede ofrecer una tarea con su pago. El contrato [WorkOffers](./contracts/WorkOffers.md) guarda el dinero desde que se publica la oferta, y el jurado habitual de los compromisos verifica el trabajo.
+
+**Publicación**: La tesorería de la comunidad o un miembro aprueba la moneda y llama a `publish` con el tipo de acción, el monto, el tiempo para entregar (1 a 365 días), una descripción y, si quiere, el trabajador que puede tomarla. La moneda debe ser una que permita el TreasuryAdapter, y debe haber un árbitro configurado.
+
+**Toma y entrega**: Cualquier miembro puede tomar una oferta abierta, o solo el trabajador elegido si lo hay. Una persona tiene una sola tarea tomada a la vez. El trabajador envía un compromiso normal y lo vincula con `deliver` antes del plazo. También puede devolver la tarea (`giveBack`). Si no cumple el plazo, cualquiera puede abrir la oferta de nuevo (`reopen`) y el financiador puede cancelarla.
+
+**Revisión**: Cuando la decisión del jurado es definitiva, cualquiera llama a `startReview`. La parte que perdió tiene un período de revisión (7 días por defecto, `WORK_OFFER_REVIEW_PERIOD` en ParamController) para llevar el trabajo al árbitro externo con evidencia y pagando el costo: el financiador tras una aprobación (`object`), el trabajador tras un rechazo (`disputeRejection`). Si no hace nada, el trabajo aprobado se paga y el rechazado se puede reabrir o cancelar. El financiador también puede aceptar antes un trabajo aprobado (`accept`).
+
+**El árbitro**: Paga al trabajador o devuelve el dinero. Si se niega a fallar, o no falla dentro de `ARBITRATION_TIMEOUT`, queda la decisión del jurado. Después cualquiera llama a `settle` para enviar el dinero.
+
+**Ofertas de la tesorería**: Elegir al trabajador, aceptar, objetar y cancelar corresponden a la posición que la gobernanza eligió en SBTPermissions, o a la autoridad. Las devoluciones van a la tesorería actual.
+
+```mermaid
+sequenceDiagram
+    participant F as Financiador (tesorería o miembro)
+    participant WO as WorkOffers
+    participant W as Trabajador
+    participant E as Engagements
+    participant ARB as Árbitro externo
+
+    F->>WO: publish(actionTypeId, currency, amount, ...)
+    Note over WO: pago retenido en custodia
+    W->>WO: take(offerId)
+    W->>E: submit(typeId, evidenceCID)
+    W->>WO: deliver(offerId, engagementId)
+    Note over E: decide el jurado, con su apelación
+    W->>WO: startReview(offerId) (cualquiera puede llamar)
+
+    alt Aprobado y aceptado, o termina la revisión
+        F->>WO: accept(offerId, positionTokenId)
+        WO->>W: pago
+    else Aprobado y el financiador objeta
+        F->>WO: object(offerId, evidenceURI, positionTokenId)
+        WO->>ARB: createDispute
+        ARB->>WO: rule(disputeId, ruling)
+        Note over WO: settle paga al trabajador o devuelve el dinero
+    else Rechazado y el trabajador lo disputa
+        W->>WO: disputeRejection(offerId, evidenceURI)
+        WO->>ARB: createDispute
+        ARB->>WO: rule(disputeId, ruling)
+        Note over WO: settle paga al trabajador o devuelve el dinero
+    else Rechazado y termina la revisión
+        F->>WO: cancel(offerId, positionTokenId)
+        WO->>F: devolución
+    end
+```
+
+- Referencias: [WorkOffers](./contracts/WorkOffers.md), [Engagements](./contracts/Engagements.md), [TreasuryAdapter](./contracts/TreasuryAdapter.md), [ParamController](./contracts/ParamController.md).
+
+---
+
 ## Elecciones de Verificadores: Construyendo un Panel de Revisión de Confianza
 
 Los verificadores son los guardianes de calidad de una comunidad. A diferencia de los sistemas donde cualquiera puede hacer staking de tokens para convertirse en validador, Shift requiere que los verificadores sean electos por la comunidad. Esto asegura que el poder de verificación refleje la confianza de la comunidad, no solo recursos financieros.
@@ -324,7 +377,7 @@ La tienda es propia de la comunidad: la comunidad decide qué ofrece, no hay ven
 
 **Devoluciones**: el comprador no puede recuperar dinero por su cuenta una vez entregado el pedido. Antes de la entrega puede cancelar (si pasó el plazo de entrega, o según las reglas de la reserva); después solo queda un reclamo, que la comunidad responde y puede llegar al jurado. Sin árbitro configurado no hay reclamos, y la tienda lo avisa antes de la compra.
 
-**Reclamos**: El comprador reclama un monto con evidencia (`claimOrder(orderId, amount, evidenceURI)`) dentro de la ventana de reclamo. Esto requiere un árbitro externo conectado por la gobernanza (`setArbitrator`); sin uno no se puede reclamar ningún pedido y la tienda lo avisa antes de la compra. Mientras está reclamado, el Marketplace retiene el pedido y paga lo que CommerceDisputes decida. La comunidad responde a través de un titular de la posición que la gobernanza eligió en SBTPermissions (o la autoridad): acepta el reclamo (`acceptClaim`), ofrece un monto menor (`offerClaim`) o manda el reclamo al jurado con evidencia (`sendClaimToJury`, y la comunidad paga el arbitraje). El comprador entonces acepta la oferta (`acceptClaimOffer`) o la manda al jurado (`rejectClaimOffer`, y el comprador paga el arbitraje). Una comunidad que calla pasado su plazo paga el reclamo; un comprador que calla acepta la oferta; cualquiera cierra el reclamo vencido con `closeExpiredClaim`. Los plazos son de 3 días por defecto y son ajustes de gobernanza en ParamController. El jurado solo elige uno de los dos montos (el reclamo, o la oferta de la comunidad, cero si no hubo) y nunca otro; si se niega a fallar, el resultado es el que habría dado el silencio. Los jurados de la comunidad nunca juzgan un reclamo comercial, porque la comunidad es la vendedora. Una salida de emergencia de gobernanza puede finalizar una disputa luego de que el árbitro tuvo 30 días para fallar, o cancelarla y reabrir el reclamo.
+**Reclamos**: El comprador reclama un monto con evidencia (`claimOrder(orderId, amount, evidenceURI)`) dentro de la ventana de reclamo. Esto requiere un árbitro externo conectado por la gobernanza (`setArbitrator`); sin uno no se puede reclamar ningún pedido y la tienda lo avisa antes de la compra. Mientras está reclamado, el Marketplace retiene el pedido y paga lo que CommerceDisputes decida. La comunidad responde a través de un titular de la posición que la gobernanza eligió en SBTPermissions (o la autoridad): acepta el reclamo (`acceptClaim`), ofrece un monto menor (`offerClaim`) o manda el reclamo al jurado con evidencia (`sendClaimToJury`, y la comunidad paga el arbitraje). El comprador entonces acepta la oferta (`acceptClaimOffer`) o la manda al jurado (`rejectClaimOffer`, y el comprador paga el arbitraje). Una comunidad que calla pasado su plazo paga el reclamo; un comprador que calla acepta la oferta; cualquiera cierra el reclamo vencido con `closeExpiredClaim`. Los plazos son de 3 días por defecto y son ajustes de gobernanza en ParamController. El jurado solo elige uno de los dos montos (el reclamo, o la oferta de la comunidad, cero si no hubo) y nunca otro; si se niega a fallar, el resultado es el que habría dado el silencio. Los jurados de la comunidad nunca juzgan un reclamo comercial, porque la comunidad es la vendedora. Una salida de emergencia de gobernanza puede finalizar una disputa luego de que el árbitro tuvo 90 días para fallar, o cancelarla y reabrir el reclamo.
 
 ```mermaid
 sequenceDiagram

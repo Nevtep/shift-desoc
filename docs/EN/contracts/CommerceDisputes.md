@@ -39,7 +39,7 @@ struct DisputeRecord {
 }
 ```
 
-Other state: `disputeReceiver` (the Marketplace), `arbitrator` and `arbitratorExtraData`, `disputeTemplateId` / `disputeTemplateUri`, `activeDisputeFor[type][relatedId]` (one open dispute per resource), `ARBITRATION_TIMEOUT = 30 days`.
+Other state: `disputeReceiver` (the Marketplace), `arbitrator` and `arbitratorExtraData`, `disputeTemplateId` / `disputeTemplateUri`, `activeDisputeFor[type][relatedId]` (one open dispute per resource), `ARBITRATION_TIMEOUT = 90 days`.
 
 Today only the Marketplace opens disputes (it holds the caller role); `HousingManager` is not a dispute receiver. A housing reservation is disputed through its Marketplace order.
 
@@ -74,7 +74,7 @@ Each resolution sets the dispute `RESOLVED`, emits `DisputeResolved`, and calls 
 
 ### Governance escape hatches (restricted)
 
-- `finalizeDispute(disputeId, outcome)`: only after `ARBITRATION_TIMEOUT` (30 days from creation) so it cannot pre-empt the arbitrator (`ArbitrationInProgress` before). `outcome` cannot be `NONE`.
+- `finalizeDispute(disputeId, outcome)`: only after `ARBITRATION_TIMEOUT` (90 days from creation) so it cannot pre-empt the arbitrator (`ArbitrationInProgress` before). `outcome` cannot be `NONE`.
 - `cancelDispute(disputeId)`: cancels an open dispute and calls `onDisputeCancelled`; the Marketplace puts the order back to `FULFILLED` with a fresh dispute window.
 
 ### Evidence (ERC-1497)
@@ -86,7 +86,7 @@ Each resolution sets the dispute `RESOLVED`, emits `DisputeResolved`, and calls 
 ### Configuration and funding (restricted)
 
 - `setDisputeReceiver(receiver)`: must be the Marketplace.
-- `setArbitrator(arbitrator, extraData)`: `address(0)` disables the hook. Disputes already open keep the arbitrator they were created with. `extraData` is arbitrator specific.
+- `setArbitrator(arbitrator, extraData)`: `address(0)` disables the hook. Disputes already open keep the arbitrator they were created with. `extraData` is arbitrator specific. The limit is a safety net for an arbitrator that never answers; the normal duration depends on the court chosen in `extraData`, so choose one with short periods. With Kleros, some courts resolve in about a week, and the general one can take several weeks with appeals.
 - `arbitrationCost()`: view, native cost at the current arbitrator (reverts `NoArbitrator` if none).
 - `fundArbitration()` and the `receive` function top up the native balance that pays the arbitration fee when the offer policy says `COMMUNITY` or `SPLIT`. `withdrawNative(to, amount)` (restricted) takes back balance that is not needed.
 

@@ -44,6 +44,10 @@ Todo lo demás se rechaza con un motivo: `TREASURY_NOT_SET`, `VALUE_NOT_ZERO`, `
 
 El token de la comunidad es un token permitido y `CommunityToken.redeem(uint256)` es una llamada registrada, de modo que el Safe puede canjear tokens de la comunidad por USDC. `isSafeTxAllowed` es solo la política estática; la pausa del adapter no cambia su respuesta (el guard tiene su propia pausa).
 
+### Financiar una oferta de trabajo
+
+El despliegue registra `WorkOffers.publish` como llamada permitida. El Safe financia una oferta con dos transacciones: `approve(workOffers, amount)` sobre un token permitido, y después `publish`. Con un límite por ventana activo, el guard cuenta la aprobación y la transferencia, así que la oferta usa **el doble de su monto** del límite. El tope por transacción comprueba cada transacción por separado. Las devoluciones vuelven al Safe y no restituyen nada del límite. Ver [WorkOffers](WorkOffers.md).
+
 ## Constructores de payload (todos `view`)
 
 - `buildSafeExecTx(to, value, data)`: `(safe, 0, calldata de execTransaction)` con la firma pre-validada del Timelock (`bytes32(owner) | 0 | 0x01`, parámetros de gas en cero). Sin ronda de firmas: el Timelock es el único dueño, umbral 1.

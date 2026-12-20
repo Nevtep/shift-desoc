@@ -65,10 +65,11 @@ The canonical product is the contract system itself. The web admin and indexer s
 - [RevenueRouter.md](./contracts/RevenueRouter.md) — Pull-based revenue accounting (investor cohorts first, then positions and treasury)
 - [TreasuryAdapter.md](./contracts/TreasuryAdapter.md) — Static spend policy and Safe-ready payload builder for the Safe treasury
 
-#### Layer 5: Community Modules (3 contracts)
+#### Layer 5: Community Modules (4 contracts)
 - [Marketplace.md](./contracts/Marketplace.md) — Community storefront (offers created by governance/admin, no sellers or fees)
 - [CommerceDisputes.md](./contracts/CommerceDisputes.md) — Claims and the optional external ERC-792 arbitrator hook
 - [HousingManager.md](./contracts/HousingManager.md) — Co-housing coordination
+- [WorkOffers.md](./contracts/WorkOffers.md) — One-off work paid from escrow
 
 ### Guides
 
@@ -101,6 +102,7 @@ The canonical product is the contract system itself. The web admin and indexer s
 2. [Engagements.md](./contracts/Engagements.md) — One-shot verification workflow
 3. [VerifierManager.md](./contracts/VerifierManager.md) — Juror selection
 4. [ValuableActionSBT.md](./contracts/ValuableActionSBT.md) — SBT issuance (5 types)
+5. [WorkOffers.md](./contracts/WorkOffers.md) — Paying for one-off work
 
 ### Managing Credentials & Positions
 1. [CredentialManager.md](./contracts/CredentialManager.md) — Credential flow
@@ -122,15 +124,15 @@ The canonical product is the contract system itself. The web admin and indexer s
 - Documentation in EN/ES (Architecture, Layers, Tokenomics, per-contract pages)
 - Mainnet readiness: in progress; no mainnet deployment yet
 
-### Contract Suite (29 contracts)
+### Contract Suite (33 contracts)
 
 | Layer | Contracts |
 |-------|-----------|
-| **Core infrastructure** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager |
+| **Core infrastructure** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions |
 | **Governance** | ShiftGovernor (native multi-choice), MembershipTokenERC20Votes, TimelockController |
 | **Verification & reputation** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
-| **Economic** | CommunityToken, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
-| **Commerce & coordination** | RequestHub, DraftsManager, Marketplace, CommerceDisputes, HousingManager, ProjectFactory |
+| **Economic** | PositionSanctions, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Commerce & coordination** | RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers |
 
 ### SBT Types (via ValuableActionSBT)
 

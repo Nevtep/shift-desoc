@@ -122,6 +122,7 @@ Oráculo de parámetros controlado por gobernanza para toda la configuración de
 - Configuración de verificación (tamaño del panel, aprobaciones mínimas)
 - Política de ingresos (`investorShareCapBps`, lo máximo de una venta comprometido con cohortes de inversores, y `workShareBps`, la parte de las posiciones en el resto); la ventana de objeción de los inversores para una nueva moneda de la tienda
 - Plazos de la tienda: plazo de entrega, ventana de reclamo y plazo de respuesta a un reclamo
+- Período de revisión de las ofertas de trabajo
 - Política del tope de tenencia del token de membresía
 
 **Acceso**: Todas las mutaciones requieren ejecución via timelock.
@@ -485,14 +486,14 @@ function closeRound(cohortId)                        // cualquiera, alcanzado el
 function withdraw(cohortId)                          // el inversor retira el dinero que sigue en escrow
 function submitMilestone(cohortId, evidenceHash)     // restringida
 function objectMilestone(cohortId)                   // inversor; una mayoría del dinero recaudado abre una disputa
-function requestArbitration(cohortId)                // payable: cualquiera (normalmente un objetor) paga el costo del arbitraje, dentro de 30 días
+function requestArbitration(cohortId)                // payable: cualquiera (normalmente un objetor) paga el costo del arbitraje, dentro de los 30 días desde la objeción (ARBITRATION_REQUEST_PERIOD)
 function rule(disputeId, ruling)                     // solo el árbitro (ERC-792)
 function finalizeMilestone(cohortId)                 // cualquiera, al terminar la ventana de objeción
 function setArbitrator(arbitrator, extraData)        // restringida
 ```
 
 - **Escrow**: el dinero invertido queda en el manager hasta que la ronda cierra. Por debajo del mínimo al vencer el plazo, la ronda fracasa y los inversores retiran todo. Al cierre, el tramo 0 va al Safe y la cohorte empieza a cobrar.
-- **Hitos**: la comunidad presenta cada hito con su evidencia. Sin una objeción mayoritaria en la ventana, cualquiera lo finaliza y se libera el siguiente tramo. Con una objeción mayoritaria, un objetor lo lleva al árbitro y paga; un fallo a favor de los inversores, o un hito no presentado antes de su fecha límite, detiene las liberaciones y los inversores retiran lo no liberado. El capital ya liberado nunca es reembolsable.
+- **Hitos**: la comunidad presenta cada hito con su evidencia. Sin una objeción mayoritaria en la ventana, cualquiera lo finaliza y se libera el siguiente tramo. Con una objeción mayoritaria, un objetor lo lleva al árbitro y paga; la falta de fallo dentro de los 90 días desde la solicitud (`ARBITRATION_TIMEOUT`) cuenta a favor de la comunidad; un fallo a favor de los inversores, o un hito no presentado antes de su fecha límite, detiene las liberaciones y los inversores retiran lo no liberado. El capital ya liberado nunca es reembolsable.
 - **Jurado**: una ronda con hitos necesita un árbitro. Kleros V2 todavía no funciona en Base, así que el árbitro que una comunidad configure hoy no es un jurado externo y así debe describirse en los términos de inversión.
 
 **Flujo de Trabajo**: `Ronda → Escrow → Cierre (tramo 0) → Hitos (tramos) → Ventas → Primero los inversores → Reclamos → La cohorte termina en su meta`
@@ -501,7 +502,7 @@ function setArbitrator(arbitrator, extraData)        // restringida
 
 ## Capa 5: Comercio y Vivienda
 
-**Propósito**: La tienda propia de la comunidad y las reservas de vivienda. No hay vendedores externos ni comisión de vendedor: toda venta se paga en una moneda aceptada (la moneda de inversión o una agregada con `proposeCurrency`) y se enruta íntegramente por el RevenueRouter.
+**Propósito**: La tienda propia de la comunidad, las reservas de vivienda y el trabajo puntual pagado. No hay vendedores externos ni comisión de vendedor: toda venta de la tienda se paga en una moneda aceptada (la moneda de inversión o una agregada con `proposeCurrency`) y se enruta íntegramente por el RevenueRouter.
 
 ### Componentes
 
@@ -512,8 +513,9 @@ function setArbitrator(arbitrator, extraData)        // restringida
 | **CommerceDisputes** | Reclamos y disputas de pedidos, con un árbitro externo opcional (compatible con ERC-792 / `IArbitrableV2`) |
 | **HousingManager** | Unidades de vivienda de propiedad comunitaria y reservas, un proveedor de stock detrás del mismo checkout |
 | **ProjectFactory** | Registro de proyectos comunitarios, con una meta y enlaces; las cohortes y las ofertas de la tienda apuntan a un proyecto |
+| **WorkOffers** | Trabajo puntual pagado desde una custodia: un trabajador por oferta, verificado por el jurado de los compromisos |
 
-Cada módulo tiene una sola responsabilidad: el catálogo no guarda dinero, CommerceDisputes tampoco, y el Marketplace guarda la custodia y nada más. Las llamadas entre módulos (`takeUnit`, `restoreUnit`, `holdOrder`, `onDisputeResolved`) son funciones `restricted` cuyo rol se otorga en el AccessManager al módulo que llama.
+Cada módulo tiene una sola responsabilidad: el catálogo no guarda dinero, CommerceDisputes tampoco, el Marketplace guarda la custodia de la tienda, y WorkOffers guarda la custodia de las ofertas de trabajo. Las llamadas entre módulos (`takeUnit`, `restoreUnit`, `holdOrder`, `onDisputeResolved`) son funciones `restricted` cuyo rol se otorga en el AccessManager al módulo que llama.
 
 ### StoreCatalog
 
@@ -572,7 +574,7 @@ function acceptClaimOffer(orderId) / rejectClaimOffer(orderId, evidenceURI) paya
 function closeExpiredClaim(orderId)                                               // cualquiera, tras el plazo
 function setArbitrator(address arbitrator, bytes extraData)                       // restringida
 function rule(arbitratorDisputeId, ruling)                                        // llamada por el árbitro
-function finalizeDispute(disputeId, outcome) / cancelDispute(disputeId)           // respaldo de gobernanza, tras el timeout de arbitraje de 30 días
+function finalizeDispute(disputeId, outcome) / cancelDispute(disputeId)           // respaldo de gobernanza, tras el timeout de arbitraje de 90 días
 ```
 
 **Integración**: un reclamo retiene el pedido en el Marketplace (`holdOrder`); la resolución llama a `onDisputeResolved` sobre él, que ejecuta el reembolso y enruta el resto.
@@ -598,7 +600,10 @@ function onOrderSettled(productId, resourceId, outcome)
 
 **Ciclo de Vida de la Reserva**: `PENDING → CHECKED_IN → CHECKED_OUT`, o `PENDING → CANCELLED` (cancelación del huésped antes del check-in) y `REFUNDED`.
 
-**Política de Cancelación**: los reembolsos por cancelación del huésped siguen el `cancellationPolicyBps` de la unidad cuando está definido; si no, los tramos por defecto de la comunidad (corte y porcentaje de reembolso tardío, leídos de ParamController mediante `HOUSING_CANCEL_CUTOFF` y `HOUSING_CANCEL_LATE_REFUND_BPS`).
+**Política de Cancelación**: una cancelación del huésped antes del check-in se reembolsa según la primera regla que aplique:
+1. La política de la comunidad en ParamController, cuando `HOUSING_CANCEL_CUTOFF` no es cero: reembolso total hasta esa cantidad de segundos antes del check-in, y `HOUSING_CANCEL_LATE_REFUND_BPS` después.
+2. El `cancellationPolicyBps` propio de la unidad, cuando es mayor que cero.
+3. Los tramos por defecto: 100% con 7 días o más hasta el check-in, 50% con 3 días o más, y nada con menos.
 
 La propiedad fraccionada o el tiempo compartido no están soportados: cada unidad acuña exactamente un token.
 
@@ -615,13 +620,32 @@ function setProjectStatus(id, next)   // Draft -> Active | Cancelled, Active -> 
 
 Un proyecto almacena un CID de metadatos, una colección ERC-1155 opcional, una `goal` y hasta 8 enlaces. Las cohortes y las ofertas de la tienda apuntan a un proyecto, no al revés. Es un registro: no custodia fondos, no ejecuta un flujo de recaudación ni valida hitos. Invertir en un proyecto pasa por una ronda de inversión de la Capa 4 que declara el proyecto.
 
+### WorkOffers
+
+Trabajo puntual pagado desde una custodia. La tesorería o un miembro publica una tarea con su pago; un trabajador la toma y entrega un compromiso; el jurado de `Engagements` lo verifica. Se registra como módulo de extensión, no como módulo fijo. Ver [WorkOffers](./contracts/WorkOffers.md).
+
+**Ciclo de vida de la oferta**: `OPEN → TAKEN → DELIVERED → REVIEW o REJECTED → PAID o REFUNDED`, con una disputa antes del cierre cuando la parte que perdió va al árbitro externo.
+
+**Funciones Clave**:
+```solidity
+function publish(actionTypeId, currency, amount, deliveryPeriod, chosenWorker, descriptionURI) → offerId   // tesorería o miembro
+function chooseWorker(offerId, worker, positionTokenId)                 // financiador; ofertas de la tesorería: posición (SBTPermissions) o autoridad
+function take(offerId) / giveBack(offerId) / deliver(offerId, engagementId)   // trabajador
+function startReview(offerId) / reopen(offerId) / settle(offerId)       // cualquiera, cuando corresponde
+function accept(offerId, positionTokenId) / cancel(offerId, positionTokenId)   // financiador, como en chooseWorker
+function object(offerId, evidenceURI, positionTokenId) payable          // financiador, tras una aprobación
+function disputeRejection(offerId, evidenceURI) payable                 // trabajador, tras un rechazo definitivo
+function rule(disputeId, ruling)                                        // el árbitro de la oferta
+function setArbitrator(arbitrator, extraData) / pause() / unpause()     // restringidas
+```
+
 ---
 
 ## Resumen de Integración Entre Capas
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Capa 5: Comercio         │ Tienda, Marketplace, Housing, Disputes │
+│  Capa 5: Comercio         │ Tienda, Housing, Disputas, Ofertas     │
 ├───────────────────────────┼─────────────────────────────────────────┤
 │  Capa 4: Económica        │ RevenueRouter, Cohortes, Sanciones     │
 ├───────────────────────────┼─────────────────────────────────────────┤
@@ -638,5 +662,6 @@ Un proyecto almacena un CID de metadatos, una colección ERC-1155 opcional, una 
 - Gobernanza → Todas las Capas: Timelock ejecuta cambios de parámetros
 - Verificación → Gobernanza: Compromisos aprobados acuñan MembershipTokens
 - Verificación → Económica: Posiciones se registran con RevenueRouter
+- Verificación → Comercio: La decisión definitiva del jurado resuelve las ofertas de trabajo
 - Económica → Todas: RevenueRouter acumula para la tesorería, las posiciones de trabajadores y las cohortes de inversores, que reclaman
 - Comercio → Económica: Liquidaciones se enrutan a través de RevenueRouter

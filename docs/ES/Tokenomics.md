@@ -123,7 +123,7 @@ Quienes son externos a la comunidad pueden entrar en una sola transacción a tra
 ### Características de Seguridad
 
 - **Invariante de reserva**: `USDC.balanceOf(contract) >= totalSupply()` en todo momento; está cubierto por una prueba de invariante de Foundry (`CommunityTokenInvariant.t.sol`).
-- **Pausa**: la gobernanza (o el admin en modo Admin-managed) puede pausar mint/redeem/emisión por autoridad. Los módulos que manejan fondos (RevenueRouter, Marketplace, HousingManager, CohortRegistry, InvestmentCohortManager, CommerceDisputes) tienen su propio interruptor de pausa.
+- **Pausa**: la gobernanza (o el admin en modo Admin-managed) puede pausar mint/redeem/emisión por autoridad. Los módulos que manejan fondos (RevenueRouter, Marketplace, HousingManager, CohortRegistry, InvestmentCohortManager, CommerceDisputes, WorkOffers) tienen su propio interruptor de pausa.
 - **Sin acuñación como recompensa**: `mintTo` requiere un depósito equivalente, por lo que la reserva nunca se diluye.
 
 ---

@@ -36,6 +36,7 @@ Las claves de parámetros son constantes `keccak256("NOMBRE_CLAVE")` declaradas 
 | Cohortes | `MAX_INVESTOR_COHORTS_ACTIVE` |
 | Verificadores | `VERIFIER_PANEL_SIZE` (almacenada, **sin consumir**: el tamaño del panel viene del `panelSize` de cada acción), `VERIFIER_MIN` (almacenada, **sin consumir**: el quórum viene del `jurorsMin` de la acción), `MAX_PANELS_PER_EPOCH` (tope de créditos por época, leído por `Engagements`), `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER` (leídas por `VerifierManager`), `COOLDOWN_AFTER_FRAUD` (almacenada, **sin consumir**) |
 | Acciones valiosas | `VALUABLE_ACTION_PENDING_CAP`, `VALUABLE_ACTION_PENDING_EXPIRY` (0 o sin definir usa los valores por defecto del registro) |
+| Ofertas de trabajo | `WORK_OFFER_REVIEW_PERIOD` (segundos para ir al árbitro tras la decisión definitiva del jurado; 0 o sin definir significa 7 días) |
 
 Otros módulos también leen sus propias claves mediante los getters genéricos `getUint256` / `getBool` (por ejemplo la ventana de cancelación de vivienda, los límites de elección de verificadores y los ajustes del guard de tesorería); esas claves las define el módulo que las consume.
 
@@ -89,7 +90,7 @@ Eventos: `UintParamSet`, `BoolParamSet`, `AddressArrayParamSet`, `FeeScheduled`,
 | `setCohortParams(communityId, maxActiveCohorts)` | `getCohortParams` | máximo de cohortes > 0 |
 | `scheduleFeeChange(communityId, FeePeriod)` | `currentFeeBps(communityId)` | `start < end`; `bps <= 10000`; el calendario solo se almacena: ningún contrato lee `currentFeeBps` (las comisiones de retiro usan `FEE_ON_WITHDRAW`) |
 
-`setUint256` aplica los mismos límites del tope de tenencia a `MAX_VOTING_SHARE_BPS` y `CAP_MIN_MEMBERS` (el valor `0` restablece el valor por defecto de seguridad del token). Solo se validan en rango los parámetros que algún módulo consume realmente; las ventanas de gobernanza no.
+`setUint256` aplica los mismos límites del tope de tenencia a `MAX_VOTING_SHARE_BPS` y `CAP_MIN_MEMBERS` (el valor `0` restablece el valor por defecto de seguridad del token). También mantiene `WORK_OFFER_REVIEW_PERIOD` entre 1 y 30 días (el valor `0` restablece el valor por defecto de WorkOffers). Solo se validan en rango los parámetros que algún módulo consume realmente; las ventanas de gobernanza no.
 
 ### Política de tope de tenencia (SHI-285)
 
@@ -126,6 +127,7 @@ Los consumidores leen mediante `getUint256`/`getBool` o los getters tipados:
 - `VerifierManager`: `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER`; `Engagements`: `MAX_PANELS_PER_EPOCH`; `VerifierElection`: las claves `ELECTION_*`. `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN` y `COOLDOWN_AFTER_FRAUD` se almacenan pero ningún contrato las lee.
 - `ValuableActionRegistry`: tope y expiración de pendientes.
 - `CommunityToken`: `FEE_ON_WITHDRAW`.
+- `WorkOffers`: `WORK_OFFER_REVIEW_PERIOD`, leída al publicar una oferta. Ver [WorkOffers](./WorkOffers.md).
 - `HousingManager`, `TreasuryPolicyGuard`, `MembershipInvites`: sus claves específicas.
 
 ## 🎛️ Ejemplos de Configuración

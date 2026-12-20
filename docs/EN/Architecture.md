@@ -66,7 +66,7 @@ The Manager route `/communities/[communityId]` is the canonical community-scoped
 - **Governance**: ShiftGovernor (native multi-choice counting), TimelockController, MembershipTokenERC20Votes
 - **Verification & Reputation**: VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
 - **Economic Layer**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper, InvestmentCohortManager
-- **Commerce & Coordination Modules**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory
+- **Commerce & Coordination Modules**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers
 
 For step-by-step lifecycle walkthroughs, see [Flows](./Flows.md).
 
@@ -332,7 +332,13 @@ function permits(address caller, address target, uint256 tokenId, RequirementKin
 - **AccessManager is the fallback.** A module built on `SBTPermissioned` first asks `passes`; when it fails, the module asks its AccessManager as for any restricted function. With no requirement set, only the AccessManager applies. The two systems never conflict: SBTPermissions can only add callers, never remove the authority.
 - **Data-driven requirements.** Some requirements come from the data and not from the function: each offer in the StoreCatalog names the position type that delivers it, and the Marketplace checks that position through `permits` when someone calls `markOrderDelivered`.
 
-Where it applies today: StoreCatalog (`createOffer`, `updateOffer`, `addStock`, `removeStock`), Marketplace (`markOrderDelivered`), CommerceDisputes (`acceptClaim`, `offerClaim`, `sendClaimToJury`) and PositionSanctions (`sanction`). The functions that move policy (refund policies, stock providers, opening and closing the store, `lift`) stay with the AccessManager authority.
+Where it applies today: StoreCatalog (`createOffer`, `updateOffer`, `addStock`, `removeStock`), Marketplace (`markOrderDelivered`), CommerceDisputes (`acceptClaim`, `offerClaim`, `sendClaimToJury`), PositionSanctions (`sanction`) and WorkOffers, for the treasury's offers (`chooseWorker`, `accept`, `object`, `submitEvidence`, `cancel`). The functions that move policy (refund policies, stock providers, opening and closing the store, `lift`) stay with the AccessManager authority.
+
+## **One-Off Work: WorkOffers**
+
+[WorkOffers](./contracts/WorkOffers.md) pays for single tasks from escrow. The treasury or a member publishes a task with its payment, one worker takes it and delivers an engagement, and the jury in `Engagements` verifies it. The side that loses can take the work to an external arbitrator. The contract is an extension module of the CommunityRegistry (key `workOffers`) and does not change `Engagements`.
+
+It is separate from the worker pay below: the money comes from the funder of each offer, not from the revenue pool.
 
 ## **The Store, Payments and Worker Pay**
 
@@ -802,7 +808,8 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 > **Concept, not implemented.** What follows describes possible directions, not deployed contracts. No external integration (identity, arbitration, DeFi protocols, asset tokenization, bridges) is part of the current contracts, and no yield or return flow is implemented or guaranteed. The store is paid in plain USDC and the treasury is a Safe, so no yield-bearing treasury adapter exists in the protocol.
 
 - **Cross-community coordination**: see the multi-community architecture section above; each community keeps its own suite and shared views would be read-only (implemented as the public profile view).
-- **Commerce dispute arbitration**: `CommerceDisputes` implements the ERC-792 (`IArbitrableV2`) interface with the ERC-1497 evidence hook. The community configures an external arbitrator address (`setArbitrator(address, extraData)`) in a provider-neutral way; there is no internal commerce jury. Without an arbitrator no order can be claimed and the store says so before the purchase. If the arbitrator does not rule within 30 days, governance can finalize the dispute. See [CommerceDisputes](./contracts/CommerceDisputes.md).
+- **Commerce dispute arbitration**: `CommerceDisputes` implements the ERC-792 (`IArbitrableV2`) interface with the ERC-1497 evidence hook. The community configures an external arbitrator address (`setArbitrator(address, extraData)`) in a provider-neutral way; there is no internal commerce jury. Without an arbitrator no order can be claimed and the store says so before the purchase. If the arbitrator does not rule within 90 days, governance can finalize the dispute. See [CommerceDisputes](./contracts/CommerceDisputes.md).
+- **Work offer arbitration**: `WorkOffers` uses the same interfaces and its own arbitrator address. Without one, no offer can be published. If the arbitrator does not rule within its limit, the jury's decision stands. See [WorkOffers](./contracts/WorkOffers.md).
 - **Identity and Sybil resistance**: the current gate is the Community Member credential (`CredentialManager` and `MembershipInvites`). Any external proof of humanity would be a future integration.
 - **Treasury**: the treasury is a Safe; any interaction with external protocols requires a governance proposal and must satisfy the `TreasuryAdapter` / `TreasuryPolicyGuard` allowlists. See [Safe Treasury](./guides/Safe-Treasury.md).
 - **Roadmap items**: multi-network deployment, federated governance and AI-assisted features are directions, not commitments, and carry no dates here.
@@ -916,6 +923,7 @@ Governance timing, revenue policy and eligibility settings live in ParamControll
 - ✅ CohortRegistry, InvestmentCohortManager (escrowed rounds, milestones, jury) and InvestorApproval
 - ✅ Safe treasury path: TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper
 - ✅ Community store: StoreCatalog, Marketplace, CommerceDisputes (claims, optional arbitrator), HousingManager, SBTPermissions, PositionSanctions, ProjectFactory registry
+- ✅ WorkOffers: one-off work paid from escrow, verified by the engagement jury
 - ✅ MembershipToken holdings cap (33% by default) and a 51% quorum
 
 **Architecture Focus:**

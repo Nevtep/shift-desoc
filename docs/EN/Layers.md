@@ -122,6 +122,7 @@ Governance-controlled parameter oracle for all system configuration.
 - Verification settings (panel size, minimum approvals)
 - Revenue policy (`investorShareCapBps`, the most of a sale committed to investor cohorts, and `workShareBps`, the positions' part of the rest); the investor objection window for a new store currency
 - Store windows: delivery period, claim window and claim answer period
+- Review period of work offers
 - Holdings cap policy for the membership token
 
 **Access**: All mutations require timelock execution.
@@ -483,14 +484,14 @@ function closeRound(cohortId)                        // anyone, once the target 
 function withdraw(cohortId)                          // investor takes back money still in escrow
 function submitMilestone(cohortId, evidenceHash)     // restricted
 function objectMilestone(cohortId)                   // investor; a majority of the money raised opens a dispute
-function requestArbitration(cohortId)                // payable: anyone (usually an objector) pays the arbitration fee, within 30 days
+function requestArbitration(cohortId)                // payable: anyone (usually an objector) pays the arbitration fee, within 30 days of the objection (ARBITRATION_REQUEST_PERIOD)
 function rule(disputeId, ruling)                     // the arbitrator only (ERC-792)
 function finalizeMilestone(cohortId)                 // anyone, after the objection window
 function setArbitrator(arbitrator, extraData)        // restricted
 ```
 
 - **Escrow**: invested money stays in the manager until the round closes. Below the minimum at the deadline the round fails and investors withdraw everything. At close, tranche 0 goes to the Safe and the cohort starts collecting.
-- **Milestones**: the community submits each milestone with its evidence. Without a majority objection in the window, anyone finalizes it and the next tranche is released. With a majority objection, an objector takes it to the arbitrator and pays; a ruling for the investors, or a milestone not submitted by its due date, stops releases and investors withdraw what was not released. Capital already released is never refundable.
+- **Milestones**: the community submits each milestone with its evidence. Without a majority objection in the window, anyone finalizes it and the next tranche is released. With a majority objection, an objector takes it to the arbitrator and pays; no ruling within 90 days of the request (`ARBITRATION_TIMEOUT`) counts for the community; a ruling for the investors, or a milestone not submitted by its due date, stops releases and investors withdraw what was not released. Capital already released is never refundable.
 - **Jury**: a round with milestones needs an arbitrator. Kleros V2 is not yet live on Base, so the arbitrator a community configures today is not an external jury and must be described that way in the investment terms.
 
 **Workflow**: `Round → Escrow → Close (tranche 0) → Milestones (tranches) → Sales → Investors first → Claims → Cohort ends at its target`
@@ -499,7 +500,7 @@ function setArbitrator(arbitrator, extraData)        // restricted
 
 ## Layer 5: Commerce & Housing
 
-**Purpose**: The community's own store and housing reservations. There are no third-party sellers and no seller commission: every sale is paid in an accepted currency (the investment currency or one added through `proposeCurrency`) and routed entirely through the RevenueRouter.
+**Purpose**: The community's own store, housing reservations and one-off paid work. There are no third-party sellers and no seller commission: every store sale is paid in an accepted currency (the investment currency or one added through `proposeCurrency`) and routed entirely through the RevenueRouter.
 
 ### Components
 
@@ -510,8 +511,9 @@ function setArbitrator(arbitrator, extraData)        // restricted
 | **CommerceDisputes** | Claims and disputes of orders, with an optional external arbitrator (ERC-792 / `IArbitrableV2` compatible) |
 | **HousingManager** | Community-owned housing units and reservations, a stock provider behind the same checkout |
 | **ProjectFactory** | Registry of community projects, with a goal and links; cohorts and store offers point to a project |
+| **WorkOffers** | One-off work paid from escrow: one worker per offer, verified by the engagement jury |
 
-Each module has one responsibility: the catalog holds no money, CommerceDisputes holds no money, and the Marketplace holds the escrow and nothing else. Module-to-module calls (`takeUnit`, `restoreUnit`, `holdOrder`, `onDisputeResolved`) are `restricted` functions whose role is granted to the calling module in the AccessManager.
+Each module has one responsibility: the catalog holds no money, CommerceDisputes holds no money, the Marketplace holds the escrow of the store, and WorkOffers holds the escrow of work offers. Module-to-module calls (`takeUnit`, `restoreUnit`, `holdOrder`, `onDisputeResolved`) are `restricted` functions whose role is granted to the calling module in the AccessManager.
 
 ### StoreCatalog
 
@@ -570,7 +572,7 @@ function acceptClaimOffer(orderId) / rejectClaimOffer(orderId, evidenceURI) paya
 function closeExpiredClaim(orderId)                                               // anyone, after the deadline
 function setArbitrator(address arbitrator, bytes extraData)                       // restricted
 function rule(arbitratorDisputeId, ruling)                                        // called by the arbitrator
-function finalizeDispute(disputeId, outcome) / cancelDispute(disputeId)           // governance fallback, after the 30-day arbitration timeout
+function finalizeDispute(disputeId, outcome) / cancelDispute(disputeId)           // governance fallback, after the 90-day arbitration timeout
 ```
 
 **Integration**: a claim holds the order in the Marketplace (`holdOrder`); the resolution calls `onDisputeResolved` on it, which executes the refund and routes the rest.
@@ -596,7 +598,10 @@ function onOrderSettled(productId, resourceId, outcome)
 
 **Reservation Lifecycle**: `PENDING → CHECKED_IN → CHECKED_OUT`, or `PENDING → CANCELLED` (guest cancellation before check-in) and `REFUNDED`.
 
-**Cancellation Policy**: guest cancellation refunds follow the unit's `cancellationPolicyBps` when set, otherwise the community default tiers (cutoff and late refund percentage, read from ParamController via `HOUSING_CANCEL_CUTOFF` and `HOUSING_CANCEL_LATE_REFUND_BPS`).
+**Cancellation Policy**: a guest cancellation before check-in is refunded by the first rule that applies:
+1. The community policy in ParamController, when `HOUSING_CANCEL_CUTOFF` is not zero: a full refund up to that many seconds before check-in, and `HOUSING_CANCEL_LATE_REFUND_BPS` after it.
+2. The unit's own `cancellationPolicyBps`, when it is greater than zero.
+3. The default tiers: 100% with 7 days or more to check-in, 50% with 3 days or more, and nothing with less.
 
 Fractional ownership or timeshare is not supported: each unit mints exactly one token.
 
@@ -613,13 +618,32 @@ function setProjectStatus(id, next)   // Draft -> Active | Cancelled, Active -> 
 
 A project stores a metadata CID, an optional ERC-1155 collection, a `goal` and up to 8 links. Cohorts and store offers point to a project, not the other way around. It is a registry: it does not custody funds, run a fundraising flow, or validate milestones. Investing in a project goes through an investment round in Layer 4 that declares the project.
 
+### WorkOffers
+
+One-off work paid from escrow. The treasury or a member publishes a task with its payment; one worker takes it and delivers an engagement; the jury in `Engagements` verifies it. It is registered as an extension module, not as a fixed module. See [WorkOffers](./contracts/WorkOffers.md).
+
+**Offer lifecycle**: `OPEN → TAKEN → DELIVERED → REVIEW or REJECTED → PAID or REFUNDED`, with a dispute before the closing when the losing side goes to the external arbitrator.
+
+**Key Functions**:
+```solidity
+function publish(actionTypeId, currency, amount, deliveryPeriod, chosenWorker, descriptionURI) → offerId   // treasury or member
+function chooseWorker(offerId, worker, positionTokenId)                 // funder; treasury offers: position (SBTPermissions) or authority
+function take(offerId) / giveBack(offerId) / deliver(offerId, engagementId)   // worker
+function startReview(offerId) / reopen(offerId) / settle(offerId)       // anyone, when due
+function accept(offerId, positionTokenId) / cancel(offerId, positionTokenId)   // funder, as in chooseWorker
+function object(offerId, evidenceURI, positionTokenId) payable          // funder, after an approval
+function disputeRejection(offerId, evidenceURI) payable                 // worker, after a final rejection
+function rule(disputeId, ruling)                                        // the offer's arbitrator
+function setArbitrator(arbitrator, extraData) / pause() / unpause()     // restricted
+```
+
 ---
 
 ## Cross-Layer Integration Summary
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Layer 5: Commerce        │ Store, Marketplace, Housing, Disputes  │
+│  Layer 5: Commerce        │ Store, Housing, Disputes, Work Offers  │
 ├───────────────────────────┼─────────────────────────────────────────┤
 │  Layer 4: Economic        │ RevenueRouter, Cohorts, Sanctions      │
 ├───────────────────────────┼─────────────────────────────────────────┤
@@ -636,5 +660,6 @@ A project stores a metadata CID, an optional ERC-1155 collection, a `goal` and u
 - Governance → All Layers: Timelock executes parameter changes
 - Verification → Governance: Approved engagements mint MembershipTokens
 - Verification → Economic: Positions register with RevenueRouter
+- Verification → Commerce: The jury's final decision settles work offers
 - Economic → All: RevenueRouter accrues to the treasury, worker positions and investor cohorts, which claim
 - Commerce → Economic: Settlements route through RevenueRouter

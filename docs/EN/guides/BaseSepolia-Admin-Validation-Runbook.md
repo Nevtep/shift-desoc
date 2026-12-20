@@ -50,6 +50,7 @@ Funds needed per step (everything not listed needs ETH only):
 | 2.4.3, 2.5.2, 2.5.3 | B | USDC (via `purchaseWithBacking`) or community tokens already held (via `purchase`). Each order needs its own funds; a refund returns community tokens |
 | 2.5.4 | B | USDC or community tokens for nights times the unit price: housing reservations are Marketplace orders |
 | 2.5.3 | offer/order detail | Second order. Without an arbitrator: check that the store warns before buying and offers no claim. With a test arbitrator: see the claim steps in the redeploy checklist §6b | no order can be claimed without an arbitrator |
+| 2.6 | A, B | USDC: A pays each offer (1 USDC each) and the Safe pays the treasury offer. ETH for the arbitration fee, if the test arbitrator has one |
 
 How to get the funds:
 
@@ -66,7 +67,8 @@ Contract-side wiring that must hold after the redeploy (confirm with the checks 
 3. `HousingManager`: `communityTreasury` is set (the community owns every unit) and the Marketplace holds the housing-caller role (role 14).
 4. `VerifierManager.selectJurorsExcluding(uint256,uint256,uint256,bool,address[])` is callable by Engagements (caller role 15), and `VerifierElection.createElection` has the same role as `setVerifierSet`.
 5. Treasury: the guard (`TreasuryPolicyGuard`) is installed on the Safe, `TreasuryAdapter.guard()` is set, the community token and USDC are allowed tokens, `CommunityToken.redeem` is a registered call, and the Safe can call `RevenueRouter.withdrawTreasury`.
-6. Role 16 (`CREDENTIAL_MANAGER_APPROVER_ROLE`) is held by wallet A before step 2.3.9 (see 2.1.5b).
+6. `WorkOffers`: it is registered as the `workOffers` extension module of the CommunityRegistry, and `TreasuryAdapter.callAllowed` is true for its `publish`. The arbitrator is optional: with none, `publish` reverts `NoArbitrator`.
+7. Role 16 (`CREDENTIAL_MANAGER_APPROVER_ROLE`) is held by wallet A before step 2.3.9 (see 2.1.5b).
 
 ### 0.2 Wiring a community deployed before this fix
 
@@ -225,8 +227,46 @@ The Marketplace is the community's own storefront: offers are created by the adm
 | 2.5.3 | offer/order detail | Second order. Without an arbitrator: check that the store warns before buying and offers no claim. With a test arbitrator: see the claim steps in the redeploy checklist §6b | no order can be claimed without an arbitrator |
 | 2.5.4 | `/communities/[communityId]/commerce/housing/admin`, `/housing/reservations` | Governance or admin creates a unit with `createUnit(metadataURI, basePrice, capacity, cancellationPolicyBps)` (owner = the community; hosts cannot create units), then a HOUSING offer (`kind` HOUSING, `productContract` = HousingManager, `productId` = unit id). B reserves through the Marketplace with params `abi.encode(checkInTime, checkOutTime)`; check in and out; settle after the window | `UnitCreated`, `OrderCreated`, `ReservationCreated`, `CheckedIn`, `CheckedOut`, settlement through the router; the refund policy preview is shown. Housing moves no stablecoin directly and there is no stake for a unit. The Manager housing forms use the storefront model |
 | 2.5.5 | reservation page | Guest cancels before check-in under the unit policy (`HousingManager.cancelReservation`) | `ReservationCancelled` and the refund in community tokens. The on-chain cancellation is SHI-226; the Manager housing panel has a cancel button |
-| 2.5.6 | `cast` or Manager | Pause and unpause a fund-handling module (Marketplace, CommerceDisputes, HousingManager, CommunityToken, RevenueRouter, InvestmentCohortManager, CohortRegistry or TreasuryAdapter) with `pause()` / `unpause()` from the admin (a proposal in Governance-managed mode) | While paused, purchases, settlement, mint and redeem revert; unpausing restores them. The contract switch is SHI-284; the Manager exposes pause on some module panels only (for example the community token panel); use `cast` for the others. The treasury Safe is paused through its guard, not through this switch ([Treasury Emergency Runbook](Treasury-Emergency-Runbook.md)) |
+| 2.5.6 | `cast` or Manager | Pause and unpause a fund-handling module (Marketplace, CommerceDisputes, HousingManager, CommunityToken, RevenueRouter, InvestmentCohortManager, CohortRegistry, TreasuryAdapter or WorkOffers) with `pause()` / `unpause()` from the admin (a proposal in Governance-managed mode) | While paused, purchases, settlement, mint and redeem revert; unpausing restores them. The contract switch is SHI-284; the Manager exposes pause on some module panels only (for example the community token panel); use `cast` for the others. The treasury Safe is paused through its guard, not through this switch ([Treasury Emergency Runbook](Treasury-Emergency-Runbook.md)) |
 | 2.5.7 | membership token | Voting cap: with at least 4 holders (the bootstrap threshold, default) try to mint or transfer so that one holder exceeds 33.33% of the supply | the mint or transfer reverts `HoldingCapExceeded`; delegated voting power is not capped. Below the member threshold the cap does not apply. Mint with `MembershipTokenERC20Votes.mint` (minter role) and transfer with a normal ERC-20 transfer |
+
+### 2.6 Work offers
+
+These steps use `cast`, so they do not depend on the Manager screens. They need a community with three verifiers (2.3.2) and, to rule, an arbitrator you control.
+
+**Test setup**
+
+- `MockArbitrator` (`test/mocks/MockArbitrator.sol`) is a test contract: anyone can give its ruling with `giveRuling(disputeId, ruling)`. Use it only on a test network. Deploy it with `forge create`.
+- Create and activate a ValuableAction with panel size 1, 1 approval needed, a short verify window and a short cooldown. With three verifiers this leaves jurors for the appeal, so a rejection can become final the same day. Without an appeal it takes 7 days.
+- A publishes as a member, so A needs the member credential (2.2.1). A and B use small amounts, for example 1 USDC.
+
+```bash
+OFFERS=$(jq -r .addresses.workOffers deployments/base_sepolia.json)
+ENG=$(jq -r .addresses.engagements deployments/base_sepolia.json)
+cast send $OFFERS "setArbitrator(address,bytes)" <test arbitrator> 0x --rpc-url $RPC --account <A>   # Admin-managed; otherwise a proposal
+cast send <USDC> "approve(address,uint256)" $OFFERS 1000000 --rpc-url $RPC --account <A>
+cast send $OFFERS "publish(uint256,address,uint256,uint32,address,string)" <actionTypeId> <USDC> 1000000 86400 0x0000000000000000000000000000000000000000 "ipfs://<task>" --rpc-url $RPC --account <A>
+cast call $OFFERS "lastOfferId()(uint256)" --rpc-url $RPC
+```
+
+| Step | Who | Action | Pass |
+|---|---|---|---|
+| 2.6.1 | A | With no arbitrator set, try to `publish`; then set the arbitrator | the first call reverts `NoArbitrator`; `ArbitratorUpdated` |
+| 2.6.2 | A | Approve 1 USDC and `publish` with a delivery period of 1 day. Then try to `take` it from A | `OfferPublished`; A has 1 USDC less and the contract 1 more; the `take` reverts `OwnOffer` |
+| 2.6.3 | B | `take(offerId)` | `OfferTaken`; `taskOf(B)` is the offer |
+| 2.6.4 | B | `Engagements.submit(actionTypeId, evidenceCID)`, then `deliver(offerId, engagementId)` | `OfferDelivered`; `taskOf(B)` is `0` |
+| 2.6.5 | anyone, jurors, A | `Engagements.selectJurors(engagementId)`, the juror approves with `verify(engagementId, true)`, `startReview(offerId)`, A calls `accept(offerId, 0)` | `ReviewStarted` with `approved` true; `OfferClosed`; B receives 1 USDC and the WORK SBT |
+| 2.6.6 | A, B | **Giving back.** Publish again, B takes it and calls `giveBack`, B tries to take it again, A calls `chooseWorker(offerId, B, 0)`, B takes it | the second `take` reverts `CannotTakeAgain`; after being chosen it passes |
+| 2.6.7 | B, jurors | **Rejection.** After the cooldown, B submits and delivers; the juror rejects. B calls `submitAppeal(engagementId, reason)`; anyone calls `selectAppealJurors(appealId)`; the appeal juror rejects with `voteAppeal(appealId, false)`; `startReview(offerId)` | before the rejection is final `startReview` reverts `NotFinal`; then `ReviewStarted` with `approved` false |
+| 2.6.8 | A | Try to `cancel(offerId, 0)` and `reopen(offerId)` during the review | both revert `TooEarly`: the money waits for the worker |
+| 2.6.9 | B, test arbitrator | **Worker's recourse.** Read `arbitrationCost(offerId)`; B calls `disputeRejection(offerId, evidenceURI)` with that value; `giveRuling(disputeId, 1)`; anyone calls `settle(offerId)` | `OfferDisputed`, `OfferRuled` for the worker, `OfferClosed`; B receives 1 USDC; the engagement stays rejected, with no SBT |
+| 2.6.10 | A, test arbitrator | **Objection.** Repeat 2.6.2 to 2.6.4, approve the work and start the review. A calls `object(offerId, evidenceURI, 0)` with the fee; `giveRuling(disputeId, 2)`; `settle(offerId)` | A receives 1 USDC back |
+| 2.6.11 | A or governance | **Treasury offer.** From the Safe, `approve` the currency for WorkOffers and then `publish`. The authority calls `cancel(offerId, 0)` | both Safe transactions pass the guard; `fromTreasury` is true; the money returns to the Safe |
+| 2.6.12 | A or governance | `pause()`, try to `publish` and to `take`, settle or cancel an offer that exists, `unpause()` | the first two revert `EnforcedPause`; the offer still closes |
+
+When you finish, close the test offers and set the real arbitrator again, or the zero address to stop new offers. Offers published with the test arbitrator keep it.
+
+Not covered here because of the time they take: the end of the review period (7 days by default, and at least 1 day with `WORK_OFFER_REVIEW_PERIOD`) and an arbitrator that never rules. `forge test --match-contract WorkOffers` covers both.
 
 ## 3. Cross-cutting checks
 
@@ -252,7 +292,7 @@ The Marketplace is the community's own storefront: offers are created by the adm
 * WORK points are not shown: `ValuableActionSBT.mintEngagement` mints with zero points and the registry has no WORK points field (SHI-279).
 * The Manager commerce and investor screens follow the storefront model; there are still no Manager screens for rounds, milestones, objections, investor approvals or currencies (use `cast`).
 * No Manager surface yet for: pause on every fund-handling module, rounds, milestones and currencies, the Admin → Governance handoff button ([SHI-304](https://linear.app/phantom-cortex/issue/SHI-304)), the proposal path for metadata and parameter writes ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)).
-* No Manager screen for `setDisputeReceiver` or either `setArbitrator` (commerce disputes, investment milestones) after the deploy (use `cast` or a proposal).
+* No Manager screen for `setDisputeReceiver` or any `setArbitrator` (commerce disputes, investment milestones, work offers) after the deploy (use `cast` or a proposal).
 * Live Base Sepolia execution of this runbook is operator-run: it needs funded test wallets and spends gas, so it is not part of CI.
 
 ## 6. Verdict

@@ -66,7 +66,7 @@ La ruta del Manager `/communities/[communityId]` es el punto de entrada canónic
 - **Gobernanza**: ShiftGovernor (conteo multi-opción nativo), TimelockController, MembershipTokenERC20Votes
 - **Verificación y Reputación**: VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
 - **Capa Económica**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper, InvestmentCohortManager
-- **Comercio y Módulos de Coordinación**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory
+- **Comercio y Módulos de Coordinación**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers
 
 Para recorridos paso a paso de los ciclos, ver [Flows](./Flows.md).
 
@@ -334,7 +334,13 @@ function permits(address caller, address target, uint256 tokenId, RequirementKin
 - **El AccessManager es el respaldo.** Un módulo construido sobre `SBTPermissioned` primero consulta `passes`; si falla, consulta a su AccessManager como en cualquier función restringida. Sin requisito, solo aplica el AccessManager. Los dos sistemas nunca chocan: SBTPermissions solo puede sumar quienes llaman, nunca quitar a la autoridad.
 - **Requisitos que vienen de los datos.** Algunos requisitos vienen de los datos y no de la función: cada oferta del StoreCatalog nombra el tipo de posición que la entrega, y el Marketplace verifica esa posición con `permits` cuando alguien llama a `markOrderDelivered`.
 
-Dónde aplica hoy: StoreCatalog (`createOffer`, `updateOffer`, `addStock`, `removeStock`), Marketplace (`markOrderDelivered`), CommerceDisputes (`acceptClaim`, `offerClaim`, `sendClaimToJury`) y PositionSanctions (`sanction`). Las funciones que mueven política (políticas de reembolso, proveedores de stock, abrir y cerrar la tienda, `lift`) quedan con la autoridad del AccessManager.
+Dónde aplica hoy: StoreCatalog (`createOffer`, `updateOffer`, `addStock`, `removeStock`), Marketplace (`markOrderDelivered`), CommerceDisputes (`acceptClaim`, `offerClaim`, `sendClaimToJury`), PositionSanctions (`sanction`) y WorkOffers, para las ofertas de la tesorería (`chooseWorker`, `accept`, `object`, `submitEvidence`, `cancel`). Las funciones que mueven política (políticas de reembolso, proveedores de stock, abrir y cerrar la tienda, `lift`) quedan con la autoridad del AccessManager.
+
+## **Trabajo Puntual: WorkOffers**
+
+[WorkOffers](./contracts/WorkOffers.md) paga tareas sueltas desde una custodia. La tesorería o un miembro publica una tarea con su pago, un trabajador la toma y entrega un compromiso, y el jurado de `Engagements` lo verifica. La parte que pierde puede llevar el trabajo a un árbitro externo. El contrato es un módulo de extensión del CommunityRegistry (clave `workOffers`) y no cambia `Engagements`.
+
+Es independiente del pago a trabajadores de más abajo: el dinero viene del financiador de cada oferta, no del pool de ingresos.
 
 ## **La Tienda, los Pagos y el Pago a Trabajadores**
 
@@ -819,7 +825,8 @@ event VerifiersBanned(uint256 indexed communityId, address[] offenders, string r
 > **Visión futura.** Lo que sigue describe direcciones posibles, no contratos desplegados. Ninguna integración externa (identidad, arbitraje, protocolos DeFi, tokenización de activos, puentes) forma parte de los contratos actuales, y ningún flujo de rendimiento o retorno está implementado ni garantizado.
 
 - **Coordinación entre comunidades**: ver la sección de arquitectura multi-comunidad más arriba; cada comunidad mantiene su propia suite, y las vistas compartidas serían de solo lectura (implementado como la vista de perfil público).
-- **Arbitraje de disputas comerciales**: `CommerceDisputes` implementa la interfaz ERC-792 (`IArbitrableV2`) con el hook de evidencia ERC-1497. La comunidad configura la dirección de un árbitro externo (`setArbitrator(address, extraData)`) de forma neutral respecto del proveedor; no hay un jurado comercial interno. Sin árbitro no se puede reclamar ningún pedido y la tienda lo avisa antes de la compra. Si el árbitro no resuelve en 30 días, la gobernanza puede finalizar la disputa. Ver [CommerceDisputes](./contracts/CommerceDisputes.md).
+- **Arbitraje de disputas comerciales**: `CommerceDisputes` implementa la interfaz ERC-792 (`IArbitrableV2`) con el hook de evidencia ERC-1497. La comunidad configura la dirección de un árbitro externo (`setArbitrator(address, extraData)`) de forma neutral respecto del proveedor; no hay un jurado comercial interno. Sin árbitro no se puede reclamar ningún pedido y la tienda lo avisa antes de la compra. Si el árbitro no resuelve en 90 días, la gobernanza puede finalizar la disputa. Ver [CommerceDisputes](./contracts/CommerceDisputes.md).
+- **Arbitraje de ofertas de trabajo**: `WorkOffers` usa las mismas interfaces y su propia dirección de árbitro. Sin uno no se puede publicar ninguna oferta. Si el árbitro no falla dentro de su límite, queda la decisión del jurado. Ver [WorkOffers](./contracts/WorkOffers.md).
 - **Identidad y resistencia Sybil**: la compuerta actual es la credencial de Miembro de la Comunidad (`CredentialManager` y `MembershipInvites`). Cualquier prueba de humanidad externa sería una integración futura.
 - **Tesorería**: la tesorería es un Safe; cualquier interacción con protocolos externos requiere una propuesta de gobernanza y debe cumplir las listas permitidas de `TreasuryAdapter` / `TreasuryPolicyGuard`. Ver [Safe Treasury](./guides/Safe-Treasury.md).
 
@@ -995,6 +1002,7 @@ event EngagementVerified(uint256 indexed engagementId, address indexed verifier,
 - ✅ CohortRegistry, InvestmentCohortManager (rondas con escrow, hitos, jurado) e InvestorApproval
 - ✅ Vía de tesorería Safe: TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper
 - ✅ Tienda comunitaria: StoreCatalog, Marketplace, CommerceDisputes (reclamos, árbitro opcional), HousingManager, SBTPermissions, PositionSanctions, registro ProjectFactory
+- ✅ WorkOffers: trabajo puntual pagado desde una custodia, verificado por el jurado de los compromisos
 - ✅ Tope de tenencia del MembershipToken (33% por defecto) y quórum de 51%
 
 **Enfoque de Arquitectura:**
