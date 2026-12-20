@@ -31,7 +31,7 @@ The deploy gives both to contracts of the community only, but the authority of t
 
 ## Amounts
 
-`setAmount(actionTypeId, amount)` sets what each approval of an action pays. Only the authority of the community can call it: the admin, then governance after the handoff. The amount is in the smallest unit of the token (18 decimals).
+`setAmount(actionTypeId, amount)` sets what each approval of an action pays. Only the authority of the community can call it: the admin, then governance after the handoff. The contract takes the amount in the smallest unit of the token (18 decimals). The Manager asks for it in whole tokens, like the membership reward of the action, and converts it: `10` sets `10e18`. The two are separate: the membership reward gives votes, this token does not.
 
 - A change applies to later approvals only. An SBT already issued keeps the amount that was in force, also if it is paid later.
 - Zero stops the payment of that action.

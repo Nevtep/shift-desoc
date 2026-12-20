@@ -31,7 +31,7 @@ El despliegue otorga ambos solo a contratos de la comunidad, pero la autoridad d
 
 ## Cantidades
 
-`setAmount(actionTypeId, amount)` define cuánto paga cada aprobación de una acción. Solo puede llamarla la autoridad de la comunidad: el administrador y, después del traspaso, la gobernanza. La cantidad se expresa en la unidad mínima del token (18 decimales).
+`setAmount(actionTypeId, amount)` define cuánto paga cada aprobación de una acción. Solo puede llamarla la autoridad de la comunidad: el administrador y, después del traspaso, la gobernanza. El contrato recibe la cantidad en la unidad mínima del token (18 decimales). El Manager la pide en tokens enteros, igual que la recompensa de membresía de la acción, y la convierte: `10` define `10e18`. Son cosas distintas: la recompensa de membresía da votos, este token no.
 
 - Un cambio vale solo para las aprobaciones siguientes. Un SBT ya emitido conserva la cantidad que estaba vigente, aunque se pague después.
 - Cero deja de pagar esa acción.
