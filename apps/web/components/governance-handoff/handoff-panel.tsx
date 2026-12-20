@@ -202,7 +202,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
       if (!isCurrent()) return;
       setVerification(
         result.passed
-          ? { kind: "ok" }
+          ? { kind: "ok", detail: result.warnings }
           : { kind: "failed", detail: result.failed.map((c) => c.failureReason ?? c.label) },
       );
     } catch (error) {
@@ -350,7 +350,17 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
           {verification ? (
             <section className="card-tight space-y-1" role="status">
               {verification.kind === "pending" ? <p>{t.verifying}</p> : null}
-              {verification.kind === "ok" ? <p>{state.workOffers?.status === "absent" ? t.verifiedOkNoWorkOffers : t.verifiedOk}</p> : null}
+              {verification.kind === "ok" && !verification.detail?.length ? (
+                <p>{state.workOffers?.status === "absent" ? t.verifiedOkNoWorkOffers : t.verifiedOk}</p>
+              ) : null}
+              {verification.kind === "ok" && verification.detail?.length ? (
+                <div className="text-sm text-amber-900">
+                  <p>{t.verifiedWithWarnings}</p>
+                  <ul className="list-disc pl-5">
+                    {[...verification.detail, ...(state.workOffers?.status === "absent" ? [t.preconditions.workOffersUnverified] : [])].map((d) => <li key={d}>{d}</li>)}
+                  </ul>
+                </div>
+              ) : null}
               {verification.kind === "failed" ? (
                 <div role="alert">
                   <p>{t.verifiedFailed}</p>

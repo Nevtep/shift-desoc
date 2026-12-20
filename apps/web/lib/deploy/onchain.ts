@@ -740,6 +740,7 @@ export async function readVerificationSnapshot(
           governor,
           grants,
           known,
+          wallet: authorityProbe.deployer,
           // Their own checks cover these
           apart: [
             { account: authorityProbe.deployer },

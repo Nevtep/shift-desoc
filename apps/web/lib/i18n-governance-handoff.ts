@@ -91,6 +91,7 @@ const governanceHandoff = {
     verifiedOk: "Listo: la comunidad está gobernada y todas las verificaciones pasan.",
     verifiedOkNoWorkOffers:
       "Listo: la comunidad está gobernada. Las demás verificaciones pasan, pero no se verificaron las ofertas de trabajo porque la comunidad no tiene ese módulo registrado.",
+    verifiedWithWarnings: "Listo: la comunidad está gobernada. Ninguna verificación falló, pero esto no se pudo comprobar por completo:",
     verifiedFailed: "El traspaso terminó pero la verificación falló:",
     verifyError: "No se pudo verificar el resultado:",
   },
@@ -182,6 +183,7 @@ const governanceHandoff = {
     verifiedOk: "Done: the community is governance-managed and every check passes.",
     verifiedOkNoWorkOffers:
       "Done: the community is governance-managed. The other checks pass, but work offers were not verified because the community has no such module registered.",
+    verifiedWithWarnings: "Done: the community is governance-managed. No check failed, but this could not be fully verified:",
     verifiedFailed: "The handoff finished but verification failed:",
     verifyError: "Could not verify the result:",
   },

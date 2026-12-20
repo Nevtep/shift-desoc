@@ -276,12 +276,13 @@ export async function readGrants(addresses: CommunityStackAddresses, startBlock:
 /**
  * The wallets that could still act for the timelock or change who does: ADMIN_ROLE of the AccessManager (held only by
  * the timelock), and DEFAULT_ADMIN_ROLE, PROPOSER_ROLE and CANCELLER_ROLE of the timelock (held by itself and by the
- * Governor). `apart` is the deployer while it may still hold them. Each entry says how to revoke it. A wallet
+ * Governor). `apart` is the deployer while it may still hold them. Each entry says how to revoke it: with a command of
+ * `wallet`, or with a proposal when that wallet no longer can. A wallet
  * outside `known` is not found when `grants` has a gap.
  */
 export async function findExtraPowers(
   addresses: CommunityStackAddresses,
-  options: { grants: RoleGrants; known: string[]; apart?: string; timelockOnly?: boolean },
+  options: { grants: RoleGrants; known: string[]; wallet: string; apart?: string; timelockOnly?: boolean },
 ): Promise<string[]> {
   const manager: any = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
   const timelock: any = await ethers.getContractAt("ShiftTimelockController", addresses.timelock);
@@ -292,10 +293,14 @@ export async function findExtraPowers(
       holder: addresses.timelock,
       // A grant that is not active yet counts too
       holds: async (account: string) => (await manager.getAccess(adminRole, account))[0] !== 0n,
-      revoke: (account: string) => `${addresses.accessManager} "revokeRole(uint64,address)" ${adminRole} ${account}`,
+      id: String(adminRole),
+      target: addresses.accessManager,
+      type: "uint64",
+      revocable: (await manager.hasRole(adminRole, options.wallet))[0] as boolean,
     },
   ];
   const timelockRoles: string[] = [];
+  const revocable: boolean = await timelock.hasRole(await timelock.DEFAULT_ADMIN_ROLE(), options.wallet);
   for (const [name, holder] of [
     ["DEFAULT_ADMIN_ROLE", addresses.timelock],
     ["PROPOSER_ROLE", addresses.governor],
@@ -307,7 +312,10 @@ export async function findExtraPowers(
       name,
       holder,
       holds: (account) => timelock.hasRole(role, account),
-      revoke: (account) => `${addresses.timelock} "revokeRole(bytes32,address)" ${role} ${account}`,
+      id: role,
+      target: addresses.timelock,
+      type: "bytes32",
+      revocable,
     });
   }
 
@@ -317,9 +325,12 @@ export async function findExtraPowers(
     [...accounts.values()].flatMap((account) =>
       powers
         .filter(({ name, holder }) => !(options.timelockOnly && name === "ADMIN_ROLE") && !same(account, holder) && !(options.apart && same(account, options.apart)))
-        .map(({ name, holds, revoke }) => async () =>
-          (await holds(account)) ? `${account} holds ${name}. Revoke it with: cast send ${revoke(account)}` : undefined,
-        ),
+        .map(({ name, holds, id, target, type, revocable }) => async () => {
+          if (!(await holds(account))) return undefined;
+          return revocable
+            ? `${account} holds ${name}. Revoke it with: cast send ${target} "revokeRole(${type},address)" ${id} ${account}`
+            : `${account} holds ${name}. The deployer can no longer revoke it: a proposal must call revokeRole(${id}, ${account}) on ${target}`;
+        }),
     ),
   );
 }

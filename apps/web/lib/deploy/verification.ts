@@ -170,7 +170,7 @@ function otherHoldersCheck(snapshot: VerificationSnapshot, strict: boolean, befo
     ...(other.historyGap === undefined ? [] : [historyWarning(other.historyGap)]),
     ...(wrong.length > 0 ? [`The governance handoff refuses until this is revoked: ${wrong.join("; ")}`] : [])
   ];
-  const afterHandoff = snapshot.authority?.timelock ? ". Now it takes a governance proposal, or that wallet gives the role up with renounceRole" : "";
+  const afterHandoff = snapshot.authority?.timelock ? ". That wallet can also give the role up with renounceRole" : "";
   return [
     {
       key,

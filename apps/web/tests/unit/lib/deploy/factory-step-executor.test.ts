@@ -1790,13 +1790,15 @@ describe("SHI-348: jury randomness in the wizard", () => {
     const ROLE_IDS: Record<string, string> = Object.fromEntries(
       ["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"].map((name, index) => [name, `0x${String(index).repeat(64)}`]),
     );
-    /** A timelock whose roles belong to the Governor; `extra` also holds `role`. */
+    /** A timelock whose roles belong to the Governor, and its admin role to the deployer; `extra` also holds `role`. */
     const timelockReads = (role?: string, extra?: string) => (name: string, args: readonly unknown[], address: string) => {
       if (address !== TIMELOCK) return undefined;
       if (ROLE_IDS[name]) return ROLE_IDS[name];
       if (name !== "hasRole") return undefined;
+      if (args[1] === DEPLOYER) return args[0] === ROLE_IDS.DEFAULT_ADMIN_ROLE;
       return (args[1] === run.governor && args[0] !== ROLE_IDS.DEFAULT_ADMIN_ROLE) || (args[1] === extra && args[0] === ROLE_IDS[role!]);
     };
+    const SAFE = "0x7800000000000000000000000000000000000078";
     const STRANGER_TO_NOTHING = "0x9900000000000000000000000000000000000099";
     const finalize = (read: Parameters<typeof chain>[0], mode: (typeof MODES)[number], history?: string[] | Error) => {
       const c = chain(read, 77n);
@@ -1874,11 +1876,21 @@ describe("SHI-348: jury randomness in the wizard", () => {
     });
 
     /** A community that can be handed over, where `STRANGER` gets `role` in the transaction `during` of the step. */
-    const grantedDuring = async (role: string, during: (call: any) => boolean, unread = false) => {
+    const grantedDuring = async (
+      role: string,
+      during: (call: any) => boolean,
+      unread = false,
+      { admin: isAdmin = true, from = false, registry = true, safe = false }: { admin?: boolean; from?: boolean; registry?: boolean; safe?: boolean } = {},
+    ) => {
       // The wallet also has a timelock role that the design does not give it
-      const held = { admin: true, timelock: [ROLE_IDS.PROPOSER_ROLE, ROLE_IDS.DEFAULT_ADMIN_ROLE], stranger: false, unread: false };
+      const held = { admin: isAdmin, timelock: [ROLE_IDS.PROPOSER_ROLE, ROLE_IDS.DEFAULT_ADMIN_ROLE], stranger: from && !unread, unread: from && unread, safeOwner: DEPLOYER };
       const c = chain((name, args, address) => {
         const [roleId, account] = args;
+        if (name === "communityAdmins" && !registry) return false;
+        if (safe && name === "getCommunityModules") return { ...expectedModules(), treasuryVault: SAFE };
+        if (name === "getOwners") return [held.safeOwner];
+        if (name === "getThreshold") return 1n;
+        if (name === "getAccess" && roleId === 24n && account === STRANGER) return [held.stranger && role === "ENGAGEMENTS_JURY_ASSIGNER_ROLE" ? 1 : 0, 0, 0, 0];
         const admin = [DEPLOYER, TIMELOCK].includes(account as string) && (account !== DEPLOYER || held.admin);
         if (name === "getAccess" && roleId === 0n) return [admin || (held.stranger && role === "ADMIN_ROLE" && account === STRANGER) ? 1 : 0, 0, 0, 0];
         if (name === "hasRole" && address === MANAGER && roleId === 0n) return [admin, 0];
@@ -1892,11 +1904,13 @@ describe("SHI-348: jury randomness in the wizard", () => {
       });
       c.writeContractAsync.mockImplementation(async (call: any) => {
         if (during(call)) Object.assign(held, unread ? { unread: true } : { stranger: true });
+        if (call.functionName === "execTransaction") held.safeOwner = TIMELOCK;
         if (call.functionName === "renounceRole") held.timelock = held.timelock.filter((id) => id !== call.args[0]);
         if (call.functionName === "revokeRole" && call.args[1] === DEPLOYER) held.admin = false;
         return `0x${"a".repeat(64)}`;
       });
       const session = makeSession();
+      if (safe) Object.assign(session.deploymentAddresses, { treasurySafe: SAFE, safeHandoffHelper: "0x7900000000000000000000000000000000000079" });
       session.deploymentConfig = { authorityMode: "governance_managed" };
       const error = await withoutWaiting(() => c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext())).then(() => undefined, (reason: Error) => reason);
       return { message: error?.message, held, sent: c.sent().map((call: any) => call.functionName) };
@@ -1912,7 +1926,10 @@ describe("SHI-348: jury randomness in the wizard", () => {
         // Before it gives up the admin role of the timelock, and before it gives up the one of the AccessManager
         for (const [after, sent] of [["PROPOSER_ROLE", 1], ["DEFAULT_ADMIN_ROLE", 2]] as const) {
           const result = await grantedDuring(role, renounces(after));
-          expect(result.message).toMatch(new RegExp(`${STRANGER} holds ${role}.*cast send.*still holds ADMIN_ROLE`));
+          // Without the admin role of the timelock, the wallet cannot revoke PROPOSER_ROLE any more
+          const proposal = role === "PROPOSER_ROLE" && after === "DEFAULT_ADMIN_ROLE";
+          expect(result.message).toMatch(new RegExp(`${STRANGER} holds ${role}.*${proposal ? "a proposal must call revokeRole" : "cast send"}.*still holds ADMIN_ROLE`));
+          if (proposal) expect(result.message).not.toMatch(/cast send/);
           expect(result.message).not.toMatch(/No role was revoked/);
           expect(result.sent).toHaveLength(sent);
           expect(result.held.admin).toBe(true);
@@ -1921,6 +1938,34 @@ describe("SHI-348: jury randomness in the wizard", () => {
       const unread = await grantedDuring("ADMIN_ROLE", renounces("DEFAULT_ADMIN_ROLE"), true);
       expect(unread.message).toMatch(/grants .*could not be read.*still holds ADMIN_ROLE/);
       expect(unread.held.admin).toBe(true);
+    });
+
+    it("also reads them before the Safe and the registry admin move", async () => {
+      const moves = { registry: false, safe: true };
+      const all = ["renounceRole", "renounceRole", "execTransaction", "transferCommunityAdmin", "revokeRole"];
+      expect((await grantedDuring("ADMIN_ROLE", () => false, false, moves)).sent).toEqual(all);
+      for (const [during, sent] of [[renounces("DEFAULT_ADMIN_ROLE"), 2], [(call: any) => call.functionName === "execTransaction", 3], [(call: any) => call.functionName === "transferCommunityAdmin", 4]] as const) {
+        const result = await grantedDuring("ADMIN_ROLE", during, false, moves);
+        expect(result.message).toMatch(new RegExp(`${STRANGER} holds ADMIN_ROLE`));
+        expect(result.sent).toEqual(all.slice(0, sent));
+      }
+    });
+
+    it("after a handoff of the page that stopped before it left the timelock, stops only for what the wallet can still revoke", async () => {
+      const resumed = { admin: false, from: true };
+      for (const role of ["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "CANCELLER_ROLE"]) {
+        const { message, sent } = await grantedDuring(role, () => false, false, resumed);
+        expect(message).toMatch(new RegExp(`${STRANGER} holds ${role}.*cast send`));
+        expect(sent).toEqual([]);
+      }
+      const during = await grantedDuring("CANCELLER_ROLE", renounces("PROPOSER_ROLE"), false, { admin: false });
+      expect(during.message).toMatch(new RegExp(`${STRANGER} holds CANCELLER_ROLE.*cast send`));
+      expect(during.message).not.toMatch(/still holds ADMIN_ROLE/);
+      expect(during.held.timelock).toEqual([ROLE_IDS.DEFAULT_ADMIN_ROLE]);
+
+      for (const [role, unread] of [["ADMIN_ROLE", false], ["ENGAGEMENTS_JURY_ASSIGNER_ROLE", false], ["ADMIN_ROLE", true]] as const) {
+        expect(await grantedDuring(role, () => false, unread, resumed)).toMatchObject({ message: undefined, held: { timelock: [] } });
+      }
     });
 
     it("reads the parts from the block where its receipt proves that the AccessManager was deployed", async () => {
@@ -1938,7 +1983,7 @@ describe("SHI-348: jury randomness in the wizard", () => {
       session.steps = [{ key: "DEPLOY_STACK", status: "succeeded", expectedTxCount: 2, confirmedTxCount: 2, txHashes: [`0x${"1".repeat(64)}`, `0x${"2".repeat(64)}`] }];
       const error: Error | undefined = await c.executor("FINALIZE_AUTHORITY_MODE", session, makeContext()).then(() => undefined, (reason) => reason);
       expect(error?.message ?? "").not.toMatch(/Cannot finalize/);
-      expect(c.publicClient.getContractEvents.mock.calls.map(([call]: any[]) => call.fromBlock)).toEqual([0n, 45_000n, 49_000n]); // the last one, only the new blocks
+      expect(c.publicClient.getContractEvents.mock.calls.map(([call]: any[]) => call.fromBlock)).toEqual([0n, 45_000n, 49_000n, 49_000n]); // the later ones, only the new blocks
     });
 
     it("says that the node did not answer instead of naming a wrong setting, and still sends nothing", async () => {

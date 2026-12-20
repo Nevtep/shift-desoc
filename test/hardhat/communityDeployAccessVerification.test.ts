@@ -211,7 +211,7 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
       const timelock = await ethers.getImpersonatedSigner(x.addresses.timelock);
       await rpc.send("hardhat_setBalance", [x.addresses.timelock, "0xde0b6b3a7640000"]);
       await (await x.manager.connect(timelock).grantRole(0n, stranger, 0)).wait();
-      expect(await failure(x.verify())).to.match(new RegExp(`${stranger} holds ADMIN_ROLE.*governance proposal`));
+      expect(await failure(x.verify())).to.match(new RegExp(`${stranger} holds ADMIN_ROLE.*a proposal must call revokeRole`));
       await (await x.manager.connect(timelock).revokeRole(0n, stranger)).wait();
       for (const name of timelockRoles) {
         const role = await x.timelock[name]();
@@ -461,6 +461,9 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
         await start();
         const { message, sent } = await run(n, role.grant);
         expect(message, at).to.match(new RegExp(`${stranger} holds ${name}`));
+        // After the deployer left the timelock, only a proposal can revoke a role of the timelock
+        const left = sent.includes(x.timelock.interface.encodeFunctionData("renounceRole", [admin, x.deployer]));
+        expect(message, at).to.match(name === "PROPOSER_ROLE" && left ? /a proposal must call revokeRole(?!.*cast send)/ : /cast send/);
         expect(sent.slice(n).filter(irreversible), at).to.deep.equal([]);
         expect((await x.manager.hasRole(0n, x.deployer))[0], at).to.equal(true);
         await (await role.revoke()).wait();

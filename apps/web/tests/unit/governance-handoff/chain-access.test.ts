@@ -111,9 +111,14 @@ describe("SHI-348: the handoff page refuses to start", () => {
       (await verifyGovernanceHandoff(community(...of) as never, context)).failed.map(({ key, failureReason }) => [key, failureReason]);
     const complete = await verify(governed());
     expect(await verify(governed(), new Error("query not available"))).toEqual(complete);
+    const warnings = async (...of: Parameters<typeof community>) => (await verifyGovernanceHandoff(community(...of) as never, context)).warnings;
+    expect(await warnings(governed())).toEqual([]);
+    expect(await warnings(governed(), new Error("query not available"))).toEqual([expect.stringMatching(/grants .*could not be read/)]);
     expect(complete.map(([key]) => key)).not.toContain("AUTHORITY_OTHER_HOLDERS");
     // A wallet that keeps the powers still fails it
-    expect((await verify(governed(true), [STRANGER])).map(([key]) => key)).toContain("AUTHORITY_OTHER_HOLDERS");
+    const kept = (await verify(governed(true), [STRANGER])).find(([key]) => key === "AUTHORITY_OTHER_HOLDERS")?.[1];
+    expect(kept).toMatch(new RegExp(`${STRANGER} holds ADMIN_ROLE.*a proposal must call revokeRole`));
+    expect(kept).not.toMatch(/cast send/);
   });
 });
 
@@ -144,6 +149,7 @@ describe("SHI-349: the handoff page reads the new grants again right before each
     const client = Object.assign(
       community(({ functionName: name, address, args = [] }) => {
         if (name === "getAccess" && args[1] === STRANGER) return [(args[0] === 0n && stranger === "ADMIN_ROLE") || (args[0] === 24n && jury) ? 1 : 0, 0, 0, 0];
+        if (name === "hasRole" && address === TIMELOCK && args[1] === WALLET) return args[0] === ROLE_IDS.DEFAULT_ADMIN_ROLE;
         if (name === "hasRole" && address === TIMELOCK && args[1] === STRANGER) return Boolean(stranger) && args[0] === ROLE_IDS[stranger!];
         if (name === "hasRole" && address === MANAGER && args[0] === 0n) return [args[1] === TIMELOCK || (args[1] === WALLET && walletHasAdmin), 0];
         if (name === "getOwners") return [TIMELOCK];

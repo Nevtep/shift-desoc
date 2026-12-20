@@ -14,7 +14,7 @@ import {
   WORK_OFFERS_ABI,
 } from "../deploy/compiled-abis";
 import { accessRoleId } from "../deploy/access-matrix";
-import { readPowersOfOthers, reasonsToStop } from "../deploy/handoff-guard";
+import { readHandover, readPowersOfOthers, reasonsToStop } from "../deploy/handoff-guard";
 import { engagementsPredatesJuryRandomness } from "../deploy/jury-randomness";
 import { readVerificationSnapshot } from "../deploy/onchain";
 import { SAFE_ABI } from "../deploy/safe-treasury";
@@ -386,34 +386,26 @@ export async function sendSimulatedCall(
   return hash;
 }
 
-const TIMELOCK_POWERS = ["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "CANCELLER_ROLE"] as const;
-
-/**
- * The page read the grants minutes before the wallet signs. With ADMIN_ROLE the wallet can still solve all of it. Without
- * it, only the roles of the timelock: the rest, and a history without an answer, cannot keep an interrupted handoff from
- * finishing, because the whole history was read before ADMIN_ROLE was given up.
- */
+/** The page read the grants minutes before the wallet signs. */
 async function assertNobodyElseGotPower({ addresses, formerAdmin }: NonNullable<HandoffStep["guard"]>, deps: HandoffRunnerDeps): Promise<void> {
   const client = steadyClient(deps.publicClient);
   const { accessManager, timelock, governor, engagements } = addresses;
-  const [isAdmin] = (await client.readContract({
-    address: accessManager,
-    abi: SHIFT_ACCESS_MANAGER_ABI,
-    functionName: "hasRole",
-    args: [ADMIN_ROLE_ID, deps.wallet],
-  })) as readonly [boolean, number];
-  const checksJury = isAdmin && engagements && !(await engagementsPredatesJuryRandomness(client, engagements));
+  const { wallet } = deps;
+  const handover = await readHandover(client, { accessManager, timelock, wallet });
+  if (handover === "nothing") return;
+  const checksJury = handover === "all" && engagements && !(await engagementsPredatesJuryRandomness(client, engagements));
   const powers = await readPowersOfOthers(client, {
     chainId: deps.chainId ?? 0, // only for the settings of the VRF, which the page already checked
     accessManager,
     timelock,
     governor,
     ...(checksJury ? { engagements } : {}),
-    ...(isAdmin ? {} : { powers: TIMELOCK_POWERS }),
+    handover,
+    wallet,
     known: Object.values(addresses),
-    apart: [{ account: deps.wallet }, ...(formerAdmin ? [formerAdmin] : [])],
+    apart: formerAdmin ? [formerAdmin] : [],
   });
-  const reasons = reasonsToStop(isAdmin ? powers : { ...powers, grants: { accounts: powers.grants.accounts } });
+  const reasons = reasonsToStop(powers, handover);
   if (reasons.length > 0) throw new Error(`The handoff stopped: ${reasons.join(". Also, ")}. Solve this and resume the handoff.`);
 }
 
@@ -462,12 +454,17 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
   return hashes;
 }
 
-export type HandoffVerification = { passed: boolean; failed: VerificationCheckResult[] };
+export type HandoffVerification = {
+  passed: boolean;
+  failed: VerificationCheckResult[];
+  /** What a check that passed could not cover. */
+  warnings: string[];
+};
 
 /** Final proof: re-read the chain and evaluate the governance_managed checks (the same ones the wizard uses). */
 export async function verifyGovernanceHandoff(publicClient: PublicClient, ctx: HandoffReadContext): Promise<HandoffVerification> {
   const addresses = await resolveAddresses(publicClient, ctx);
   const reader: WiringReader = ctx.readWiring ?? ((mode, c) => defaultReadWiring(publicClient, mode, c, addresses));
   const checks = await reader("governance_managed", ctx);
-  return { passed: allVerificationChecksPassed(checks), failed: checks.filter((c) => !c.passed) };
+  return { passed: allVerificationChecksPassed(checks), failed: checks.filter((c) => !c.passed), warnings: checks.flatMap((c) => (c.passed && c.warning ? [c.warning] : [])) };
 }

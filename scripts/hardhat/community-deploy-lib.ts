@@ -1980,7 +1980,7 @@ export type CommunityExpectations = {
 };
 
 async function refuseOtherHolders(addresses: CommunityStackAddresses, deployer: string, grants: RoleGrants, timelockOnly = false): Promise<void> {
-  const extra = await findExtraPowers(addresses, { grants, known: recordedAccounts(addresses), apart: deployer, timelockOnly });
+  const extra = await findExtraPowers(addresses, { grants, known: recordedAccounts(addresses), wallet: deployer, apart: deployer, timelockOnly });
   if (extra.length > 0) {
     throw new Error(`Refusing governance handoff: another wallet would keep the powers of the timelock. ${extra.join("; ")}`);
   }
@@ -2373,12 +2373,12 @@ export async function verifyCommunityDeployment(
     );
   }
   const extraPowers = await findExtraPowers(addresses, {
-    grants, known: [...recordedAccounts(addresses), deployer], apart: deployerIsAdmin ? deployer : undefined,
+    grants, known: [...recordedAccounts(addresses), deployer], wallet: deployer, apart: deployerIsAdmin ? deployer : undefined,
   });
   if (extraPowers.length > 0 && !deployerIsAdmin && timelockIsAdmin) {
     throw new Error(
-      `Governance-managed community: another wallet keeps the powers of the timelock. ${extraPowers.join("; ")} ` +
-        "(through a governance proposal, or that wallet gives the role up with renounceRole)",
+      `Governance-managed community: another wallet keeps the powers of the timelock. ${extraPowers.join("; ")}. ` +
+        "That wallet can also give the role up with renounceRole.",
     );
   }
   if (deployerIsAdmin) {
