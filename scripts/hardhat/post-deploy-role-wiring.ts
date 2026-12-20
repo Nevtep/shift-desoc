@@ -2,15 +2,17 @@ import hre from "hardhat";
 import {
   CommunityDeployConfig,
   CommunityStackAddresses,
+  assertStrictStagingMode,
   defaultCommunityDeployConfig,
   loadDeploymentFile,
   wireCommunityRoles,
 } from "./community-deploy-lib";
 import { communityConfigFromEnv } from "./env-config";
 
-const { ethers } = hre;
+const { ethers, network } = hre;
 
 async function main() {
+  assertStrictStagingMode(network.name);
   const [deployer] = await ethers.getSigners();
   const deployment = loadDeploymentFile();
   if (!deployment?.addresses || !deployment.communityId) {

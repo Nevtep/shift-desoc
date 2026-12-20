@@ -1,12 +1,13 @@
 import hre from "hardhat";
 import {
   CommunityStackAddresses,
+  assertStrictStagingMode,
   buildMemberBackfillProposal,
   ensureCommunityMembers,
   loadDeploymentFile,
 } from "./community-deploy-lib";
 
-const { ethers } = hre;
+const { ethers, network } = hre;
 
 /**
  * SHI-236: fixes a community that was deployed before the member SBT existed in the deploy flow, without redeploying.
@@ -20,6 +21,7 @@ const { ethers } = hre;
  * description) to submit and execute through governance. Never sends a transaction in that mode.
  */
 async function main() {
+  assertStrictStagingMode(network.name);
   const [signer] = await ethers.getSigners();
   const deployment = loadDeploymentFile();
   if (!deployment?.addresses) throw new Error("No deployment found for this network.");

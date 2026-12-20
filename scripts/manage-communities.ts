@@ -19,6 +19,7 @@ import * as dotenv from "dotenv";
 import fs from "fs";
 import path from "path";
 import hre from "hardhat";
+import { assertStrictStagingMode } from "./hardhat/community-deploy-lib";
 
 const { ethers } = hre;
 dotenv.config();
@@ -333,6 +334,7 @@ class CommunityAdmin {
 }
 
 async function main() {
+  assertStrictStagingMode(hre.network.name);
   // Use ADMIN_CMD environment variable when run via package scripts
   const command = process.env.ADMIN_CMD || process.argv[2];
   const network = process.env.HARDHAT_NETWORK || "hardhat";

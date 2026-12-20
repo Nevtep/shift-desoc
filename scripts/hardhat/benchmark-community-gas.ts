@@ -1,8 +1,10 @@
 import { resolveJuryVrf } from "./jury-vrf";
 import { deployStableToken } from "./local-stable-token";
 import { deployMockVrfWrapper } from "./local-vrf-wrapper";
+import { TxOverrides, highestTxOverrides } from "./network-settings";
 import hre from "hardhat";
 import {
+  assertStrictStagingMode,
   CommunityDeployConfig,
   defaultCommunityDeployConfig,
   parseHandoffFlag,
@@ -12,25 +14,9 @@ import {
   readVotingTimes,
 } from "./community-deploy-lib";
 
-const { ethers } = hre;
+const { ethers, network } = hre;
 
 type GasMap = Record<string, bigint>;
-
-type TxOverrides = {
-  maxFeePerGas?: bigint;
-  maxPriorityFeePerGas?: bigint;
-};
-
-function gwei(value: string): bigint {
-  return ethers.parseUnits(value, "gwei");
-}
-
-function getTxOverrides(): TxOverrides {
-  return {
-    maxFeePerGas: gwei("5"),
-    maxPriorityFeePerGas: gwei("1"),
-  };
-}
 
 function parseBool(value: string | undefined, fallback: boolean): boolean {
   if (value === undefined) return fallback;
@@ -158,7 +144,7 @@ async function benchmarkDirect(config: CommunityDeployConfig): Promise<{ totalSt
 }
 
 async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalStackGas: bigint; deployGasByContract: GasMap }> {
-  const txOverrides = getTxOverrides();
+  const txOverrides = highestTxOverrides(network.name);
   const [deployer] = await ethers.getSigners();
   const juryVrf = await resolveJuryVrf(ethers.provider, config);
 
@@ -429,9 +415,10 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
 }
 
 async function main() {
+  assertStrictStagingMode(network.name);
   const [deployer] = await ethers.getSigners();
   const config = buildConfig(deployer.address);
-  if (!process.env.TREASURY_STABLE_TOKEN) config.treasuryStableToken = await deployStableToken(deployer);
+  if (!process.env.TREASURY_STABLE_TOKEN) config.treasuryStableToken = await deployStableToken(deployer, highestTxOverrides(network.name));
   config.juryVrfWrapper = process.env.JURY_VRF_WRAPPER || (await deployMockVrfWrapper(deployer));
 
   // Deploy shared infra once to remove its cost from both comparisons.

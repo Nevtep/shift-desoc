@@ -82,6 +82,12 @@ export function txOverridesFromEnv(key: string, env: Env = process.env): TxOverr
   };
 }
 
+/** The highest fees of the network, or the ones of the environment; none on the local network. */
+export function highestTxOverrides(key: string, env: Env = process.env): TxOverrides {
+  const caps = feeCaps(key);
+  return { ...(caps ? { maxFeePerGas: caps.maxFee, maxPriorityFeePerGas: caps.maxPriorityFee } : {}), ...txOverridesFromEnv(key, env) };
+}
+
 /** Pause between operations, because public nodes limit the requests. */
 export function rpcDelayMs(key: string, env: Env = process.env): number {
   const raw = env.RPC_OPERATION_DELAY_MS;

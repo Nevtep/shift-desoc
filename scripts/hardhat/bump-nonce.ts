@@ -1,7 +1,9 @@
 import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "./community-deploy-lib";
 import { feeCaps, txOverridesFromEnv } from "./network-settings";
 
 async function main() {
+  assertStrictStagingMode(network.name);
   const [signer] = await ethers.getSigners();
   const addr = await signer.getAddress();
   const nonce = await ethers.provider.getTransactionCount(addr, "latest");

@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import { execFile } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { ethers } from "ethers";
@@ -7,7 +8,7 @@ import hre from "hardhat";
 import list from "../../config/networks.json";
 import { assertStrictStagingMode } from "../../scripts/hardhat/community-deploy-lib";
 import { accountsEverGranted } from "../../scripts/hardhat/access-verification";
-import { assertBaseFeeUnderCap, networkByChainId, networkByKey, rpcDelayMs, txOverridesFromEnv } from "../../scripts/hardhat/network-settings";
+import { assertBaseFeeUnderCap, feeCaps, highestTxOverrides, networkByChainId, networkByKey, rpcDelayMs, txOverridesFromEnv } from "../../scripts/hardhat/network-settings";
 import { loadSafeConstants } from "../../scripts/hardhat/safe-provisioning";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -168,6 +169,47 @@ describe("networks (SHI-349)", function () {
       const unknown = await runScript("polygon", SCRIPT, {});
       expect(unknown.output).to.match(/Network polygon doesn't exist/);
       expect(unknown.code).to.equal(1);
+    });
+  });
+
+  describe("every script that can send", function () {
+    /** It reads the nonce of the signer and sends nothing. */
+    const READ_ONLY = ["scripts/hardhat/debug-nonce.ts"];
+    const scripts = ["scripts", "scripts/hardhat"]
+      .flatMap((folder) => readdirSync(path.join(ROOT, folder)).map((file) => `${folder}/${file}`))
+      .filter((file) => {
+        if (!file.endsWith(".ts") || READ_ONLY.includes(file)) return false;
+        const source = readFileSync(path.join(ROOT, file), "utf8");
+        return source.includes("getSigners(") && /^\s*main\(\)/m.test(source);
+      });
+
+    it("refuses a production network before anything else", async function () {
+      expect(scripts).to.include.members(["scripts/hardhat/bump-nonce.ts", "scripts/hardhat/benchmark-community-gas.ts", "scripts/manage-communities.ts"]);
+      const node = await fakeNode(42161, () => "0x60");
+      try {
+        const accepted: string[] = [];
+        for (const script of scripts) {
+          const { code, output } = await runScript("arbitrum_one", script, { RPC_ARBITRUM_ONE: node.url });
+          // The rehearsal and the staged deploy run on the local network only
+          if (code !== 1 || !/only supports hardhat, base_sepolia|only runs? on|--network hardhat/i.test(output)) accepted.push(`${script}: ${output.slice(0, 300)}`);
+        }
+        expect(accepted).to.deep.equal([]);
+        expect(node.sent).to.deep.equal([]);
+      } finally {
+        node.close();
+      }
+    });
+
+    it("keeps the benchmark within the fees of the list", function () {
+      const source = readFileSync(path.join(ROOT, "scripts/hardhat/benchmark-community-gas.ts"), "utf8");
+      expect(source).not.to.match(/gwei\(|parseUnits\(/);
+      for (const network of ["base_sepolia", "arbitrum_sepolia"]) {
+        const { maxFee, maxPriorityFee } = feeCaps(network)!;
+        expect(highestTxOverrides(network, {})).to.deep.equal({ maxFeePerGas: maxFee, maxPriorityFeePerGas: maxPriorityFee });
+      }
+      expect(highestTxOverrides("base_sepolia", { MAX_FEE_PER_GAS_GWEI: "0.05" }).maxFeePerGas).to.equal(gwei("0.05"));
+      expect(() => highestTxOverrides("base_sepolia", { MAX_FEE_PER_GAS_GWEI: "5" })).to.throw(/Refusing high gas config/);
+      expect(highestTxOverrides("hardhat", {})).to.deep.equal({});
     });
   });
 

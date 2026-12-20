@@ -10,6 +10,7 @@ import {
   parseInitialMembershipTokens,
   resolveAuthorityMode,
   adminManagedHandoffInstructions,
+  assertStrictStagingMode,
   deploySharedInfraIfMissing,
   readVotingTimes,
   registerAndConfigureCommunity,
@@ -111,6 +112,7 @@ async function getCreationCode(contractName: string): Promise<string> {
 }
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log(`[deploy] starting factory community stack deploy on network=${network.name}`);
   const startBlock = await readWithProgress("provider.getBlockNumber() before factory deploy", () => ethers.provider.getBlockNumber());
   const txOverrides = await clampTxOverrides(txOverridesFromEnv(network.name));

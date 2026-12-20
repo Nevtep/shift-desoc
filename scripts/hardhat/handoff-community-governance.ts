@@ -1,6 +1,7 @@
 import hre from "hardhat";
 import {
   CommunityStackAddresses,
+  assertStrictStagingMode,
   assertReadyForHandoff,
   handoffCommunityToGovernance,
   loadDeploymentFile,
@@ -9,7 +10,7 @@ import {
   verifyCommunityDeployment,
 } from "./community-deploy-lib";
 
-const { ethers } = hre;
+const { ethers, network } = hre;
 
 /**
  * Admin-managed -> Governance-managed handoff for a community deployed without founder power.
@@ -24,6 +25,7 @@ const { ethers } = hre;
  * Run it again after an interruption: it finishes what is left.
  */
 async function main() {
+  assertStrictStagingMode(network.name);
   const [deployer] = await ethers.getSigners();
   const deployment = loadDeploymentFile();
   if (!deployment?.addresses || !deployment.communityId) {
