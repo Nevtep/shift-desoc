@@ -1,5 +1,5 @@
 import { and, asc, desc, eq } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 
 import {
   cohortConfig,

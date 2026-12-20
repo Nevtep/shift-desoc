@@ -59,6 +59,16 @@ locally with a `Max range: N` error Ponder understands, so a months-long catchup
 4. Verify mappings and unmapped telemetry with:
 	- `GET /api/discovery/health`
 
+## Values That Postgres Refuses
+
+A contract can emit values that Postgres does not store, and one failed write stops the indexer for every community.
+Handlers import `ponder` from `src/ponder.ts`, never from `@/generated`. It does this for every handler:
+
+- Removes the null character from the texts of the event, of `readContract` answers and of what the handler writes.
+- Stores the closest value when a number or a date does not fit its column, and logs a warning. Dates end in 9999.
+
+`test/integration/unstorable-values.test.ts` sends such events to Ponder's own stores over an in-memory Postgres.
+
 ## Compatibility Checks
 
 - ABI/event compatibility: `pnpm --filter @shift/indexer run check:events`

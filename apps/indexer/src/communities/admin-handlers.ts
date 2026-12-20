@@ -1,5 +1,5 @@
 import { desc, eq } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 
 import { communities, communityAdmins } from "../../ponder.schema";
 import { parseCommunityId, serialize, toDate } from "../economy/api-utils";

@@ -1,5 +1,5 @@
 import { and, desc, eq, max } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 
 import { communityMembers, credentialApplications, credentialCourses, credentials, membershipInvites } from "../../ponder.schema";
 import {

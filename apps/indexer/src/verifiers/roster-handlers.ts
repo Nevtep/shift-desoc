@@ -1,4 +1,4 @@
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 
 import { resolveOrAlert, getEventMeta } from "../discovery/resolve-or-alert";
 import { projectVerifierAdded, projectVerifierRemoved } from "./projection";
