@@ -10,7 +10,7 @@ contract ShiftGovernorGuardsTest is GovernorTimelockFixture {
         membershipToken.mint(voter, 100 ether, "member");
         vm.prank(voter);
         membershipToken.delegate(voter);
-        vm.roll(vm.getBlockNumber() + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
     }
 
     /// @dev Two options with one empty call each
@@ -31,10 +31,10 @@ contract ShiftGovernorGuardsTest is GovernorTimelockFixture {
         uint256[] memory weights = new uint256[](2);
         weights[0] = 0.25e18;
         weights[1] = 0.75e18;
-        vm.roll(governor.proposalSnapshot(proposalId) + 1);
+        vm.warp(governor.proposalSnapshot(proposalId) + 1);
         vm.prank(voter);
         governor.castVoteMultiChoice(proposalId, weights, "");
-        vm.roll(governor.proposalDeadline(proposalId) + 1);
+        vm.warp(governor.proposalDeadline(proposalId) + 1);
     }
 
     function testAQueuedProposalReportsItsFrozenWinner() public {

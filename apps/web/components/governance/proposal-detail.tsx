@@ -21,6 +21,7 @@ import {
   type ProposalReadiness
 } from "../../lib/governance/proposal-readiness";
 import { parseProposalEnvelope } from "../../lib/governance/proposal-execution";
+import { useProposalSchedule } from "../../hooks/useProposalSchedule";
 import { proposalStatusBadgeLabel } from "../../lib/governance/proposal-status";
 import { ProposalExecutionPanel } from "./proposal-execution-panel";
 import { ProposalTreasuryActions } from "../treasury/proposal-treasury-actions";
@@ -34,6 +35,7 @@ import {
 } from "../../lib/governance/weighted-vote";
 import { getI18n } from "../../lib/i18n";
 import { QuorumRule } from "./quorum-rule";
+import { VotingSchedule } from "./voting-schedule";
 import { getChromeI18n } from "../../lib/i18n-chrome";
 import { Button } from "../ui/button";
 
@@ -73,7 +75,10 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
   }, [proposal]);
   const actionPayload = useMemo(() => buildActionPayload(proposal, ipfsDoc?.data), [ipfsDoc?.data, proposal]);
 
-  const statusLabel = proposalStatusBadgeLabel(proposal?.state);
+  const schedule = useProposalSchedule(Number(proposal?.communityId ?? 0), onchainProposalId);
+  const indexedStatus = proposalStatusBadgeLabel(proposal?.state);
+  // The indexer marks a proposal active when it is created; the Governor knows that the vote has not opened.
+  const statusLabel = schedule?.pending && indexedStatus === "Active" ? "Pending" : indexedStatus;
   const mismatch =
     proposal &&
     typeof expectedCommunityId === "number" &&
@@ -155,6 +160,7 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
               {formatDistanceToNowSafe(proposal.createdAt)}
             </p>
           </div>
+          <VotingSchedule communityId={Number(proposal.communityId)} proposalId={onchainProposalId} />
           <details className="rounded-xl border border-border bg-background/60 p-3">
             <summary className="cursor-pointer text-sm font-semibold text-primary transition-colors hover:text-primaryDark">
               {t.participantInfoSummary}

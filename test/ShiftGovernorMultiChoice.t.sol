@@ -45,7 +45,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         membershipToken.delegate(voterB);
         vm.prank(voterC);
         membershipToken.delegate(voterC);
-        vm.roll(block.number + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
 
         timelock.grantRole(timelock.PROPOSER_ROLE(), address(governor));
         timelock.grantRole(timelock.EXECUTOR_ROLE(), address(governor));
@@ -89,7 +89,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
     }
 
     function _toActive(uint256 id) internal {
-        vm.roll(governor.proposalSnapshot(id) + 1);
+        vm.warp(governor.proposalSnapshot(id) + 1);
     }
 
     function _envelope(Opts memory o) internal view returns (address[] memory t, uint256[] memory v, bytes[] memory c) {
@@ -100,7 +100,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         (address[] memory t, uint256[] memory v, bytes[] memory c) = _envelope(o);
         bytes32 dh = keccak256(bytes(description));
         governor.queue(t, v, c, dh);
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         governor.execute(t, v, c, dh);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Executed));
     }
@@ -289,7 +289,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         governor.castVoteMultiChoice(id, _w(0.1 ether, 0.8 ether, 0.1 ether), "");
         vm.prank(voterB);
         governor.castVoteMultiChoice(id, _w(0, 1 ether, 0), "");
-        vm.roll(governor.proposalDeadline(id) + 1);
+        vm.warp(governor.proposalDeadline(id) + 1);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Succeeded));
 
         (uint256 idx, uint256 weight) = governor.getWinningOption(id);
@@ -300,7 +300,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         vm.expectEmit(true, false, false, true, address(governor));
         emit MultiChoiceWinnerSelected(id, 1, 88 ether);
         governor.queue(et, ev, ec, keccak256(bytes("mc")));
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         governor.execute(et, ev, ec, keccak256(bytes("mc")));
 
         assertEq(target.slots(20), 2);
@@ -337,7 +337,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
     function testNoParticipationOrNoQuorumDefeatsAndHasNoWinner() public {
         Opts memory o = _threeOptions();
         uint256 id = _propose(o, "mc");
-        vm.roll(governor.proposalDeadline(id) + 1);
+        vm.warp(governor.proposalDeadline(id) + 1);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Defeated));
         vm.expectRevert(abi.encodeWithSelector(Errors.NoMultiChoiceWinner.selector, id));
         governor.getWinningOption(id);
@@ -348,7 +348,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         _toActive(id2);
         vm.prank(voterC);
         governor.castVoteMultiChoice(id2, _w(1 ether, 0, 0), "");
-        vm.roll(governor.proposalDeadline(id2) + 1);
+        vm.warp(governor.proposalDeadline(id2) + 1);
         assertEq(uint8(governor.state(id2)), uint8(IGovernor.ProposalState.Defeated));
     }
 
@@ -358,7 +358,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         _toActive(id);
         vm.prank(voterB); // 40 of 100
         governor.castVoteMultiChoice(id, _w(0, 0, 1 ether), "");
-        vm.roll(governor.proposalDeadline(id) + 1);
+        vm.warp(governor.proposalDeadline(id) + 1);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Defeated));
 
         Opts memory p = _threeOptions();
@@ -366,7 +366,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         _toActive(id2);
         vm.prank(voter); // 60 of 100 reaches the 51% quorum
         governor.castVoteMultiChoice(id2, _w(0, 0, 1 ether), "");
-        vm.roll(governor.proposalDeadline(id2) + 1);
+        vm.warp(governor.proposalDeadline(id2) + 1);
         assertEq(uint8(governor.state(id2)), uint8(IGovernor.ProposalState.Succeeded));
     }
 
@@ -378,12 +378,12 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         _toActive(id);
         vm.prank(voter);
         governor.castVoteMultiChoice(id, _w(0, 1 ether, 0), "");
-        vm.roll(governor.proposalDeadline(id) + 1);
+        vm.warp(governor.proposalDeadline(id) + 1);
 
         (address[] memory et, uint256[] memory ev, bytes[] memory ec) = _envelope(o);
         bytes32 dh = keccak256(bytes("mc"));
         governor.queue(et, ev, ec, dh);
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         vm.expectRevert();
         governor.execute(et, ev, ec, dh);
         assertEq(target.slots(20), 0);
@@ -396,7 +396,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         _toActive(id);
         vm.prank(voter);
         governor.castVoteMultiChoice(id, _w(1 ether, 0, 0), "");
-        vm.roll(governor.proposalDeadline(id) + 1);
+        vm.warp(governor.proposalDeadline(id) + 1);
         (address[] memory et, uint256[] memory ev, bytes[] memory ec) = _envelope(o);
         bytes32 dh = keccak256(bytes("mc"));
         governor.queue(et, ev, ec, dh);
@@ -412,7 +412,7 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         vm.prank(address(governor));
         timelock.cancel(opId);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Canceled));
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         vm.expectRevert();
         governor.execute(et, ev, ec, dh);
     }
@@ -430,10 +430,10 @@ contract ShiftGovernorMultiChoiceTest is GovernorTimelockFixture {
         _toActive(id);
         vm.prank(voter);
         governor.castVote(id, 1);
-        vm.roll(governor.proposalDeadline(id) + 1);
+        vm.warp(governor.proposalDeadline(id) + 1);
         bytes32 dh = keccak256(bytes("bin"));
         governor.queue(t, v, c, dh);
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         governor.execute(t, v, c, dh);
         assertEq(target.slots(1), 7);
         assertEq(target.slots(2), 8);

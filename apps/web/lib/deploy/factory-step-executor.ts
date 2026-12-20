@@ -13,6 +13,7 @@ import {
   COMMERCE_DISPUTES_ABI,
   HOUSING_MANAGER_ABI,
   INVESTMENT_COHORT_MANAGER_ABI,
+  SHIFT_GOVERNOR_ABI,
   SHIFT_TIMELOCK_ABI,
   COMMUNITY_REGISTRY_ABI,
   MARKETPLACE_ABI,
@@ -2099,6 +2100,12 @@ async function registerAndWireCommunity(
   const treasuryVault = resolveTreasuryVault(runAddresses, context);
   const modulePayload = buildModulePayload(runAddresses, treasuryVault);
 
+  // The Governor deployed in the previous step is the source of its own voting times, in seconds (SHI-347).
+  const [votingDelay, votingPeriod] = await Promise.all([
+    publicClient.readContract({ address: runAddresses.governor, abi: SHIFT_GOVERNOR_ABI, functionName: "votingDelay" }),
+    publicClient.readContract({ address: runAddresses.governor, abi: SHIFT_GOVERNOR_ABI, functionName: "votingPeriod" }),
+  ]);
+
   const bootstrapCall = {
     address: sharedInfra.communityRegistry,
     abi: COMMUNITY_REGISTRY_ABI,
@@ -2115,8 +2122,8 @@ async function registerAndWireCommunity(
         useVPTWeighting: true,
         maxWeightPerVerifier: 1000n,
         cooldownAfterFraud: 86400n,
-        debateWindow: 7200n,
-        voteWindow: 86400n,
+        debateWindow: BigInt(votingDelay as bigint),
+        voteWindow: BigInt(votingPeriod as bigint),
         executionDelay: 21600n,
         // SHI-333: investor cap and work/treasury split (wizard defaults 50% and 50/50; governance can change them).
         ...resolveRevenuePolicy(context.config),

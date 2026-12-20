@@ -358,17 +358,23 @@ describe("E2E Tests - Base Sepolia Deployed Contracts", function () {
       console.log("🗳️ Voting on proposal...");
 
       // Wait for voting period to start
+      // Communities deployed before SHI-347 count blocks
+      const countsSeconds = (await governor.CLOCK_MODE()).includes("timestamp");
+      const advance = async (amount: bigint) => {
+        if (countsSeconds) {
+          await ethers.provider.send("evm_increaseTime", [Number(amount)]);
+          await ethers.provider.send("evm_mine", []);
+        } else {
+          await ethers.provider.send("hardhat_mine", [ethers.toQuantity(amount)]);
+        }
+      };
       const votingDelay = await governor.votingDelay();
       console.log(
         "⏳ Waiting for voting delay:",
         votingDelay.toString(),
-        "blocks",
+        countsSeconds ? "seconds" : "blocks",
       );
-
-      // Mine blocks to reach voting period
-      for (let i = 0; i < Number(votingDelay) + 1; i++) {
-        await ethers.provider.send("evm_mine", []);
-      }
+      await advance(votingDelay + 1n);
 
       // Cast votes (3 for, 1 against, 1 abstain)
       await governor.connect(user1).castVote(proposalId, 1); // For
@@ -381,9 +387,7 @@ describe("E2E Tests - Base Sepolia Deployed Contracts", function () {
 
       // Wait for voting period to end
       const votingPeriod = await governor.votingPeriod();
-      for (let i = 0; i < Number(votingPeriod) + 1; i++) {
-        await ethers.provider.send("evm_mine", []);
-      }
+      await advance(votingPeriod + 1n);
 
       // Check proposal state
       const state = await governor.state(proposalId);

@@ -28,9 +28,10 @@ export function useGovernorQuorum(communityId: number, proposalId?: bigint | nul
     staleTime: 30_000,
     retry: false,
     queryFn: async () => {
-      const block = await read("proposalSnapshot", [proposalId]);
-      if (block === 0n) throw new Error("unknown proposal");
-      return block.toString();
+      // A point in the Governor's clock: seconds, or a block number in communities deployed before SHI-347.
+      const timepoint = await read("proposalSnapshot", [proposalId]);
+      if (timepoint === 0n) throw new Error("unknown proposal");
+      return timepoint.toString();
     },
   });
   const at = forProposal ? (snapshot.data ?? null) : null;
