@@ -108,11 +108,11 @@ export type CohortDetailDto = {
   investments: InvestmentDto[];
 };
 
-/** InvestmentCohortManager.ARBITRATION_REQUEST_PERIOD: for the objectors to request the jury. */
+/**
+ * For the objectors to request the jury: InvestmentCohortManager.ARBITRATION_REQUEST_PERIOD. Managers from before it
+ * existed give the same 30 days.
+ */
 export const ARBITRATION_REQUEST_PERIOD = 30 * 86_400;
-
-/** InvestmentCohortManager.ARBITRATION_TIMEOUT: for the jury to rule. */
-export const ARBITRATION_TIMEOUT = 90 * 86_400;
 
 /** A bytes32 stays as-is; any other non-empty text is keccak256-hashed (the contract stores only the hash). */
 export function toContentHash(raw: string): `0x${string}` {
@@ -176,8 +176,15 @@ export function pendingMilestone(r: Pick<RoundDto, "releasedTranches" | "tranche
 
 export type MilestoneActions = { submit: boolean; object: boolean; requestArbitration: boolean; finalize: boolean };
 
-/** Actions the contract accepts on the pending milestone at `now` (seconds). */
-export function milestoneActions(m: Pick<MilestoneDto, "status" | "dueDate" | "windowEnd" | "objectedAt" | "disputedAt">, now: number): MilestoneActions {
+/**
+ * Actions the contract accepts on the pending milestone at `now` (seconds). `arbitrationTimeout` is the
+ * `ARBITRATION_TIMEOUT` of the round's own manager, which changed between versions; null while it is not read.
+ */
+export function milestoneActions(
+  m: Pick<MilestoneDto, "status" | "dueDate" | "windowEnd" | "objectedAt" | "disputedAt">,
+  now: number,
+  arbitrationTimeout: number | null
+): MilestoneActions {
   const t = BigInt(now);
   const after = (from: string | null, span: bigint) => from !== null && t > BigInt(from) + span;
   switch (m.status) {
@@ -192,7 +199,7 @@ export function milestoneActions(m: Pick<MilestoneDto, "status" | "dueDate" | "w
       return { submit: false, object: false, requestArbitration: m.objectedAt !== null && !late, finalize: late };
     }
     case "DISPUTED":
-      return { submit: false, object: false, requestArbitration: false, finalize: after(m.disputedAt, BigInt(ARBITRATION_TIMEOUT)) };
+      return { submit: false, object: false, requestArbitration: false, finalize: arbitrationTimeout !== null && after(m.disputedAt, BigInt(arbitrationTimeout)) };
     default:
       return { submit: false, object: false, requestArbitration: false, finalize: false };
   }

@@ -7,6 +7,8 @@ const ME = "0x00000000000000000000000000000000000000a1";
 const state = vi.hoisted(() => ({
   detail: null as unknown,
   cost: 3n as bigint | undefined,
+  /** `ARBITRATION_TIMEOUT` by manager; undefined while it is not read. */
+  timeouts: {} as Record<string, bigint | undefined>,
   buttons: [] as Array<{ functionName: string; target?: string; args: readonly unknown[]; value?: bigint; label: string; disabled?: boolean }>,
   forms: [] as Array<{ functionName: string; target?: string; buildArgs: (v: Record<string, unknown>) => unknown[] }>,
   reads: [] as Array<{ address?: string; functionName: string }>,
@@ -16,7 +18,7 @@ const state = vi.hoisted(() => ({
 vi.mock("wagmi", () => ({
   useChainId: () => 84532,
   useAccount: () => ({ address: "0x00000000000000000000000000000000000000A1" }),
-  useReadContract: (q: { address?: string; functionName: string }) => (state.reads.push(q), { data: state.cost }),
+  useReadContract: (q: { address?: string; functionName: string }) => (state.reads.push(q), { data: q.functionName === "ARBITRATION_TIMEOUT" ? state.timeouts[q.address ?? ""] : state.cost }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => ({ modules: { investmentCohortManager: "0x1", accessManager: "0x2" } }) }));
 vi.mock("../../../hooks/useCohorts", () => ({ useCohortDetail: () => ({ detail: state.detail, isLoading: false, isError: false, refetch: vi.fn() }) }));
@@ -67,6 +69,7 @@ beforeEach(() => {
   state.reads = [];
   state.decimalsManager = [];
   state.cost = 3n;
+  state.timeouts = {};
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(1_900_000_000 * 1000));
   setDetail();
@@ -162,11 +165,32 @@ describe("RoundDetail (SHI-333)", () => {
     });
     render(<RoundDetail communityId={1} cohortId={2} />);
     expect(button("requestArbitration")).toMatchObject({ target: OLD });
-    expect(state.reads.at(-1)).toMatchObject({ address: OLD, functionName: "arbitrationCost" });
+    expect(state.reads.slice(-2)).toMatchObject([
+      { address: OLD, functionName: "arbitrationCost" },
+      { address: OLD, functionName: "ARBITRATION_TIMEOUT" },
+    ]);
     expect(state.decimalsManager.at(-1)).toBe(OLD);
     state.buttons = [];
     setDetail({ cohort: { status: "COLLECTING", raised: "1000", manager: OLD }, round: { manager: OLD, releasedTranches: 1, releasedTotal: "500" } });
     render(<RoundDetail communityId={1} cohortId={2} />);
     expect(state.forms.at(-1)).toMatchObject({ functionName: "submitMilestone", target: OLD });
+  });
+
+  it("SHI-337: after a replacement, a disputed milestone ends with the limit of the round's own manager", () => {
+    state.timeouts = { "0x1": BigInt(90 * 86_400), "0x9": BigInt(30 * 86_400) };
+    const disputedFor31Days = (manager: string) => {
+      state.buttons = [];
+      setDetail({
+        cohort: { status: "COLLECTING", raised: "1000" },
+        round: { manager, releasedTranches: 1, releasedTotal: "500" },
+        milestones: [milestone({ status: "DISPUTED", disputedAt: String(1_900_000_000 - 31 * 86_400) })],
+      });
+      render(<RoundDetail communityId={1} cohortId={2} />).unmount();
+      return button("finalizeMilestone");
+    };
+    expect(disputedFor31Days("0x9")).toMatchObject({ target: "0x9", args: [2n] });
+    expect(disputedFor31Days("0x1")).toBeUndefined();
+    state.timeouts = {};
+    expect(disputedFor31Days("0x9")).toBeUndefined();
   });
 });
