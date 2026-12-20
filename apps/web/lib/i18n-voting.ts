@@ -21,6 +21,8 @@ const voting = {
     invalidAddress: "Dirección inválida.",
     success: "Transacción enviada:",
     failed: "Falló la transacción:",
+    opens: "Apertura de la votación",
+    closes: "Cierre de la votación",
   },
   en: {
     title: "Voting power",
@@ -42,6 +44,8 @@ const voting = {
     invalidAddress: "Invalid address.",
     success: "Transaction sent:",
     failed: "Transaction failed:",
+    opens: "Voting opens",
+    closes: "Voting closes",
   },
 } as const;
 

@@ -12,6 +12,12 @@ vi.mock("./quorum-rule", () => ({
   )
 }));
 
+vi.mock("./voting-schedule", () => ({
+  VotingSchedule: (props: { communityId: number; proposalId: bigint | null }) => (
+    <p data-testid="schedule-probe">{`${props.communityId}:${String(props.proposalId)}`}</p>
+  )
+}));
+
 const PROPOSAL_ID = "100";
 
 describe("ProposalDetail", () => {
@@ -37,6 +43,13 @@ describe("ProposalDetail", () => {
     renderWithProviders(<ProposalDetail proposalId={PROPOSAL_ID} />);
 
     expect((await screen.findByTestId("quorum-probe")).textContent).toMatch(/^100:(true|null)$/);
+  });
+
+  it("shows the voting dates of this proposal", async () => {
+    mockWagmiHooks({ connected: true });
+    renderWithProviders(<ProposalDetail proposalId={PROPOSAL_ID} />);
+
+    expect((await screen.findByTestId("schedule-probe")).textContent).toBe("1:100");
   });
 
   it("gates vote when disconnected", async () => {

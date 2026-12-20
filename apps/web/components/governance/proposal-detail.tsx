@@ -34,6 +34,7 @@ import {
 } from "../../lib/governance/weighted-vote";
 import { getI18n } from "../../lib/i18n";
 import { QuorumRule } from "./quorum-rule";
+import { VotingSchedule } from "./voting-schedule";
 import { getChromeI18n } from "../../lib/i18n-chrome";
 import { Button } from "../ui/button";
 
@@ -155,6 +156,7 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
               {formatDistanceToNowSafe(proposal.createdAt)}
             </p>
           </div>
+          <VotingSchedule communityId={Number(proposal.communityId)} proposalId={onchainProposalId} />
           <details className="rounded-xl border border-border bg-background/60 p-3">
             <summary className="cursor-pointer text-sm font-semibold text-primary transition-colors hover:text-primaryDark">
               {t.participantInfoSummary}
