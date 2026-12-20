@@ -288,14 +288,14 @@ Unidades de gas del ensayo local (gas de ejecución; los contratos de Safe son c
 | Fase | Script | Transacciones | Gas |
 | --- | --- | ---: | ---: |
 | Infra compartida | `deploy-shared-infra.ts` | 9 | 13.618.241 |
-| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 66 | 73.410.218 |
+| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 66 | 73.389.895 |
 | Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 111 | 8.406.391 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **186** | **95.434.850** |
+| **Total** | | **186** | **95.414.527** |
 
 Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 81,8 M de gas (unos 81,4 M si se reutiliza el helper).
 
-Despliegues más grandes: CommunityRegistry 5,79 M, ShiftGovernor 4,82 M, Engagements 4,22 M, InvestmentCohortManager 3,95 M, DraftsManager 3,56 M, ValuableActionRegistry 3,52 M, VerifierElection 3,47 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,21 M, WorkOffers 3,17 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
+Despliegues más grandes: CommunityRegistry 5,79 M, ShiftGovernor 4,82 M, Engagements 4,20 M, InvestmentCohortManager 3,95 M, DraftsManager 3,56 M, ValuableActionRegistry 3,52 M, VerifierElection 3,47 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,21 M, WorkOffers 3,17 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
 
 El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 95,4 M de gas son unos 0,0095 ETH; a 0,01 gwei, unos 0,001 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
 
