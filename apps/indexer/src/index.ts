@@ -1367,6 +1367,9 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
     return;
   }
   const { engagementId } = selection;
+  // The same draw again must not erase the votes it already has.
+  const drawn = await findRow(context.db, jurorSelections, buildEngagementId(resolved.communityId, engagementId));
+  if (drawn?.selectedTxHash === getEventMeta(event).txHash) return;
 
   for (let i = 0; i < jurors.length; i += 1) {
     const juror = jurors[i]!;

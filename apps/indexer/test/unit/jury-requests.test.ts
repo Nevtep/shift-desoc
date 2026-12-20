@@ -191,6 +191,15 @@ describe("the request of a jury and its state (SHI-348)", () => {
     await flow.replay();
     expect(state()).toEqual(before);
   });
+
+  it("does not erase a vote when the draw arrives again", async () => {
+    const flow = await submitted();
+    await flow.numberArrives(REQUEST, 7n);
+    await flow.draw(7n, [A]);
+    await flow.vote(7n, A, true);
+    await flow.replay("VerifierManager:JurorsSelected");
+    expect(flow.db.__rows(jurorAssignments)).toMatchObject([{ decision: "APPROVE", weight: 1n }]);
+  });
 });
 
 describe("where the request is served (SHI-348)", () => {
