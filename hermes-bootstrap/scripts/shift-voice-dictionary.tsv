@@ -4,6 +4,9 @@
 # case-insensitive; longer terms are tried first, so "pull requests" wins over
 # "pull request". Lines starting with # and blank lines are ignored.
 #
+# A line that starts with a TAB-separated # is the entry for the # symbol itself.
+# A spoken form written between [[ and ]] is read by piper as raw phonemes (IPA), for
+# sounds the Spanish spelling rules cannot produce, such as the hard g of "git".
 # Changing a line here changes how Mycelia pronounces the term in voice replies.
 # Only add terms that are actually mispronounced; leave Spanish words out.
 pull requests	pull ricuests
@@ -15,3 +18,7 @@ tests	tésts
 Linear	línear
 posts	pos
 post	pos
+Piper	páiper
+git	[[ ɡˈit ]]
+#	jáshtag
+GitHub	[[ ɡˈitxab ]]

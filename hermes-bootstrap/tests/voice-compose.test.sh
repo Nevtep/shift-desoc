@@ -38,15 +38,23 @@ check "case-insensitive"              py 'v.apply_dictionary("Deploy listo", v.l
 check "merge respelled"               py 'v.apply_dictionary("hacer el merge", v.load_dictionary()) == "hacer el mersh"'
 check "post respelled (reads as 'poster' otherwise)" py 'v.apply_dictionary("el post de hoy", v.load_dictionary()) == "el pos de hoy"'
 check "posts respelled"               py 'v.apply_dictionary("dos posts", v.load_dictionary()) == "dos pos"'
+check "piper respelled so it is read as in English" py 'v.apply_dictionary("el motor Piper", v.load_dictionary()) == "el motor páiper"'
+check "git uses raw phonemes so the g stays hard"   py 'v.apply_dictionary("hacer git push", v.load_dictionary()) == "hacer [[ ɡˈit ]] push"'
+check "github is read guitjab"        py 'v.apply_dictionary("abrí GitHub hoy", v.load_dictionary()) == "abrí [[ ɡˈitxab ]] hoy"'
+check "git alone still works next to github" py 'v.apply_dictionary("git y GitHub", v.load_dictionary()) == "[[ ɡˈit ]] y [[ ɡˈitxab ]]"'
+check "hash sign is read as hashtag"  py 'v.apply_dictionary("el # de hoy", v.load_dictionary()) == "el jáshtag de hoy"'
+check "hash sign glued to a number"   py 'v.apply_dictionary("el PR #240 sigue", v.load_dictionary()) == "el PR jáshtag 240 sigue"'
+check "hash sign glued to a word"     py 'v.apply_dictionary("usa #shift hoy", v.load_dictionary()) == "usa jáshtag shift hoy"'
 check "linear respelled"              py 'v.apply_dictionary("en Linear", v.load_dictionary()) == "en línear"'
 check "whole word only"               py 'v.apply_dictionary("el postre y el merchandising", v.load_dictionary()) == "el postre y el merchandising"'
 check "unknown text untouched"        py 'v.apply_dictionary("hola mundo", v.load_dictionary()) == "hola mundo"'
+check "hash tab line is an entry, not a comment" py 'v.load_dictionary_text("#\tjáshtag\n# nota\n") == [("#", "jáshtag")]'
 check "comment lines are ignored"     py 'v.load_dictionary_text("# nota\n\nfoo\tbar\n") == [("foo", "bar")]'
 
 # 3. Clauses: one per punctuation mark, pause by mark, opening ¿ dropped.
-check "pauses by punctuation" py 'v.split_clauses("Salió bien, y sigue. ¿Listo ya?") == [("Salió bien,", 0.20), ("y sigue.", 0.45), ("Listo ya?", 0.50)]'
+check "pauses by punctuation" py 'v.split_clauses("Salió bien, y sigue. ¿Listo ya?") == [("Salió bien,", 0.10), ("y sigue.", 0.45), ("Listo ya?", 0.50)]'
 check "a lone word before a comma joins the next clause" py 'v.split_clauses("Hola, soy yo. ¿Listo?") == [("Hola, soy yo.", 0.45), ("Listo?", 0.50)]'
-check "longer comma clauses stay separate" py 'v.split_clauses("Primero abrí la rama, después corrí todo.") == [("Primero abrí la rama,", 0.20), ("después corrí todo.", 0.45)]'
+check "longer comma clauses stay separate" py 'v.split_clauses("Primero abrí la rama, después corrí todo.") == [("Primero abrí la rama,", 0.10), ("después corrí todo.", 0.45)]'
 check "no final mark means a sentence pause" py 'v.split_clauses("sin punto") == [("sin punto", 0.45)]'
 check "decimal point does not split" py 'v.split_clauses("version 3.5 lista.") == [("version 3.5 lista.", 0.45)]'
 check "newline ends a clause"        py 'v.split_clauses("uno\ndos") == [("uno", 0.45), ("dos", 0.45)]'
@@ -79,8 +87,8 @@ printf 'Primero abrí la rama, mirá el pull request.' >"$WORK/in.txt"
 SHIFT_VOICE_DICTIONARY="$DICT" SHIFT_PIPER_PYTHON="$FAKE" SHIFT_PIPER_MODEL="$WORK/m.onnx" \
   python3 "$COMPOSE" "$WORK/in.txt" "$WORK/out.wav"
 dur() { python3 -c 'import sys,wave; w=wave.open(sys.argv[1]); print(round(w.getnframes()/w.getframerate(),2))' "$1"; }
-# clauses: "Primero abrí la rama," (0.1 + 0.20), "mirá el pull ricuest." (0.1 + 0.45) => 0.85 s
-check "output is one wav with clauses and pauses" test "$(dur "$WORK/out.wav")" = "0.85"
+# clauses: "Primero abrí la rama," (0.1 + 0.10), "mirá el pull ricuest." (0.1 + 0.45) => 0.75 s
+check "output is one wav with clauses and pauses" test "$(dur "$WORK/out.wav")" = "0.75"
 check "piper is called once for all clauses" test "$(wc -l <"$FAKE_LOG")" -eq 1
 check "clauses go one per line"        test "$(wc -l <"$FAKE_STDIN")" -eq 2
 check "dictionary applied before piper" grep -q "mirá el pull ricuest." "$FAKE_STDIN"

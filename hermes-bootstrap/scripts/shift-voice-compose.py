@@ -30,7 +30,7 @@ import wave
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PAUSES = {",": 0.20, ";": 0.30, ":": 0.30, ".": 0.45, "!": 0.45, "?": 0.50}
+PAUSES = {",": 0.10, ";": 0.30, ":": 0.30, ".": 0.45, "!": 0.45, "?": 0.50}
 SENTENCE_PAUSE = PAUSES["."]
 SAMPLE_WIDTH = 2
 # A clause must contain a letter or digit, otherwise piper has nothing to say.
@@ -43,7 +43,8 @@ SPLIT = re.compile(r"(?<=[,;:!?])\s+|(?<=\.)(?!\d)\s*|\n+")
 def load_dictionary_text(text):
     entries = []
     for line in text.splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
+        # "# text" is a comment; "#<TAB>spoken" is the entry for the # symbol
+        if not line.strip() or (line.lstrip().startswith("#") and not line.startswith("#\t")):
             continue
         term, _, spoken = line.partition("\t")
         if term.strip() and spoken.strip():
@@ -60,9 +61,20 @@ def load_dictionary(path=None):
 
 
 def apply_dictionary(text, entries):
+    """Respell terms. A term that starts or ends with a letter must match a whole
+    word; a symbol such as "#" matches wherever it appears, and is followed by a
+    space when it is glued to the next word ("#240" -> "jáshtag 240")."""
     for term, spoken in sorted(entries, key=lambda e: -len(e[0])):
-        pattern = r"(?<!\w)" + re.escape(term) + r"(?!\w)"
-        text = re.sub(pattern, lambda _m, s=spoken: s, text, flags=re.IGNORECASE)
+        before = r"(?<!\w)" if re.match(r"\w", term[0]) else ""
+        after = r"(?!\w)" if re.match(r"\w", term[-1]) else ""
+        pattern = before + re.escape(term) + after
+        glued = not after
+
+        def replace(match, spoken=spoken, glued=glued):
+            nxt = match.string[match.end():match.end() + 1]
+            return spoken + (" " if glued and nxt.isalnum() else "")
+
+        text = re.sub(pattern, replace, text, flags=re.IGNORECASE)
     return text
 
 
