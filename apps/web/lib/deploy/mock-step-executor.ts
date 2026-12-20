@@ -80,6 +80,7 @@ export async function mockReadVerificationSnapshot(
 ): Promise<VerificationSnapshot> {
   return {
     communityId: _communityId,
+    communityBinding: { ok: true },
     modules: { valuableActionRegistryMatches: true },
     vptInitialized: true,
     roles: {

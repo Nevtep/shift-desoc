@@ -35,6 +35,14 @@ import {
   provisionTreasurySafeStep,
   setupTreasuryGuardStep,
 } from "./safe-treasury-steps";
+import {
+  CommunityIdMismatchError,
+  assertBindings,
+  readBuiltCommunityId,
+  readCommunityBindings,
+  readCommunityIdStatus,
+  requireCommunityOfThisRun,
+} from "./community-binding";
 import { resolveRevenuePolicy, type CommunityDeploymentConfig } from "./config";
 import type {
   DeploymentRunAddresses,
@@ -1351,6 +1359,19 @@ async function executeDeployStackWithFactories(
     }
   }
 
+  // Layers kept from before the interruption are useless once their id is taken: stop before paying for the rest.
+  if (accessManagerFromPriorDeployProgress) {
+    const builtId = await readBuiltCommunityId(publicClient, runAddresses, sharedInfra.communityRegistry);
+    if (
+      builtId !== undefined &&
+      (await readCommunityIdStatus(publicClient, sharedInfra.communityRegistry, builtId)) === "taken"
+    ) {
+      throw new CommunityIdMismatchError(
+        `the layers already deployed were built for community ${builtId}, but that community was registered before they could use it`,
+      );
+    }
+  }
+
   const bootstrapCoordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
   if (bootstrapCoordinator) {
     const coordinatorCode = await publicClient.getBytecode({ address: bootstrapCoordinator });
@@ -2075,37 +2096,49 @@ async function registerAndWireCommunity(
     return null;
   };
 
-  // Resume idempotency: if bootstrapCommunity already succeeded in this step, do not submit it again.
-  // The community id comes only from this session's own CommunityRegistered receipt, never from the global
-  // `nextCommunityId`: another community may have registered since, and later steps write to the recovered id.
-  if (!session.communityId) {
-    const configureStep = session.steps.find((step) => step.key === "CONFIGURE_ACCESS_PERMISSIONS");
-    const priorHashes = configureStep?.txHashes ?? [];
-    if (priorHashes.length > 0) {
-      for (const hash of priorHashes) {
-        try {
-          const receipt = await publicClient.getTransactionReceipt({ hash });
-          const decodedCommunityId = decodeCommunityIdFromReceipt(receipt as { logs?: unknown });
-          if (decodedCommunityId && decodedCommunityId > 0) {
-            console.log("[DeployWizard] Recovered configure-step communityId from prior tx receipt", {
-              hash,
-              communityId: decodedCommunityId,
-            });
-            return { txHashes, communityId: decodedCommunityId };
-          }
-        } catch {
-          // An unavailable receipt is handled below: nothing is sent without a confirmed community id.
-        }
-      }
+  if (!runAddresses) {
+    throw new Error("DEPLOY_STACK must complete before wiring. Missing run-scoped deployment addresses.");
+  }
 
-      throw new Error(
-        "Cannot confirm which community this deployment registered: the registration receipt is unavailable or has no CommunityRegistered event. Retry once the transaction receipt can be read; nothing was sent.",
-      );
+  const treasuryVault = resolveTreasuryVault(runAddresses, context);
+  const modulePayload = buildModulePayload(runAddresses, treasuryVault);
+
+  // The modules keep the community id they were built with, so that is the only id this run may use: never the one of
+  // the session, nor whatever a new registration would get.
+  const builtId = await readBuiltCommunityId(publicClient, runAddresses, sharedInfra.communityRegistry);
+  if (builtId === undefined) {
+    throw new Error("DEPLOY_STACK must complete before wiring. Missing run-scoped deployment addresses.");
+  }
+  const requireOwnCommunity = () =>
+    requireCommunityOfThisRun(publicClient, {
+      communityRegistry: sharedInfra.communityRegistry,
+      communityId: builtId,
+      deployer: requireAddressArg(connectedAddress ?? session.deployerAddress, "deployment sender"),
+      modules: modulePayload,
+    });
+
+  // Resume idempotency: if bootstrapCommunity already succeeded in this step, do not submit it again.
+  const priorHashes = session.steps.find((step) => step.key === "CONFIGURE_ACCESS_PERMISSIONS")?.txHashes ?? [];
+  for (const hash of priorHashes) {
+    try {
+      const receipt = await publicClient.getTransactionReceipt({ hash });
+      if (decodeCommunityIdFromReceipt(receipt as { logs?: unknown }) === Number(builtId)) {
+        return { txHashes, communityId: Number(builtId) };
+      }
+    } catch {
+      // An unavailable receipt is handled below: nothing is sent without a confirmed community id.
     }
   }
 
-  if (!runAddresses) {
-    throw new Error("DEPLOY_STACK must complete before wiring. Missing run-scoped deployment addresses.");
+  if ((await readCommunityIdStatus(publicClient, sharedInfra.communityRegistry, builtId)) === "taken") {
+    // The registration may be ours with its receipt lost before the hash was saved.
+    await requireOwnCommunity();
+    return { txHashes, communityId: Number(builtId) };
+  }
+  if (priorHashes.length > 0) {
+    throw new Error(
+      "Cannot confirm which community this deployment registered: the registration receipt is unavailable or has no CommunityRegistered event. Retry once the transaction receipt can be read; nothing was sent.",
+    );
   }
 
   let nextNonce: bigint | undefined;
@@ -2116,9 +2149,6 @@ async function registerAndWireCommunity(
     nextNonce += 1n;
     return current;
   };
-
-  const treasuryVault = resolveTreasuryVault(runAddresses, context);
-  const modulePayload = buildModulePayload(runAddresses, treasuryVault);
 
   const bootstrapCall = {
     address: sharedInfra.communityRegistry,
@@ -2147,12 +2177,18 @@ async function registerAndWireCommunity(
   };
 
   // Simulate first so a revert surfaces the node's real reason and nothing is sent.
-  await publicClient.simulateContract({ ...bootstrapCall, account: connectedAddress } as never);
+  const simulated = (await publicClient.simulateContract({ ...bootstrapCall, account: connectedAddress } as never)) as {
+    result?: unknown;
+  };
+  if (typeof simulated?.result === "bigint" && simulated.result !== builtId) {
+    await requireOwnCommunity();
+    return { txHashes, communityId: Number(builtId) };
+  }
 
   const bootstrapResult = await writeAndConfirm(writeContractAsync, publicClient, txHashes, bootstrapCall, connectedAddress, consumeNonce(), context.onTxConfirmed);
 
-  // The id comes only from this transaction's own CommunityRegistered event. The global `nextCommunityId` is never
-  // read: another community may have registered meanwhile and the next steps write to whatever id is returned here.
+  // The id comes only from this transaction's own CommunityRegistered event: another community may have registered
+  // between the simulation and this transaction.
   const registeredCommunityId = decodeCommunityIdFromReceipt(bootstrapResult.receipt as { logs?: unknown });
   if (!registeredCommunityId || registeredCommunityId <= 0) {
     throw new Error(
@@ -2160,7 +2196,10 @@ async function registerAndWireCommunity(
     );
   }
 
-  return { txHashes, communityId: registeredCommunityId };
+  // Race lost. Nothing else has been sent yet, so no role or money can reach modules that serve another community.
+  if (registeredCommunityId !== Number(builtId)) await requireOwnCommunity();
+
+  return { txHashes, communityId: Number(builtId) };
 }
 
 async function executeConfigureAccessPermissions(
@@ -2363,6 +2402,12 @@ async function executeConfigureAccessPermissions(
 
     return nextAddresses;
   })();
+  // Again after the registration, now with every recovered address and before any role or money moves.
+  assertBindings(
+    await readCommunityBindings(publicClient, hydratedRunAddresses),
+    BigInt(communityId),
+    resolveSharedInfra(context.preflight).communityRegistry,
+  );
   const positionManager = requireAddressArg(hydratedRunAddresses.positionManager, "run.positionManager");
   const verifierManager = hydratedRunAddresses.verifierManager;
   const engagements = hydratedRunAddresses.engagements;
@@ -3283,6 +3328,7 @@ async function assertCommunityWiringComplete(
   const sharedInfra = resolveSharedInfra(context.preflight);
   const id = BigInt(session.communityId);
   const expected = buildModulePayload(runAddresses, resolveTreasuryVault(runAddresses, context));
+  assertBindings(await readCommunityBindings(publicClient, runAddresses), id, sharedInfra.communityRegistry);
 
   const modules = (await publicClient.readContract({
     address: sharedInfra.communityRegistry,

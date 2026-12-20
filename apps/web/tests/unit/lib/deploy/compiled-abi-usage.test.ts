@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 import paramControllerArtifact from "../../../../abis/ParamController.json";
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
+import { boundTo } from "./community-binding-fixture";
 
 const webRoot = path.resolve(__dirname, "../../../..");
 const SCANNED_DIRS = ["lib", "hooks", "components", "app"];
@@ -115,12 +116,12 @@ function registrationReceipt(communityId: bigint) {
 }
 
 function makeClient(simulateContract: (args: any) => Promise<unknown>) {
-  let nextId = 1n;
   return {
     getTransactionCount: vi.fn().mockResolvedValue(1n),
     getBytecode: vi.fn().mockResolvedValue("0x1234"),
     readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
-      if (functionName === "nextCommunityId") return nextId++;
+      const bound = boundTo(1n, "0x00000000000000000000000000000000000000a1")(functionName);
+      if (bound !== undefined) return bound;
       if (functionName === "ADMIN_ROLE") return 0n;
       if (functionName === "extensionModules") return "0x0000000000000000000000000000000000000000";
       if (functionName === "authority") return "0x0000000000000000000000000000000000001002";
