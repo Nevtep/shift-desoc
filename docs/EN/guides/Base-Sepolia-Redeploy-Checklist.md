@@ -67,7 +67,7 @@ Set these in your shell or in the untracked `.env` the deploy scripts load. Do n
 | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` | stack, wiring | Revenue policy, in bps (0 to 10000). The cap is the most of each sale committed to investor cohorts; the work share splits the rest between positions and treasury. Defaults `5000` and `5000`; governance can change them later. |
 | `SHIFT_FORCE_REDEPLOY_SHARED_INFRA` | shared infra | `1` forces a new shared infra even if the record points at live code. See step 3. |
 
-Export the community configuration once, in the same shell, before steps 3.2 to 3.4. Replace every `<...>` placeholder; none of these is a secret, and `PRIVATE_KEY` and `RPC_BASE_SEPOLIA` stay in your untracked environment.
+Export the community configuration once, in the same shell, before steps 3.2 to 3.4. Replace every `<...>` placeholder; none of these is a secret, and `PRIVATE_KEY` and `RPC_BASE_SEPOLIA` stay in your untracked environment. The `cast` commands of this guide read `RPC_BASE_SEPOLIA` from the shell: a value that is only in `.env` is empty there, so load it in the shell too.
 
 ```bash
 export COMMUNITY_NAME="<community name>"
@@ -169,7 +169,7 @@ Addresses are public chain data; no key or RPC URL is in these files. `deploymen
 
 **Indexer (Railway service variables, names only):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (new `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (the `START_BLOCK` from step 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, `TREASURY_TRACKED_TOKENS` (the Base Sepolia USDC address; without it direct USDC transfers to the Safe are not recorded), and the optional tuning variables `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
 
-1. Set the three registry variables, then redeploy the service.
+1. Set the three registry variables, then redeploy the service. Add `/config/**` to its watch paths in Railway: the indexer reads the list of networks from there, and without it a change only in that folder does not rebuild it.
 2. On start, `apps/indexer/scripts/prepare-start.js` compares `COMMUNITY_REGISTRY_START_BLOCK` with the value stored in the database. If it changed it clears the Ponder app metadata so indexing restarts from the new block; the old community's rows are not deleted, but they belong to an unreachable registry. For a clean read model, point `DATABASE_URL` at an empty database instead.
 3. Wait for catchup, then check `GET /health` and `GET /communities`. The new community must list the new modules, the treasury Safe and the guard.
 
@@ -221,6 +221,15 @@ VM=$(jq -r .addresses.verifierManager $D)
 | Jury draws: restricted functions | `cast call $AM "getTargetFunctionRole(address,bytes4)(uint64)" <contract> $(cast sig "<function>") --rpc-url $RPC`, for `$JR` `request(uint256,uint256)`, `$ENG` `assignJury(uint256,uint256)`, `$VM` `freezeJury(uint256,uint256,address[])` and `$VM` `drawJury(uint256,uint256)` | `23`, `24`, `15`, `15` |
 | Revenue policy | `ParamController.getRevenuePolicy(cid)(uint16,uint16)` | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` (default `5000`, `5000`) |
 | Pause switches | `paused()(bool)` on each of cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter, workOffers; `pausedUntil()(uint256)` on the guard | `false`; `0` |
+
+The table is for a governance-managed community. In an admin-managed one, these rows are different:
+
+| Check | Expected when admin-managed |
+| --- | --- |
+| Safe owners | `[<deployer>]` |
+| Timelock is ADMIN | `false, 0` |
+| Deployer lost ADMIN | `true, 0` |
+| Registry admin | `true` for the deployer, `false` for the Timelock, `1` |
 
 `verify-community-deployment.ts` stops at the first problem and names it. It checks:
 

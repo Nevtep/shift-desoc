@@ -67,7 +67,7 @@ Defínelas en tu shell o en el `.env` sin versionar que cargan los scripts. No p
 | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` | stack, cableado | Política de ingresos, en bps (0 a 10000). El tope es lo máximo de cada venta comprometido con cohortes de inversores; la parte de trabajo reparte el resto entre posiciones y tesorería. Valores por defecto `5000` y `5000`; la gobernanza puede cambiarlos después. |
 | `SHIFT_FORCE_REDEPLOY_SHARED_INFRA` | infra compartida | `1` fuerza una infra compartida nueva aunque el registro apunte a código vivo. Ver el paso 3. |
 
-Exporta la configuración de la comunidad una sola vez, en la misma shell, antes de los pasos 3.2 a 3.4. Reemplaza cada marcador `<...>`; ninguno es un secreto, y `PRIVATE_KEY` y `RPC_BASE_SEPOLIA` se quedan en tu entorno sin versionar.
+Exporta la configuración de la comunidad una sola vez, en la misma shell, antes de los pasos 3.2 a 3.4. Reemplaza cada marcador `<...>`; ninguno es un secreto, y `PRIVATE_KEY` y `RPC_BASE_SEPOLIA` se quedan en tu entorno sin versionar. Los comandos `cast` de esta guía leen `RPC_BASE_SEPOLIA` de la shell: un valor que solo está en `.env` queda vacío allí, así que cárgalo también en la shell.
 
 ```bash
 export COMMUNITY_NAME="<nombre de la comunidad>"
@@ -169,7 +169,7 @@ Las direcciones son datos públicos de la cadena; ningún archivo contiene clave
 
 **Indexador (variables del servicio en Railway, solo nombres):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (el nuevo `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (el `START_BLOCK` del paso 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, `TREASURY_TRACKED_TOKENS` (la dirección de USDC en Base Sepolia; sin ella no se registran las transferencias directas de USDC al Safe) y las variables opcionales de ajuste `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
 
-1. Define las tres variables del registro y vuelve a desplegar el servicio.
+1. Define las tres variables del registro y vuelve a desplegar el servicio. Agrega `/config/**` a sus rutas vigiladas en Railway: el indexador lee de ahí la lista de redes y, sin eso, un cambio solo en esa carpeta no lo reconstruye.
 2. Al arrancar, `apps/indexer/scripts/prepare-start.js` compara `COMMUNITY_REGISTRY_START_BLOCK` con el valor guardado en la base de datos. Si cambió, borra los metadatos de la app de Ponder para que la indexación reinicie desde el nuevo bloque; las filas de la comunidad vieja no se borran, pero pertenecen a un registro inaccesible. Para un modelo de lectura limpio, apunta `DATABASE_URL` a una base vacía.
 3. Espera la puesta al día y comprueba `GET /health` y `GET /communities`. La comunidad nueva debe listar los módulos nuevos, el Safe de tesorería y el guard.
 
@@ -221,6 +221,15 @@ VM=$(jq -r .addresses.verifierManager $D)
 | Sorteos de jurados: funciones restringidas | `cast call $AM "getTargetFunctionRole(address,bytes4)(uint64)" <contrato> $(cast sig "<función>") --rpc-url $RPC`, para `$JR` `request(uint256,uint256)`, `$ENG` `assignJury(uint256,uint256)`, `$VM` `freezeJury(uint256,uint256,address[])` y `$VM` `drawJury(uint256,uint256)` | `23`, `24`, `15`, `15` |
 | Política de ingresos | `ParamController.getRevenuePolicy(cid)(uint16,uint16)` | `INVESTOR_SHARE_CAP_BPS`, `WORK_SHARE_BPS` (por defecto `5000`, `5000`) |
 | Interruptores de pausa | `paused()(bool)` en cohortRegistry, commerceDisputes, investmentCohortManager, housingManager, marketplace, storeCatalog, revenueRouter, treasuryAdapter, workOffers; `pausedUntil()(uint256)` en el guard | `false`; `0` |
+
+La tabla corresponde a una comunidad gobernada por el Timelock. En una administrada por el deployer, estas filas cambian:
+
+| Comprobación | Esperado si la administra el deployer |
+| --- | --- |
+| Dueños del Safe | `[<deployer>]` |
+| El Timelock es ADMIN | `false, 0` |
+| El deployer perdió ADMIN | `true, 0` |
+| Admin del registro | `true` para el deployer, `false` para el Timelock, `1` |
 
 `verify-community-deployment.ts` se detiene en el primer problema y lo nombra. Comprueba:
 
