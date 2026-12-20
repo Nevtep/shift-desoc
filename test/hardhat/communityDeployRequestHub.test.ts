@@ -51,8 +51,9 @@ describe("Community deploy request hub (SHI-351)", function () {
     const seen: string[] = [];
     for (let block = last; (await ethers.provider.getCode(addresses.requestHub, block)) !== "0x"; block -= 1) {
       expect(await tryAt(otherId, block), `block ${block}`).to.match(/Community mismatch/);
-      const reason = /Community does not exist|RequestHub not registered for community/.exec(await tryAt(communityId, block));
-      const state = reason?.[0] ?? "open";
+      const error = await tryAt(communityId, block);
+      const reason = /Community does not exist|RequestHub not registered for community/.exec(error);
+      const state = reason?.[0] ?? (error || "open");
       if (seen[0] !== state) seen.unshift(state);
     }
     expect(seen).to.deep.equal(["Community does not exist", "RequestHub not registered for community", "open"]);
