@@ -1,5 +1,5 @@
 import { eq } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 
 import { emitterMappingActive, modulePauseState } from "../../ponder.schema";
 import { contractModuleKeyAllowlists } from "../discovery/module-key-allowlists";

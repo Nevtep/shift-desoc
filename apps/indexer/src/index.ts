@@ -78,8 +78,8 @@ import {
   scorePanel,
   toReputation,
 } from "./verifiers/reputation";
-import { keccak256, toBytes, type Address } from "viem";
-import { ponder } from "@/generated";
+import { decodeAbiParameters, keccak256, parseAbiParameters, type Address, type Hex } from "viem";
+import { ponder } from "./ponder";
 import { contractModuleKeyAllowlists } from "./discovery/module-key-allowlists";
 import { applyModuleAddressUpdate } from "./discovery/mapping-windows";
 import { normalizeModuleKey } from "./discovery/module-keys";
@@ -1178,6 +1178,15 @@ ponder.on("DraftsManager:ProposalOutcomeUpdated", async ({ event, context }) => 
     .set({ state: outcome });
 });
 
+/**
+ * Executing a proposal sends this hash, so it is taken from the bytes the Governor hashed: the text in `event.args` has
+ * no null characters, and any invalid UTF-8 in it is already replaced.
+ */
+const hashOfDescription = (data: Hex) => {
+  const parameters = parseAbiParameters("uint256, address, address[], uint256[], bytes[], bytes[], uint256, uint256, bytes");
+  return keccak256(decodeAbiParameters(parameters, data)[8]);
+};
+
 ponder.on("ShiftGovernor:ProposalCreated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
   if (!resolved) return;
@@ -1185,7 +1194,7 @@ ponder.on("ShiftGovernor:ProposalCreated", async ({ event, context }) => {
   const createdAt = toDate(event.block.timestamp);
   const proposalKey = buildProposalId(resolved.communityId, event.args.proposalId);
   const description = event.args.description;
-  const descriptionHash = keccak256(toBytes(description));
+  const descriptionHash = hashOfDescription(event.log.data);
 
   await context.db
     .insert(proposals)

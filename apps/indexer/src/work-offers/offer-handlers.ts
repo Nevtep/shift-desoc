@@ -1,5 +1,5 @@
 import { and, desc, eq } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 import { BaseError, parseAbi } from "viem";
 
 import { workOfferDisputes, workOfferEvents, workOffers } from "../../ponder.schema";
@@ -18,7 +18,6 @@ import {
   parseOfferFilters,
   parseOfferId,
   parseRefusals,
-  storableText,
   withoutRefusal,
   withRefusal,
   type Refusal,
@@ -123,7 +122,7 @@ ponder.on("WorkOffers:OfferPublished", async ({ event, context }) => {
       engagementsAddress: String(terms.engagements).toLowerCase(),
       arbitrator: String(terms.arbitrator).toLowerCase(),
       arbitratorExtraData: String(terms.arbitratorExtraData),
-      descriptionUri: storableText(terms.descriptionURI),
+      descriptionUri: terms.descriptionURI,
       chosenWorker: addressOrNull(event.args.chosenWorker),
       worker: null,
       deadline: null,
@@ -156,7 +155,7 @@ ponder.on("WorkOffers:OfferPublished", async ({ event, context }) => {
     by: funder,
     worker: null,
     amount: BigInt(terms.amount),
-    uri: storableText(terms.descriptionURI),
+    uri: terms.descriptionURI,
   });
 });
 
@@ -250,7 +249,7 @@ ponder.on("WorkOffers:OfferDisputed", ({ event, context }) =>
 
 ponder.on("WorkOffers:Evidence", ({ event, context }) =>
   project(context, event, event.args._evidenceGroupID, (offer) => ({
-    entry: { kind: "evidence", by: String(event.args._party).toLowerCase(), disputeId: offer.disputeId, uri: storableText(event.args._evidence) },
+    entry: { kind: "evidence", by: String(event.args._party).toLowerCase(), disputeId: offer.disputeId, uri: event.args._evidence },
   }))
 );
 

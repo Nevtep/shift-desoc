@@ -1,5 +1,5 @@
 import { and, eq } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 import { parseAbi } from "viem";
 
 import { cohorts, investorApprovalContracts, investorApprovals, investorObjectionWindows, investorObjections } from "../../ponder.schema";

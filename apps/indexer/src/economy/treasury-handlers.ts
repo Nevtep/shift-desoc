@@ -1,5 +1,5 @@
 import { eq } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 
 import { treasuryPolicies, treasuryPolicyEvents } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
