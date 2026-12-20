@@ -103,7 +103,7 @@ export function evaluateAppealPhase(params: {
 }
 
 /** `Engagements.APPEAL_WINDOW`: an appeal whose panel was never drawn can be closed once it has passed. */
-const APPEAL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+export const APPEAL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** The contract needs `block.timestamp > createdAt + APPEAL_WINDOW`, so `from` is the first second it accepts. */
 export function closeWithoutPanelState(createdAt: Date, nowMs: number): { closable: boolean; from: Date } {

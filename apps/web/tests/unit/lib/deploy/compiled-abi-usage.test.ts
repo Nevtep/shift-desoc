@@ -126,6 +126,8 @@ function makeClient(simulateContract: (args: any) => Promise<unknown>) {
       if (functionName === "extensionModules") return "0x0000000000000000000000000000000000000000";
       if (functionName === "authority") return "0x0000000000000000000000000000000000001002";
       if (functionName === "hasRole") return [true, 0];
+      if (functionName === "votingDelay") return 86_401n;
+      if (functionName === "votingPeriod") return 432_001n;
       return true;
     }),
     simulateContract: vi.fn(simulateContract),
@@ -173,6 +175,8 @@ describe("registry wiring step uses the compiled CommunityRegistry/ParamControll
     expect(data.startsWith(selectorOf(registryAbi, "bootstrapCommunity"))).toBe(true);
     const decoded = decodeFunctionData({ abi: registryAbi, data });
     expect(Object.keys((decoded.args as any)[5])).toHaveLength(28);
+    // SHI-347: the registry records the voting times of the Governor this deployment just created.
+    expect((decoded.args as any)[4]).toMatchObject({ debateWindow: 86_401n, voteWindow: 432_001n });
   });
 
   it("stops with the node's reason and sends nothing when bootstrapCommunity cannot be simulated", async () => {
@@ -241,6 +245,8 @@ const EXPECTED_SIGNATURES: Record<string, string> = {
   "COMMUNITY_REGISTRY_ABI.getCommunityModules": "getCommunityModules(uint256)",
   "COMMUNITY_REGISTRY_ABI.nextCommunityId": "nextCommunityId()",
   "PARAM_CONTROLLER_ABI.getRevenuePolicy": "getRevenuePolicy(uint256)",
+  "SHIFT_GOVERNOR_ABI.votingDelay": "votingDelay()",
+  "SHIFT_GOVERNOR_ABI.votingPeriod": "votingPeriod()",
   "STORE_CATALOG_ABI.setStockProvider": "setStockProvider(address,bool)",
   "STORE_CATALOG_ABI.stockProviders": "stockProviders(address)",
   "COMMERCE_DISPUTES_ABI.setArbitrator": "setArbitrator(address,bytes)",

@@ -165,7 +165,8 @@ With the 51% quorum and the holdings cap, and without delegation, at least two h
 ```solidity
 constructor(address token, TimelockController communityTimelock)
     Governor("ShiftGovernor")
-    GovernorSettings(1 days, 5 days, 0)  // votingDelay, votingPeriod, proposalThreshold
+    // votingDelay (1 day), votingPeriod (5 days), both in seconds; proposalThreshold
+    GovernorSettings(GovernanceTiming.VOTING_DELAY, GovernanceTiming.VOTING_PERIOD, 0)
     GovernorVotes(IVotes(token))          // MembershipTokenERC20Votes
     Quorum(51)                            // 51% of total supply, by participation
     GovernorTimelockControl(communityTimelock)
@@ -176,19 +177,28 @@ constructor(address token, TimelockController communityTimelock)
 
 - **Voting Delay**: 1 day (prevents flash governance attacks)
 - **Voting Period**: 5 days (sufficient time for participation)
+- **Clock**: seconds. `CLOCK_MODE()` returns `mode=timestamp` and `clock()` is `block.timestamp`, both taken from the membership token
 - **Proposal Threshold**: 0 (inclusive participation)
 - **Quorum**: 51% of the total supply at the proposal snapshot (new deployments; see "Quorum" above)
 - **Timelock Integration**: All proposals execute through timelock; the timelock `getMinDelay()` is the only execution delay
 
 There is no tiered proposal threshold: the threshold is one value (0 at deployment). The Governor does not read these settings from ParamController, and the ParamController governance windows are not consumed by the Governor.
 
+### Time Is Counted in Seconds
+
+The Governor uses OpenZeppelin's timestamp mode, so a vote opens 1 day after the proposal is created and closes 5 days later on any network, whatever its block time. `proposalSnapshot` and `proposalDeadline` return Unix timestamps, and the Manager shows them as dates on the proposal page. Both starting values live in `contracts/libs/GovernanceTiming.sol`; the deploy scripts and the deploy wizard read them from the deployed Governor.
+
+Voting power is read at the end of the snapshot second. Tokens borrowed and returned within that second add no votes.
+
+Communities deployed before SHI-347 count blocks (`mode=blocknumber&from=default`) and cannot change it: a live token would mix block numbers and timestamps in its history. Their governance can only adjust the durations, in blocks, with the setters below. The Manager shows no voting dates for them.
+
 ### Changing Governor Settings
 
 Settings change through the Governor's own OpenZeppelin setters, which are `onlyGovernance`: they can only be called by the timelock after a passed proposal.
 
 ```solidity
-setVotingDelay(uint48 newVotingDelay)
-setVotingPeriod(uint32 newVotingPeriod)
+setVotingDelay(uint48 newVotingDelay)      // seconds
+setVotingPeriod(uint32 newVotingPeriod)    // seconds
 setProposalThreshold(uint256 newProposalThreshold)
 updateQuorumNumerator(uint256 newQuorumNumerator)   // communities deployed with the former 4% quorum move to 51% this way
 ```

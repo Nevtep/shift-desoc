@@ -7,6 +7,7 @@ import {
   parseInitialMembershipTokens,
   deployCommunityStack,
   deploySharedInfraIfMissing,
+  readVotingTimes,
 } from "./community-deploy-lib";
 
 const { ethers } = hre;
@@ -58,8 +59,6 @@ function buildConfig(founder: string): CommunityDeployConfig {
       : base.supportedTokens,
     initialMembershipTokens: parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS),
     handoffToGovernance: parseHandoffFlag(process.env.HANDOFF_TO_GOVERNANCE),
-    votingDelay: Number(process.env.VOTING_DELAY || base.votingDelay),
-    votingPeriod: Number(process.env.VOTING_PERIOD || base.votingPeriod),
     executionDelay: Number(process.env.EXECUTION_DELAY || base.executionDelay),
     verifierPanelSize: Number(process.env.VERIFIER_PANEL_SIZE || base.verifierPanelSize),
     verifierMin: Number(process.env.VERIFIER_MIN || base.verifierMin),
@@ -373,10 +372,11 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     config.cooldownAfterFraud,
     txOverrides,
   )).wait().then((r: any) => addGas(deployGasByContract, "setVerifierParams", r.gasUsed));
+  const { votingDelay, votingPeriod } = await readVotingTimes(governance.governor);
   await (await paramController.setGovernanceParams(
     communityId,
-    config.votingDelay,
-    config.votingPeriod,
+    votingDelay,
+    votingPeriod,
     config.executionDelay,
     txOverrides,
   )).wait().then((r: any) => addGas(deployGasByContract, "setGovernanceParams", r.gasUsed));

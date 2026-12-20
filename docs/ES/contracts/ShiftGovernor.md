@@ -165,7 +165,8 @@ Con el quórum de 51% y el tope de tenencia, y sin delegación, hacen falta al m
 ```solidity
 constructor(address token, TimelockController communityTimelock)
     Governor("ShiftGovernor")
-    GovernorSettings(1 days, 5 days, 0)  // votingDelay, votingPeriod, proposalThreshold
+    // votingDelay (1 día), votingPeriod (5 días), ambos en segundos; proposalThreshold
+    GovernorSettings(GovernanceTiming.VOTING_DELAY, GovernanceTiming.VOTING_PERIOD, 0)
     GovernorVotes(IVotes(token))          // MembershipTokenERC20Votes
     Quorum(51)                            // 51% del suministro total, por participación
     GovernorTimelockControl(communityTimelock)
@@ -176,19 +177,28 @@ constructor(address token, TimelockController communityTimelock)
 
 - **Retraso de Votación**: 1 día (previene ataques de gobernanza relámpago)
 - **Periodo de Votación**: 5 días (tiempo suficiente para participar)
+- **Reloj**: segundos. `CLOCK_MODE()` devuelve `mode=timestamp` y `clock()` es `block.timestamp`; ambos vienen del token de membresía
 - **Umbral de Propuesta**: 0 (participación inclusiva)
 - **Quórum**: 51% del suministro total en el snapshot de la propuesta (despliegues nuevos; ver "Quórum" arriba)
 - **Integración con Timelock**: Todas las propuestas se ejecutan a través del timelock; el `getMinDelay()` del timelock es el único retraso de ejecución
 
 No hay umbral de propuesta escalonado: el umbral es un único valor (0 en el despliegue). El Governor no lee estos ajustes de ParamController, y las ventanas de gobernanza de ParamController no las consume el Governor.
 
+### El Tiempo se Cuenta en Segundos
+
+El Governor usa el modo de marca de tiempo de OpenZeppelin, así que una votación abre 1 día después de crear la propuesta y cierra 5 días más tarde en cualquier red, sin importar su tiempo de bloque. `proposalSnapshot` y `proposalDeadline` devuelven marcas de tiempo Unix, y el Manager las muestra como fechas en la página de la propuesta. Los dos valores iniciales están en `contracts/libs/GovernanceTiming.sol`; los scripts y el asistente de despliegue los leen del Governor desplegado.
+
+El poder de voto se lee al final del segundo del snapshot. Los tokens prestados y devueltos dentro de ese segundo no suman votos.
+
+Las comunidades desplegadas antes de SHI-347 cuentan bloques (`mode=blocknumber&from=default`) y no pueden cambiarlo: un token en uso mezclaría números de bloque y marcas de tiempo en su historial. Su gobernanza solo puede ajustar las duraciones, en bloques, con los setters de abajo. El Manager no muestra fechas de votación para ellas.
+
 ### Cambiar los Ajustes del Governor
 
 Los ajustes se cambian con los setters propios de OpenZeppelin del Governor, que son `onlyGovernance`: solo los puede llamar el timelock tras una propuesta aprobada.
 
 ```solidity
-setVotingDelay(uint48 newVotingDelay)
-setVotingPeriod(uint32 newVotingPeriod)
+setVotingDelay(uint48 newVotingDelay)      // segundos
+setVotingPeriod(uint32 newVotingPeriod)    // segundos
 setProposalThreshold(uint256 newProposalThreshold)
 updateQuorumNumerator(uint256 newQuorumNumerator)   // las comunidades desplegadas con el quórum anterior de 4% pasan a 51% de este modo
 ```

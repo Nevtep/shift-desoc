@@ -37,18 +37,18 @@ describe("communityConfigFromEnv", () => {
       HANDOFF_TO_GOVERNANCE: "true",
       SUPPORTED_TOKENS: `${B},${C}`,
       TREASURY_STABLE_TOKEN: B,
-      VOTING_PERIOD: "7",
+      EXECUTION_DELAY: "7",
       PROPOSAL_THRESHOLD: "5",
     });
     expect(config.initialMembershipTokens).to.equal(1000n);
     expect(config.handoffToGovernance).to.equal(true);
     expect(config.supportedTokens).to.deep.equal([B, C]);
     expect(config.treasuryStableToken).to.equal(B);
-    expect(config.votingPeriod).to.equal(7);
+    expect(config.executionDelay).to.equal(7);
     expect(config.proposalThreshold).to.equal(5n);
     const unset = communityConfigFromEnv(base, {});
     expect(unset.initialMembershipTokens).to.equal(0n);
-    expect(unset.votingPeriod).to.equal(base.votingPeriod);
+    expect(unset.executionDelay).to.equal(base.executionDelay);
   });
 });
 

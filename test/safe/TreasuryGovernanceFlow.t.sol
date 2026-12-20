@@ -54,7 +54,7 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         membership.mint(voter, 100 ether, "bootstrap");
         vm.prank(voter);
         membership.delegate(voter);
-        vm.roll(block.number + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
 
         // phase 1: admin owner installs the guard and configures the static policy
         _installGuard(address(this));
@@ -92,16 +92,16 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         c.descriptionHash = keccak256(bytes(description));
         vm.prank(voter);
         id = governor.propose(c.targets, c.values, c.datas, description);
-        vm.roll(governor.proposalSnapshot(id) + 1);
+        vm.warp(governor.proposalSnapshot(id) + 1);
         vm.prank(voter);
         governor.castVote(id, 1);
-        vm.roll(governor.proposalDeadline(id) + 1);
+        vm.warp(governor.proposalDeadline(id) + 1);
         governor.queue(c.targets, c.values, c.datas, c.descriptionHash);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Queued));
     }
 
     function _execute(Call memory c) internal {
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         governor.execute(c.targets, c.values, c.datas, c.descriptionHash);
     }
 
@@ -159,8 +159,8 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         vm.prank(voter);
         governor.cancel(c.targets, c.values, c.datas, c.descriptionHash);
         assertEq(uint8(governor.state(id)), uint8(IGovernor.ProposalState.Canceled));
-        vm.roll(governor.proposalDeadline(id) + 1);
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(governor.proposalDeadline(id) + 1);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         vm.expectPartialRevert(IGovernor.GovernorUnexpectedProposalState.selector);
         governor.execute(c.targets, c.values, c.datas, c.descriptionHash);
         assertEq(token.balanceOf(dest), 0);
@@ -194,7 +194,7 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         address never = makeAddr("never");
         Call memory bad = _call(safe, _safeCall(address(token), _transferData(never, 1 ether)));
         _propose(bad, "pay a never-allowed destination");
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         vm.expectPartialRevert(TreasuryPolicyGuard.PolicyRejected.selector);
         governor.execute(bad.targets, bad.values, bad.datas, bad.descriptionHash);
     }
@@ -211,7 +211,7 @@ contract TreasuryGovernanceFlowTest is GuardBase {
         _execute(on);
         Call memory over = _call(safe, _safeCall(address(token), _transferData(dest, 100 ether))); // 10% of 600 = 60
         _propose(over, "spend above the window cap");
-        vm.warp(block.timestamp + MIN_DELAY);
+        vm.warp(vm.getBlockTimestamp() + MIN_DELAY);
         vm.expectPartialRevert(TreasuryPolicyGuard.WindowCapExceeded.selector);
         governor.execute(over.targets, over.values, over.datas, over.descriptionHash);
         Call memory ok = _call(safe, _safeCall(address(token), _transferData(dest, 60 ether)));

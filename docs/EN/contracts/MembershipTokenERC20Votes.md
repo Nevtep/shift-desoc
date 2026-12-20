@@ -73,6 +73,7 @@ function delegateBySig(...) public                     // gasless delegation
 - A holder who never delegated is **self-delegated automatically on the first non-zero receipt** (SHI-203), so a newly minted member can vote and propose immediately and counts in the next proposal snapshot.
 - A zero-value transfer is inert, and a deliberate `delegate(address(0))` (undelegating) is respected: the holder is not re-delegated later (SHI-285).
 - Historical snapshots (`getPastVotes`, `getPastTotalSupply`) are the standard ERC20Votes checkpoints used by the Governor.
+- Checkpoints are recorded by second, not by block (SHI-347): `clock()` returns `block.timestamp` and `CLOCK_MODE()` returns `mode=timestamp`. The power of a second can be read only after that second has ended (`ERC5805FutureLookup` before), and it never changes afterwards.
 
 ### Emergency burn
 

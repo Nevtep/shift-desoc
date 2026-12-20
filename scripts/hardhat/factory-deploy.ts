@@ -10,6 +10,7 @@ import {
   adminManagedHandoffInstructions,
   deploySharedInfraIfMissing,
   loadDeploymentFile,
+  readVotingTimes,
   registerAndConfigureCommunity,
   saveDeploymentFile,
 } from "./community-deploy-lib";
@@ -269,8 +270,6 @@ async function main() {
     initialMembershipTokens: parseInitialMembershipTokens(process.env.INITIAL_MEMBERSHIP_TOKENS),
     handoffToGovernance: parseHandoffFlag(process.env.HANDOFF_TO_GOVERNANCE),
     proposalThreshold: BigInt(process.env.PROPOSAL_THRESHOLD || "0"),
-    votingDelay: Number(process.env.VOTING_DELAY || base.votingDelay),
-    votingPeriod: Number(process.env.VOTING_PERIOD || base.votingPeriod),
     executionDelay: Number(process.env.EXECUTION_DELAY || base.executionDelay),
     verifierPanelSize: Number(process.env.VERIFIER_PANEL_SIZE || base.verifierPanelSize),
     verifierMin: Number(process.env.VERIFIER_MIN || base.verifierMin),
@@ -543,8 +542,7 @@ async function main() {
     addresses: deploymentAddresses,
     configuration: {
       communityName: config.communityName,
-      votingDelay: config.votingDelay,
-      votingPeriod: config.votingPeriod,
+      ...(await readVotingTimes(addresses.governor)), // seconds
       executionDelay: config.executionDelay,
       investorShareCapBps: config.investorShareCapBps,
       workShareBps: config.workShareBps,

@@ -233,8 +233,8 @@ pnpm verify:base-sepolia
   },
   "configuration": {
     "communityName": "Shift DeSoc Community",
-    "votingDelay": 7200,
-    "votingPeriod": 86400,
+    "votingDelay": 86400,
+    "votingPeriod": 432000,
     "revenueSplit": [60, 30, 10]
   }
 }

@@ -33,7 +33,7 @@ vi.mock("wagmi", async () => {
     useChainId: () => buildMockedHooks().chainId,
     useReadContract: (q: { address?: string; functionName: string; args?: readonly unknown[] }) => {
       h.calls.push(q);
-      return h.reads[q.functionName];
+      return h.reads[q.functionName] ?? { data: undefined, isSuccess: false, isLoading: true, isError: false };
     },
     useWriteContract: () => ({ writeContractAsync: h.write, isPending: false, error: null }),
     usePublicClient: () => h.publicClient
@@ -56,9 +56,12 @@ function chain(eligible: string[]) {
   };
 }
 
-const renderForm = () =>
+const DAY = 24 * 60 * 60 * 1000;
+const daysAgo = (days: number) => new Date(Date.now() - days * DAY).toISOString();
+
+const renderForm = (props: Partial<React.ComponentProps<typeof EngagementLifecycle>> = {}) =>
   renderWithProviders(
-    <EngagementLifecycle engagement={{ ...fixtures.engagement, status: "REJECTED" }} appeals={[]} />
+    <EngagementLifecycle engagement={{ ...fixtures.engagement, status: "REJECTED", resolvedAt: daysAgo(1) }} appeals={[]} {...props} />
   );
 
 const WARNING = /not enough verifiers for an appeal panel/i;
@@ -94,6 +97,19 @@ describe("appeal form: warning when no panel could be drawn", () => {
     chain([who(1), who(2), who(3), who(4), participant.toUpperCase().replace("0X", "0x")]);
     renderForm();
     expect(await screen.findByText(WARNING)).toHaveTextContent(/1 is missing/i);
+  });
+
+  it("does not offer an appeal that the contract would refuse", async () => {
+    chain([]);
+    const late = renderForm({ engagement: { ...fixtures.engagement, status: "REJECTED", resolvedAt: daysAgo(8) } });
+    await screen.findByRole("button", { name: /Submit appeal/i });
+    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    late.unmount();
+
+    const closed = { id: "1:9", appealId: 9, engagementId: 50, status: "REJECTED", reason: "r", submittedAt: daysAgo(8), txHash: "0x1" };
+    renderForm({ appeals: [closed] as never });
+    await screen.findByRole("button", { name: /Submit appeal/i });
+    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
   });
 
   it("reads the chain facts of this engagement", async () => {

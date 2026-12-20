@@ -1,3 +1,4 @@
+import { APPEAL_WINDOW_MS } from "./appeal-panel";
 import { normalizeEngagementStatus } from "./engagement-status";
 import { formatResolveExpiredError } from "./resolve-expired";
 
@@ -42,4 +43,9 @@ export function formatAppealError(err: unknown): string {
     if (pattern.test(hay)) return text;
   }
   return message;
+}
+
+/** `Engagements.APPEAL_WINDOW`: a rejection can be appealed for 7 days. An unknown date counts as open. */
+export function isAppealWindowOpen(resolvedAt: string | null | undefined, nowMs: number): boolean {
+  return !resolvedAt || nowMs <= new Date(resolvedAt).getTime() + APPEAL_WINDOW_MS;
 }

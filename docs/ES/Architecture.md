@@ -217,11 +217,13 @@ struct ValuableAction {
     bytes32 roleTypeId;             // Tipo de posición por defecto (POSITION_ASSIGNMENT)
     uint32 positionPoints;          // Puntos por defecto para asignaciones de posición
     VerifierPolicy verifierPolicy;  // NONE | FIXED | ROLE_BASED | JURY | MULTISIG
+    bytes32 metadataSchemaId;       // Identificador del esquema de metadatos
     uint32 jurorsMin;               // M (aprobaciones mínimas, debe ser > 0)
     uint32 panelSize;               // N (jurados totales, debe ser >= jurorsMin)
     uint32 verifyWindow;            // Límite de tiempo para la decisión del jurado (debe ser > 0)
     uint32 cooldownPeriod;          // Tiempo mínimo entre compromisos de este tipo (debe ser > 0)
     uint32 maxConcurrent;           // Máximo de compromisos activos por persona
+    address proposer;               // Quién propuso la acción
     string evidenceSpecCID;         // IPFS: requisitos de evidencia (no puede estar vacío)
     string titleTemplate;
 }

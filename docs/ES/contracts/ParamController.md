@@ -42,7 +42,7 @@ Otros módulos también leen sus propias claves mediante los getters genéricos 
 
 ### Las ventanas de gobernanza no son ajustes del Governor
 
-`DEBATE_WINDOW`, `VOTE_WINDOW` y `EXECUTION_DELAY` se almacenan y se devuelven con `getGovernanceParams`, pero **nada las aplica**. `ShiftGovernor` no lee ParamController: su retraso de votación, periodo de votación, umbral de propuesta y quórum son valores de OpenZeppelin `GovernorSettings`/`Quorum` que se cambian con los setters del propio Governor mediante una propuesta aprobada (ver [ShiftGovernor](./ShiftGovernor.md)), y el único retraso de ejecución es el `getMinDelay()` del timelock de la comunidad.
+`DEBATE_WINDOW`, `VOTE_WINDOW` y `EXECUTION_DELAY` se almacenan y se devuelven con `getGovernanceParams`, pero **nada las aplica**. `ShiftGovernor` no lee ParamController: su retraso de votación, periodo de votación, umbral de propuesta y quórum son valores de OpenZeppelin `GovernorSettings`/`Quorum` que se cambian con los setters del propio Governor mediante una propuesta aprobada (ver [ShiftGovernor](./ShiftGovernor.md)), y el único retraso de ejecución es el `getMinDelay()` del timelock de la comunidad. Los tres están en segundos. En el despliegue, `DEBATE_WINDOW` y `VOTE_WINDOW` se copian del Governor (86400 y 432000), para que el resumen de la comunidad muestre los valores reales; un cambio posterior en el Governor no los actualiza.
 
 ### Campos eliminados
 
