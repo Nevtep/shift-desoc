@@ -78,6 +78,14 @@ Checked at `9422d96d`.
 - S34 [coordinator 4] The FINALIZE tests do not wait for real seconds.
 - S35 [coordinator, correction] The README of the indexer says what the RPC plan has to cover, with the measured use of Infura and the values for a limit of 500 blocks.
 
+### After the verification of `f5316dd1` (L16)
+
+- S36 [coordinator 1] Every transaction of a script stays within both fee limits of its network, whatever the node suggests and also without a fee history. With a base fee above the limit, the script stops before it sends and says why.
+- S37 [coordinator 2, 3] FINALIZE reads the new grants before the Safe handoff and `transferCommunityAdmin` too. Without ADMIN_ROLE it follows the rule of the page: it stops while the wallet can still revoke the grant.
+- S38 [coordinator 4] When the wallet can no longer revoke a grant, the message asks for a proposal and gives no `cast send`.
+- S39 [coordinator 5] The page shows the warnings of its final verification, and then does not say that every check passes.
+- S40 [coordinator 6] A busy node on the creation receipt is named as such.
+
 ## Non-goals
 
 - Choosing the final network, or deploying on Arbitrum.
@@ -97,6 +105,7 @@ Checked at `9422d96d`.
 - [x] T8 (merge `7e043ab6`; S19 `1213dfe6`; S26 `ef86235c`) merge of SHI-348, and one reader of events.
 - [x] T9 (S27, S31 `708d4f13`; S28 `28f948cd`, `e2bdb011`; S29 `382b4f0b`; S30 `12e577bf`; S31 `f60c280f`) last fixes after the second verification.
 - [x] T10 (merge `9bca9a7c`; S32 `fa2aba8f`, `828ff08c`; S33 `89b355c2`; S34 `426338e5`; S35 `16c785d7`) last round.
+- [x] T11 (S36 `03c26454`, `e9be9a6b`; S40 `d5bb4754`; S37-S39 `14cf3eec`; merge `b4338881`) after the verification of `f5316dd1`.
 
 ## Checks
 
@@ -226,5 +235,24 @@ None blocks the work. The conservative option was taken in each.
   - RED: 4 tests of the page (no step stopped); in the scripts, the handoff finished with the new holder in place after the first transaction, and gave the Safe away; 21 legacy scripts went past the point of the guard on `arbitrum_one`. The two tests of the unread history and of the run without ADMIN_ROLE were written after the code, and fail when the new read is taken out.
   - The FINALIZE tests took about 4.8 s each; the two files with them now take under 1 s in total.
   - Checks: scripts 134 passed, Manager 2820, indexer 293 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas. Not tried: a handoff against a real network.
+- L16 (2026-12-20): request of the coordinator, verbatim: "f5316dd1 passed the independent verifier with no blockers. Close these on imp/SHI-349/any-evm-network, test first, and nothing else:
+
+  1. Fees (the important one; the owner is strict about gas): the limits of the list are not applied to the tip that the node suggests. Two fork runs paid 0.0735 ETH instead of 0.00003, because anvil suggested 1 gwei and the limit is 0.02. Every transaction of every deploy, wiring, handoff and other sending script must respect both limits of its network, whatever the node suggests and also when the fork block has no fee history. If the base fee is above the limit, stop with a clear message before sending. Keep the variables that let the owner raise a limit on purpose. Check by reading the receipts, not only the settings, and report whether the wizard can be affected too (there the wallet chooses the fee).
+  2. FINALIZE: read the new grants before the Safe handoff and transferCommunityAdmin too, as the page and the scripts do.
+  3. FINALIZE after a page handoff interrupted between revokeWalletAdmin and renounceTimelockAdmin: stillHandsPowerOver looks only at ADMIN_ROLE. Use the same rule as the page: stop while the wallet can still revoke the grant.
+  4. Grant while the wallet signs the timelock renounce: do not suggest a cast send that the wallet can no longer run; say that a proposal must revoke it.
+  5. verifyGovernanceHandoff returns only failures, so the panel says "every check passes" when the history could not be read. Show the warning.
+  6. A busy node on the creation receipt: correct the message.
+
+  An interrupted handoff must still be able to finish in every case. All the checks on the result, log entry in the document, brief report."
+
+  Addition, verbatim: "One addition to your round: when your current step is committed, merge fix/SHI-352/treasury-withdrawal again, now at da56cefd8a690eafff5af7cdaca0d0c711dc89a6. It has a small fix after Copilot: FINALIZE (factory-step-executor.ts), VERIFY (onchain.ts) and the scripts (community-deploy-lib.ts) now need callAllowed true and tokenAllowed false for the two treasury calls. Keep both sides if it conflicts with your guard changes. Mocks that answer true to every unknown read need tokenAllowed false. Run your final checks after the merge."
+  - Fees: the limit sits in the Hardhat provider (`fee-limits.ts`), so a script cannot forget it. The tip is the one of the node up to the limit. A `gasPrice` is refused, because it pays all of it as a tip.
+  - The variables choose a value up to the limit; they never could go above it. Raising a limit itself is done in `config/networks.json`. Not changed.
+  - The wizard and the page send without fees: the wallet chooses them, and the app puts no limit. Only the jury draw sets them, from the price of the node (`lib/engagements/jury-draw.ts`). Not changed.
+  - One rule for the page and FINALIZE, `readHandover` in `handoff-guard.ts`: with ADMIN_ROLE everything stops it; with only the admin role of the timelock, another holder of a timelock role; with neither, nothing. In the last two cases the roles of the jury draw do not stop FINALIZE either: the wallet cannot solve them, and VERIFY names them.
+  - The merge had no conflicts. No mock of this branch needed a change.
+  - RED: the receipts showed tips of 1 gwei, and transactions at 1.005 gwei without a fee history (2 tests); FINALIZE moved the registry admin with the new holder in place, and finished after the interrupted handoff (2); `cast send` where the wallet could not run it (2); no warnings from the final check (1); the old text about the receipt (1). The test of the panel and the read before the Safe were written with the code; both fail when their change is taken out.
+  - Checks after the merge: scripts 138 passed, Manager 2825, indexer 293 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas. The receipts come from a local chain with the id of Base Sepolia behind a node that suggests 1 gwei. Not tried: a fork with anvil, or a real network.
 
 Risk: high. Items 3 and 5: deploy flow, indexer settings and shared configuration change. Independent verifier required. Item 2 after L12: the check that stops a handoff reads the role history in another way.
