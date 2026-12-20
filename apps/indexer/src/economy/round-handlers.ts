@@ -12,6 +12,7 @@ import {
   roundMilestones,
 } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
+import { InconsistentEvent } from "../store/event-rows";
 import { findRow } from "../store/find-row";
 import { toDate } from "./api-utils";
 import {
@@ -75,6 +76,10 @@ ponder.on("InvestmentCohortManager:RoundCreated", async ({ event, context }) => 
     functionName: "getRound",
     args: [BigInt(cohortId)],
   })) as readonly [RoundTerms, ...unknown[]];
+  const milestones = Math.max(terms.trancheBps.length - 1, 0);
+  if (terms.milestoneHashes.length !== milestones || terms.dueDates.length !== milestones) {
+    throw new InconsistentEvent("the lists of the round have different lengths");
+  }
   const arbitrator = String(event.args.arbitrator).toLowerCase();
   await context.db
     .insert(investmentRounds)

@@ -1,12 +1,13 @@
 import { and, desc, eq } from "@ponder/core";
 import { ponder } from "../ponder";
-import { BaseError, parseAbi } from "viem";
+import { parseAbi } from "viem";
 
 import { workOfferDisputes, workOfferEvents, workOffers } from "../../ponder.schema";
 import { communitiesOfModule } from "../discovery/module-communities";
 import { moduleKeys } from "../discovery/module-keys";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";
 import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-utils";
+import { isContractRefusal } from "../rpc/contract-refusal";
 import { findRow } from "../store/find-row";
 import {
   addressOrNull,
@@ -49,8 +50,7 @@ const readModule = async (context: any, address: string, functionName: "getOffer
   try {
     return await context.client.readContract({ abi: offersAbi, address, functionName, args });
   } catch (error) {
-    const answered = ["ContractFunctionRevertedError", "ContractFunctionZeroDataError"];
-    if (error instanceof BaseError && error.walk((cause) => answered.includes((cause as Error).name))) return null;
+    if (isContractRefusal(error)) return null;
     throw error;
   }
 };

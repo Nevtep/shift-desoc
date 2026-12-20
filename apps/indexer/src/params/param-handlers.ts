@@ -1,12 +1,28 @@
 import { and, desc, eq } from "@ponder/core";
+import { parseAbi } from "viem";
 import { ponder } from "../ponder";
 
 import { paramChanges } from "../../ponder.schema";
-import { resolveOrAlert } from "../discovery/resolve-or-alert";
+import { getEventMeta } from "../discovery/resolve-or-alert";
+import { writeUnmappedEmitterTelemetry } from "../discovery/unmapped-emitter-telemetry";
 import { parseCommunityId, parsePage, serialize, toDate } from "../economy/api-utils";
 import { buildParamChangeId, formatParamValue, type ParamKind } from "./params";
 
-// ParamController is shared policy infrastructure: every row is scoped by the communityId the event carries.
+const registryAbi = parseAbi(["function paramController() view returns (address)"]);
+
+/**
+ * One ParamController serves every community, and its events say which one. Any contract can send the same events, so
+ * only the one fixed in the registry counts.
+ */
+const isParamController = async (context: any, event: any) => {
+  const address = context.contracts.CommunityRegistry.address;
+  const real = await context.client.readContract({ abi: registryAbi, address, functionName: "paramController", cache: "immutable" });
+  const { eventName, ...meta } = getEventMeta(event);
+  if (String(real).toLowerCase() === meta.emitterAddress) return true;
+  await writeUnmappedEmitterTelemetry({ db: context.db, chainId: context.network.chainId, moduleKeyHint: "PARAM_CONTROLLER", eventName, ...meta });
+  return false;
+};
+
 const record = async (context: any, event: any, kind: ParamKind, value: bigint | boolean | readonly string[]) => {
   const row = {
     id: buildParamChangeId(String(event.transaction.hash), Number(event.log.logIndex)),
@@ -22,17 +38,17 @@ const record = async (context: any, event: any, kind: ParamKind, value: bigint |
 };
 
 ponder.on("ParamController:UintParamSet", async ({ event, context }) => {
-  if (!(await resolveOrAlert(context, event, "ParamController"))) return;
+  if (!(await isParamController(context, event))) return;
   await record(context, event, "uint", event.args.value as bigint);
 });
 
 ponder.on("ParamController:BoolParamSet", async ({ event, context }) => {
-  if (!(await resolveOrAlert(context, event, "ParamController"))) return;
+  if (!(await isParamController(context, event))) return;
   await record(context, event, "bool", Boolean(event.args.value));
 });
 
 ponder.on("ParamController:AddressArrayParamSet", async ({ event, context }) => {
-  if (!(await resolveOrAlert(context, event, "ParamController"))) return;
+  if (!(await isParamController(context, event))) return;
   await record(context, event, "addressArray", (event.args.value as readonly string[]).map(String));
 });
 

@@ -69,6 +69,24 @@ Handlers import `ponder` from `src/ponder.ts`, never from `@/generated`. It does
 
 `test/integration/unstorable-values.test.ts` sends such events to Ponder's own stores over an in-memory Postgres.
 
+## Events That Cannot Be Applied
+
+Any community admin can register any contract, and its events can say anything. `src/ponder.ts` runs every handler so that:
+
+- An event writes all its rows or none. Ponder 0.7 has no transaction for one event, so `src/store/event-rows.ts` holds its
+  rows in memory until the handler ends well. Handlers read with SQL only tables that the same event has not written.
+- A wrong event is skipped: it changes a row that does not exist, gives a required column no value, throws
+  `InconsistentEvent`, or its contract refuses a read.
+- Any other failure (the node, a rate limit, the database, a mistake in a handler) stops the indexer, which reads the event
+  again when it restarts. `src/rpc/contract-refusal.ts` tells a refusal from a failure of the node.
+
+Each skip logs the error `[indexer] event skipped: it cannot be applied` with the event, contract, transaction, log index,
+block and reason. Set an alert on that text. A skip of one of Shift's own contracts is not
+expected: suspect a mistake in the indexer, fix it and reindex.
+
+A contract belongs to the first community that registers it. The community that an event names is believed only if that
+community registered the contract, or if nobody did and the community has no module in that role yet.
+
 ## Compatibility Checks
 
 - ABI/event compatibility: `pnpm --filter @shift/indexer run check:events`

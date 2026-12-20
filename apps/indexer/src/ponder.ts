@@ -1,8 +1,13 @@
 import { ponder as registry } from "@/generated";
 
+import { isContractRefusal } from "./rpc/contract-refusal";
+import { InconsistentEvent, holdRows } from "./store/event-rows";
+
 // Solidity accepts values that Postgres refuses, and one failed write stops the indexer for every community (SHI-350).
 // Handlers import `ponder` from here, never from `@/generated`: what they receive and what they write is already
 // storable. test/unit/ponder.test.ts checks the imports.
+//
+// An event writes all its rows or none, and one that cannot be applied is skipped with an error in the log (SHI-355).
 
 /** The same value without the null character in any text, also inside lists and structs. Postgres refuses it. */
 export const withoutNulls = <T>(value: T): T => {
@@ -62,12 +67,33 @@ const storableClient = (client: any) =>
     readContract: async (request: unknown) => withoutNulls(await client.readContract(request)),
   });
 
+/**
+ * Whether the event itself is wrong, so reading it again would fail the same way. Anything else (the node, the database,
+ * a mistake in a handler) stops the indexer, which reads the event again when it restarts.
+ */
+const isWrongEvent = (error: unknown) => error instanceof InconsistentEvent || isContractRefusal(error);
+
 export const ponder: typeof registry = Object.assign(Object.create(registry), {
   on: (name: string, handler: (input: any) => unknown) =>
-    (registry as any).on(name, ({ event, context }: any) =>
-      handler({
-        event: event && { ...event, args: withoutNulls(event.args) },
-        context: { ...context, db: storableDb(context.db, name), client: context.client && storableClient(context.client) },
-      })
-    ),
+    (registry as any).on(name, async ({ event, context }: any) => {
+      const { rows, save } = holdRows(context.db);
+      try {
+        await handler({
+          event: event && { ...event, args: withoutNulls(event.args) },
+          context: { ...context, db: storableDb(rows, name), client: context.client && storableClient(context.client) },
+        });
+      } catch (error) {
+        if (!event || !isWrongEvent(error)) throw error;
+        console.error("[indexer] event skipped: it cannot be applied", {
+          event: name,
+          contract: event.log.address,
+          transaction: event.transaction.hash,
+          logIndex: event.log.logIndex,
+          block: String(event.block.number),
+          reason: (error as Error).message,
+        });
+        return;
+      }
+      await save();
+    }),
 });

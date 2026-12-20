@@ -143,30 +143,10 @@ export function reduceAdminOp(
 // --- spends and limits ---------------------------------------------------------------------------------------------
 
 /** Same token and amount in one transaction is one movement, whichever handler saw it first (transfer or guard). */
-export const buildSpendId = (txHash: string, token: string, amount: bigint) => `${lower(txHash)}:${lower(token)}:${amount}`;
+export const buildSpendId = (communityId: number, txHash: string, token: string, amount: bigint) => `${communityId}:${lower(txHash)}:${lower(token)}:${amount}`;
 
 /** The guard reports a zero cap when no limit applies to the token: that is "no limit", never "a cap of zero". */
 export const normalizeWindowCap = (cap: bigint): bigint | null => (cap === 0n ? null : cap);
-
-const walkCauses = (error: unknown): Array<{ name?: string; message?: string }> => {
-  const chain: Array<{ name?: string; message?: string }> = [];
-  for (let e: any = error, i = 0; e && i < 6; e = e.cause, i += 1) chain.push(e);
-  return chain;
-};
-
-/**
- * True when a contract read failed because the target does not implement the function (revert or empty return data),
- * which is the answer "this is not a Safe". Transport errors (timeouts, rate limits) are NOT this: they must be rethrown
- * so Ponder retries instead of recording wrong custody facts.
- */
-export const isNotAContractFunction = (error: unknown): boolean =>
-  walkCauses(error).some(
-    (e) =>
-      e.name === "ContractFunctionRevertedError" ||
-      e.name === "ContractFunctionZeroDataError" ||
-      e.name === "AbiDecodingZeroDataError" ||
-      /returned no data|zero data/i.test(String(e.message ?? ""))
-  );
 
 export type LimitPolicy = { kind: string; target: string; value: bigint };
 export type SpendPoint = { token: string; windowSpent: bigint | null; windowCap: bigint | null; at: number };

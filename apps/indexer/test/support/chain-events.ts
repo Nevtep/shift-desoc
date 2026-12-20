@@ -7,6 +7,7 @@ import type { createRealStore } from "./real-store";
 
 export const ZERO = "0x0000000000000000000000000000000000000000";
 export const MODULE = "0x00000000000000000000000000000000000000aa";
+export const REGISTRY = "0x00000000000000000000000000000000000000c0";
 export const ALICE = "0x00000000000000000000000000000000000000a1";
 
 export const abiOf = (contract: string) => JSON.parse(readFileSync(join(__dirname, `../../abis/${contract}.json`), "utf8")).abi as Abi;
@@ -32,7 +33,7 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
   const sent: Array<[string, any]> = [];
 
   const deliver = async (name: string, event: any) => {
-    await emit(name, event, { db: store[mode], network: { name: "test", chainId: 31337 }, contracts: {}, client });
+    await emit(name, event, { db: store[mode], network: { name: "test", chainId: 31337 }, contracts: { CommunityRegistry: { address: REGISTRY } }, client });
     if (mode === "historical") await store.historical.flush();
   };
   const send = async (name: string, args: Record<string, unknown>, { raw = false, emitter = MODULE }: Options = {}) => {
@@ -52,15 +53,16 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
   };
   return {
     send,
+    deliver,
     /** The registry gives the contract its role in a community, as `setModuleAddress` does. */
-    register: (name: string, communityId = 1n, emitter = MODULE) =>
+    register: (name: string, communityId = 1n, emitter = MODULE, oldAddress = ZERO) =>
       send("CommunityRegistry:ModuleAddressUpdated", {
         communityId,
         moduleKey: keccak256(stringToHex(name)),
-        oldAddress: ZERO,
+        oldAddress,
         newAddress: emitter,
         updatedBy: ALICE,
-      }),
+      }, { emitter: REGISTRY }),
     /** The same events again, as after a restart. */
     replay: async () => {
       for (const [name, event] of [...sent]) await deliver(name, event);

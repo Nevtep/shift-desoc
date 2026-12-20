@@ -1,7 +1,8 @@
 import { contractModuleKeyAllowlists } from "./module-key-allowlists";
-import { applyModuleAddressUpdate } from "./mapping-windows";
+import { recordClaim } from "./mapping-windows";
 import { resolveCommunityFromEmitter } from "./resolve-community-from-emitter";
 import { writeUnmappedEmitterTelemetry } from "./unmapped-emitter-telemetry";
+import { isClaim, openWindowsOfRole, windowsOfEmitter } from "./windows";
 
 const toDate = (timestamp: bigint) => new Date(Number(timestamp) * 1000);
 
@@ -14,6 +15,17 @@ export const getEventMeta = (event: any) => ({
   eventName: String(event?.name ?? "unknown"),
 });
 
+/**
+ * An event that names its community, from a contract without an open window. A module is set up before the registry
+ * knows it, and a replaced one still finishes its work. Any contract can name any community, so it is believed only if
+ * that community registered it once, or if nobody did and the community has no module in that role yet.
+ */
+const isCredibleClaim = async (db: any, meta: ReturnType<typeof getEventMeta>, communityId: number, moduleKey: string) => {
+  const registered = (await windowsOfEmitter(db, meta.emitterAddress, meta.blockNumber)).filter((window) => !isClaim(window));
+  if (registered.length > 0) return registered.some((window) => Number(window.communityId) === communityId && window.moduleKey === moduleKey);
+  return (await openWindowsOfRole(db, "open", communityId, moduleKey)).length === 0;
+};
+
 export const resolveOrAlert = async (
   context: any,
   event: any,
@@ -21,48 +33,25 @@ export const resolveOrAlert = async (
 ) => {
   const meta = getEventMeta(event);
   const expectedModuleKeys = contractModuleKeyAllowlists[contractName];
+  const named = Number(event?.args?.communityId);
+  const claimedCommunityId = Number.isFinite(named) && named > 0 ? named : undefined;
   const resolved = await resolveCommunityFromEmitter({
     db: context.db,
     emitterAddress: meta.emitterAddress,
     blockNumber: meta.blockNumber,
     expectedModuleKeys,
+    claimedCommunityId,
   });
 
   if (resolved) {
     return resolved;
   }
 
-  // Recovery path for events that emit communityId directly.
-  // This seeds mapping windows on first-seen module emitters and avoids deterministic drops.
-  const communityIdFromEvent = Number(event?.args?.communityId);
-  if (
-    Number.isFinite(communityIdFromEvent) &&
-    communityIdFromEvent > 0 &&
-    expectedModuleKeys &&
-    expectedModuleKeys.length === 1
-  ) {
-    const moduleKey = String(expectedModuleKeys[0]);
-    await applyModuleAddressUpdate(
-      {
-        db: context.db,
-        network: context.network,
-      },
-      {
-        communityId: communityIdFromEvent,
-        moduleKey,
-        oldAddress: "0x0000000000000000000000000000000000000000",
-        newAddress: meta.emitterAddress,
-        blockNumber: meta.blockNumber,
-        logIndex: meta.logIndex,
-        txHash: meta.txHash,
-        timestamp: meta.timestamp,
-      }
-    );
-
-    return {
-      communityId: communityIdFromEvent,
-      moduleKey,
-    };
+  const moduleKey = expectedModuleKeys?.length === 1 ? String(expectedModuleKeys[0]) : undefined;
+  if (claimedCommunityId && moduleKey && (await isCredibleClaim(context.db, meta, claimedCommunityId, moduleKey))) {
+    const { emitterAddress: newAddress, blockNumber, logIndex, txHash, timestamp } = meta;
+    await recordClaim(context, { communityId: claimedCommunityId, moduleKey, newAddress, blockNumber, logIndex, txHash, timestamp });
+    return { communityId: claimedCommunityId, moduleKey };
   }
 
   await writeUnmappedEmitterTelemetry({

@@ -5,6 +5,7 @@ import {
   cohortInvestors,
   cohorts,
   investmentRounds,
+  investorApprovalContracts,
   investorApprovals,
   marketplaceCurrencies,
   marketplaceOrders,
@@ -16,6 +17,7 @@ import {
 import { clearInvestmentCurrencyCache } from "../../src/commerce/marketplace-handlers";
 import { clearInvestmentTokenCache } from "../../src/economy/investment-token";
 import { emit } from "../support/ponder-stub";
+import { refusal } from "../support/refusal";
 import { createFakeDb, fakeEvent } from "../support/fake-indexing-db";
 import { get } from "../support/route-client";
 
@@ -256,6 +258,15 @@ describe("investor approval", () => {
     await emit("CohortRegistry:InvestorApprovalSet", fakeEvent({ investorApproval: APPROVAL }, at(REGISTRY_2)), context());
     await emit("InvestorApproval:Approved", fakeEvent({ cohortId: 1n, kind: 1, target: NEW_ROUTER, investor: BOB, weight: 400n }, at(APPROVAL)), context());
     expect(db.__rows(investorApprovals)).toEqual([expect.objectContaining({ communityId: 1, weight: 400n })]);
+  });
+
+  test("a contract that refuses cohortRegistry() is not recorded; a failing node stops the indexer", async () => {
+    const announce = () => emit("CohortRegistry:InvestorApprovalSet", fakeEvent({ investorApproval: APPROVAL_2 }, at(REGISTRY)), context());
+    client.readContract.mockRejectedValueOnce(refusal("cohortRegistry"));
+    await announce();
+    expect(db.__rows(investorApprovalContracts).filter((row: any) => row.address === APPROVAL_2)).toHaveLength(0);
+    client.readContract.mockRejectedValueOnce(new Error("HTTP request failed"));
+    await expect(announce()).rejects.toThrow("HTTP request failed");
   });
 
   test("an InvestorApproval bound to another community's registry is not recorded", async () => {
