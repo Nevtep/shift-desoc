@@ -63,6 +63,14 @@ Checked at `9422d96d`.
 - S25 [coordinator] A malformed RPC address stops the Manager only when its network is enabled.
 - S26 [coordinator, L12] The scripts read the whole role history with nodes that serve 500 or 200 blocks per query: parts of the size the node accepts, a few at a time, from the block of the deployment, with progress and the advice of another RPC above about 10 minutes. No block is left out, and an incomplete history never passes. One reader for scripts and Manager.
 
+### After the second verification (L14)
+
+- S27 [coordinator 1, 4] The role history counts as complete only with the first grants of both constructors. When the node keeps no old state, the reason says so.
+- S28 [coordinator 2, 3] FINALIZE reads the new grants again right before the deployer gives its powers up. After the handoff, an unread history only warns in the page; before it, it blocks.
+- S29 [coordinator 5] The start of the indexer asks a node that does not answer a few times. A wrong network stops it at once.
+- S30 [coordinator 6] `scripts/legacy/working-e2e-test.ts` refuses production networks.
+- S31 [coordinator 7, 8] The README sizes the RPC plan with blocks of 0.2 s, and the test of a long read is far from its time limit.
+
 ## Non-goals
 
 - Choosing the final network, or deploying on Arbitrum.
@@ -80,6 +88,7 @@ Checked at `9422d96d`.
 - [x] T6 all suites and the rehearsal.
 - [x] T7 (S18 `484147f5`; S21, S23 `f44042b2`; S19 `9b7f24df`; S20, S25 `f83834bd`; S24 `db3ea939`; S22 `a25fd38b`) findings of the verifier.
 - [x] T8 (merge `7e043ab6`; S19 `1213dfe6`; S26 `ef86235c`) merge of SHI-348, and one reader of events.
+- [x] T9 (S27, S31 `708d4f13`; S28 `28f948cd`, `e2bdb011`; S29 `382b4f0b`; S30 `12e577bf`; S31 `f60c280f`) last fixes after the second verification.
 
 ## Checks
 
@@ -165,5 +174,25 @@ None blocks the work. The conservative option was taken in each.
   - `role-history.ts` changed in one point: its loop is exported, with a limit of minutes for the searches of the Manager. A search gives up after 40 measured parts, not for one slow answer.
   - RED: with 10,000, 500 and 200 blocks per query the handoff refused without naming the wallet, or did not start at the deployment, and nothing showed the progress (6 tests). Live: the public node of Base Sepolia refused 1,000 blocks, served 200 and kept state 5,000,000 blocks back.
 - L13 (2026-12-20): checks on the merged code. Scripts 130 passed, Manager 2808, indexer 290 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas. Not tried: a handoff against a real network.
+- L14 (2026-12-20): request of the coordinator, verbatim: "The verifier passed 4864aca9 with no blockers. Last small fixes on imp/SHI-349/any-evm-network, test first:
+
+  1. role-history.ts accepts any ADMIN_ROLE grant and any timelock DEFAULT_ADMIN grant as proof that the beginning was read. Reproduced: a node that drops the blocks up to another wallet's PROPOSER grant, plus two later admin grants, lets the handoff finish. Require the real first ones: DEFAULT_ADMIN granted to the timelock itself, which its constructor does, and the AccessManager's initial admin. Check what each deploy path really emits (scripts, wizard, factory-deploy), so that no correct community is refused.
+  2. FINALIZE does not see a grant made after its history read started. Read the new blocks once more right before giving up ADMIN.
+  3. After a finished handoff the page's final check fails, instead of warning, when the node refuses the history (lib/governance-handoff/chain.ts:192 always passes beforeHandoff: true). Before the handoff it must still block.
+  4. A node that answers "no code" for old blocks gives the reason "left out the first grants". Say that the node keeps no old state.
+  5. The indexer's chain id check at start exits at the first failed request. Retry a few times with a pause, within what a Railway restart tolerates; a wrong network still stops at once.
+  6. scripts/legacy/working-e2e-test.ts still sends on production networks: add the same guard.
+  7. apps/indexer/README.md sizes the RPC plan with 2-second blocks. Correct it: 432,000 blocks a day at 80 credits are about 34.5 million Infura credits a day before any eth_getLogs, above the 15 million of the Developer plan (https://docs.infura.io/get-started/pricing/). First check in Ponder 0.7's code whether it really asks for every block while it follows the chain, and whether a setting or another way to read (for example fewer requests for blocks without events) would lower it. Report what you find with file and line; do not change how the indexer works without telling me.
+  8. The web test "says from the start that a read will be too long" is close to its 5 s limit: make it deterministic.
+
+  Leave the rest of the verifier's notes. Same limits and checks, log entry in the document, brief report."
+  - Every deploy path creates the AccessManager in its own transaction (scripts, `factory-deploy.ts`, wizard), and its constructor grants ADMIN_ROLE. So the oldest ADMIN_ROLE grant must be in the transaction whose receipt names the AccessManager as its new contract. That needs neither the address of the first admin, which the page does not know, nor old state. A node without that receipt gives its own reason.
+  - FINALIZE reads the new blocks twice: before the deployer gives up the admin role of the timelock, and before it gives up ADMIN_ROLE. After the first one it could no longer revoke a timelock role.
+  - Not changed, same window in two other places: `handoffCommunityToGovernance` of the scripts and the steps of the "Move to governance" page read the grants once, before their first transaction.
+  - The start script asks five times, with pauses of 1, 2, 4 and 8 seconds and 10 seconds per try: at most about 65 seconds per question, and two questions. Railway waits 300 seconds by default (https://docs.railway.com/deployments/healthchecks#healthcheck-timeout).
+  - Other scripts of `scripts/legacy` also run on a production network without the guard (`deploy-complete.ts`, `execute-proposal.ts`, `vote-on-proposal.ts`, `submit-claim.ts`, `verify-claim.ts` and others). Only the one that was named changed.
+  - Ponder 0.7.17 asks for every block while it follows the chain, with its transactions (`sync-realtime/index.ts:711-728`, `utils/rpc.ts:22-40`), because it links each block to its parent (`:755`). No setting avoids it. A longer polling interval only groups the requests. It already skips `eth_getLogs` by the bloom filter (`:477-483`), except for blocks with an empty one. The indexer was not changed.
+  - RED: the later admin grants gave no gap (in one query and in parts), the reason did not mention the old state, and a missing receipt was not noticed (5 tests); FINALIZE revoked ADMIN_ROLE with the new holder in place (1); the final check failed (1); one request only (6); the legacy script went on to estimate its transaction on `arbitrum_one` (1).
+  - Checks: scripts 130 passed, Manager 2815, indexer 293 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas.
 
 Risk: high. Items 3 and 5: deploy flow, indexer settings and shared configuration change. Independent verifier required. Item 2 after L12: the check that stops a handoff reads the role history in another way.
