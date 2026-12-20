@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { decodeFunctionResult, encodeFunctionResult, getAddress, keccak256, toBytes, ContractFunctionRevertedError, type Abi } from "viem";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { modulePauseState, unmappedEmitterAlerts, workOfferEvents, workOffers } from "../../ponder.schema";
+import { emitterMappingActive, unmappedEmitterAlerts, workOfferEvents, workOffers } from "../../ponder.schema";
 import { contractModuleKeyAllowlists } from "../../src/discovery/module-key-allowlists";
 import { normalizeModuleKey } from "../../src/discovery/module-keys";
 import { createFakeDb, fakeEvent } from "../support/fake-indexing-db";
@@ -415,13 +415,69 @@ describe("replay", () => {
 });
 
 describe("pause", () => {
-  test("is projected with the other modules", async () => {
-    await send("Paused", { account: OFFICER });
-    expect(db.__rows(modulePauseState)).toEqual([expect.objectContaining({ id: "1:WORK_OFFERS", paused: true })]);
-    const { body } = await get("/communities/:communityId/module-pause", db, { communityId: "1" });
-    expect(body.pausedModules).toEqual(["WORK_OFFERS"]);
-    await send("Unpaused", { account: OFFICER });
-    expect(db.__rows(modulePauseState)[0].paused).toBe(false);
+  const PAUSABLE = {
+    RevenueRouter: "REVENUE_ROUTER",
+    TreasuryAdapter: "TREASURY_ADAPTER",
+    CohortRegistry: "COHORT_REGISTRY",
+    InvestmentCohortManager: "INVESTMENT_COHORT_MANAGER",
+    Marketplace: "MARKETPLACE",
+    HousingManager: "HOUSING_MANAGER",
+    CommerceDisputes: "COMMERCE_DISPUTES",
+    StoreCatalog: "STORE_CATALOG",
+    WorkOffers: "WORK_OFFERS",
+  };
+  const pauseState = async () => (await get("/communities/:communityId/module-pause", db, { communityId: "1" })).body;
+
+  describe.each(Object.entries(PAUSABLE))("%s", (contract, moduleKey) => {
+    /** What `ModuleAddressUpdated` leaves: the old window closed, the new one open and active. */
+    const register = async (newAddress: string, oldAddress?: string) => {
+      log += 1;
+      const activeFromBlock = BigInt(100 + log);
+      if (oldAddress) {
+        for (const window of db.__getEmitterWindows(oldAddress)) window.activeToBlock ??= activeFromBlock;
+        await db.delete(emitterMappingActive, { emitterAddress: oldAddress });
+      }
+      db.__seedWindow({ emitterAddress: newAddress, communityId: 1, moduleKey, activeFromBlock });
+      const active = { chainId: 31337, communityId: 1, moduleKey, activeFromBlock, activeFromLogIndex: 0, updatedAt: new Date(0) };
+      await db.insert(emitterMappingActive).values({ emitterAddress: newAddress, ...active });
+    };
+    const toggle = (name: "Paused" | "Unpaused", emitter: string) => {
+      log += 1;
+      return emit(`${contract}:${name}`, fakeEvent({ account: OFFICER }, { emitter, logIndex: log, block: 100 + log }), context());
+    };
+
+    beforeEach(async () => {
+      db = createFakeDb();
+      await register(MODULE);
+    });
+
+    test("is projected with its address", async () => {
+      await toggle("Paused", MODULE);
+      const body = await pauseState();
+      expect(body.pausedModules).toEqual([moduleKey]);
+      expect(body.items).toEqual([
+        expect.objectContaining({ id: `1:${moduleKey}`, communityId: 1, moduleKey, moduleAddress: MODULE, paused: true, by: low(OFFICER) }),
+      ]);
+      await toggle("Unpaused", MODULE);
+      expect((await pauseState()).pausedModules).toEqual([]);
+    });
+
+    test("a replacement does not inherit the pause, and has its own", async () => {
+      await toggle("Paused", MODULE);
+      await register(MODULE_2, MODULE);
+      expect(await pauseState()).toMatchObject({ pausedModules: [], items: [] });
+      await toggle("Paused", MODULE_2);
+      await toggle("Unpaused", MODULE); // the old one no longer counts
+      expect((await pauseState()).pausedModules).toEqual([moduleKey]);
+    });
+
+    test("a module registered again has the state it was left in meanwhile", async () => {
+      await toggle("Paused", MODULE);
+      await register(MODULE_2, MODULE);
+      await toggle("Unpaused", MODULE);
+      await register(MODULE, MODULE_2);
+      expect((await pauseState()).pausedModules).toEqual([]);
+    });
   });
 });
 

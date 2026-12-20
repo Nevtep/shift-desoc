@@ -27,11 +27,12 @@ export const communityAdmins = schema.table("community_admins", (t) => ({
   updatedAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-/** Pause state of every pausable fund module (SHI-284), per community and module key. */
+/**
+ * Pause state of every pausable fund module (SHI-284), by the contract that emitted it: a replacement starts with its
+ * own. Which contracts a community uses now is in `emitter_mapping_active`.
+ */
 export const modulePauseState = schema.table("module_pause_state", (t) => ({
-  id: t.text().primaryKey(), // communityId:moduleKey
-  communityId: t.integer().notNull(),
-  moduleKey: t.text().notNull(),
+  moduleAddress: t.text().primaryKey(),
   paused: t.boolean().notNull(),
   by: t.text().notNull(),
   updatedAtBlock: t.bigint().notNull(),

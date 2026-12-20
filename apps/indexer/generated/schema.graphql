@@ -21,7 +21,7 @@ type Query {
   communitiess(where: communitiesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): communitiesPage!
   communityAdmins(id: String!): communityAdmins
   communityAdminss(where: communityAdminsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): communityAdminsPage!
-  modulePauseState(id: String!): modulePauseState
+  modulePauseState(moduleAddress: String!): modulePauseState
   modulePauseStates(where: modulePauseStateFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): modulePauseStatePage!
   engagementVerificationEvents(id: String!): engagementVerificationEvents
   engagementVerificationEventss(where: engagementVerificationEventsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): engagementVerificationEventsPage!
@@ -369,9 +369,7 @@ input communityAdminsFilter {
 }
 
 type modulePauseState {
-  id: String!
-  communityId: Int!
-  moduleKey: String!
+  moduleAddress: String!
   paused: Boolean!
   by: String!
   updatedAtBlock: BigInt!
@@ -387,34 +385,16 @@ type modulePauseStatePage {
 input modulePauseStateFilter {
   AND: [modulePauseStateFilter]
   OR: [modulePauseStateFilter]
-  id: String
-  id_not: String
-  id_in: [String]
-  id_not_in: [String]
-  id_contains: String
-  id_not_contains: String
-  id_starts_with: String
-  id_ends_with: String
-  id_not_starts_with: String
-  id_not_ends_with: String
-  communityId: Int
-  communityId_not: Int
-  communityId_in: [Int]
-  communityId_not_in: [Int]
-  communityId_gt: Int
-  communityId_lt: Int
-  communityId_gte: Int
-  communityId_lte: Int
-  moduleKey: String
-  moduleKey_not: String
-  moduleKey_in: [String]
-  moduleKey_not_in: [String]
-  moduleKey_contains: String
-  moduleKey_not_contains: String
-  moduleKey_starts_with: String
-  moduleKey_ends_with: String
-  moduleKey_not_starts_with: String
-  moduleKey_not_ends_with: String
+  moduleAddress: String
+  moduleAddress_not: String
+  moduleAddress_in: [String]
+  moduleAddress_not_in: [String]
+  moduleAddress_contains: String
+  moduleAddress_not_contains: String
+  moduleAddress_starts_with: String
+  moduleAddress_ends_with: String
+  moduleAddress_not_starts_with: String
+  moduleAddress_not_ends_with: String
   paused: Boolean
   paused_not: Boolean
   paused_in: [Boolean]

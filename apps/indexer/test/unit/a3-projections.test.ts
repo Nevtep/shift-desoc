@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildAdminId, reduceAdmin, summarizeAdmins } from "../../src/communities/admins";
 import { projectStatusLabel, summarizeProjects } from "../../src/commerce/projects";
-import { buildPauseId, reducePause } from "../../src/economy/module-pause";
+import { reducePause } from "../../src/economy/module-pause";
 import { nextApplicationStatus } from "../../src/lifecycle/applications";
 
 describe("community admins (SHI-286)", () => {
@@ -44,8 +44,7 @@ describe("projects (SHI-287)", () => {
 });
 
 describe("module pause (SHI-284)", () => {
-  it("tracks paused state per community and module", () => {
-    expect(buildPauseId(4, "MARKETPLACE")).toBe("4:MARKETPLACE");
+  it("keeps the last state, with who set it", () => {
     let p = reducePause(null, { paused: true, account: "0xAB", blockNumber: 5n });
     expect(p).toEqual({ paused: true, by: "0xab", updatedAtBlock: 5n });
     p = reducePause(p, { paused: false, account: "0xCD", blockNumber: 9n });
