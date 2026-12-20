@@ -1860,15 +1860,14 @@ export async function handoffCommunityToGovernance(
   const defaultAdminRole = await timelock.DEFAULT_ADMIN_ROLE();
 
   await assertReadyForHandoff(addresses, communityId, deployer, expected);
-  // Before ADMIN is given up: nobody but governance can revoke it afterwards.
-  await revokeDeployerMinter(accessManager, deployer, txOverrides);
-
   if ((await membershipToken.totalSupply()) === 0n) {
     throw new Error(
       "Refusing governance handoff: MembershipToken totalSupply is 0, so the founder has no voting power. " +
         "Mint founder power first (INITIAL_MEMBERSHIP_TOKENS > 0), then run the handoff.",
     );
   }
+  // Before ADMIN is given up: nobody but governance can revoke it afterwards.
+  await revokeDeployerMinter(accessManager, deployer, txOverrides);
 
   // SHI-245 S6/S7: the Safe goes to the Timelock while the deployer is still its owner and AccessManager admin.
   if (addresses.treasurySafe && addresses.treasuryGuard) {
