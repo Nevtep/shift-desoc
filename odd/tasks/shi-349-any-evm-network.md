@@ -94,6 +94,12 @@ Checked at `9422d96d`.
 - S44 [coordinator, fees 3, 4] A transaction that is not mined is named, with what to do. `bump-nonce.ts` works up to the limits of the network.
 - S45 [coordinator, fees 5] The message about a jury role asks for a proposal when the deployer cannot revoke it.
 
+### After the review of Copilot (L18)
+
+- S46 [coordinator 1] Reads, simulations and writes go to the network of the contract addresses, whatever the wallet does and whatever the order of `NEXT_PUBLIC_CHAIN_IDS`. A request for another network is refused. A wallet on another enabled network sends nothing.
+- S47 [coordinator 2] The manual lookup of a delayed operation asks the network about that operation only.
+- S48 [coordinator 3] The "not mined" message says when `bump-nonce.ts` cannot replace the transaction.
+
 ## Non-goals
 
 - Choosing the final network, or deploying on Arbitrum.
@@ -115,6 +121,7 @@ Checked at `9422d96d`.
 - [x] T10 (merge `9bca9a7c`; S32 `fa2aba8f`, `828ff08c`; S33 `89b355c2`; S34 `426338e5`; S35 `16c785d7`) last round.
 - [x] T11 (S36 `03c26454`, `e9be9a6b`; S40 `d5bb4754`; S37-S39 `14cf3eec`; merge `b4338881`) after the verification of `f5316dd1`.
 - [x] T12 (S41 `a3ad475c`; S45 `c7e20195`; S42-S44 `2af46098`; guides `e967ed11`; merge `dea00648`) a deploy that stopped.
+- [x] T13 (S47 `0a87ef68`; S48 `535e8072`; S46 `57eab022`) after the review of Copilot.
 
 ## Checks
 
@@ -290,5 +297,20 @@ None blocks the work. The conservative option was taken in each.
   - Fork of Base Sepolia with the process killed after 24, 28 and 66 transactions of the stack: each rerun finished and VERIFY passed as admin-managed. Then a new registry with the same key, with a base fee of 0.2 gwei for 25 seconds in the middle: it waited, finished and VERIFY passed.
   - Not changed: the wizard's VERIFY still gives a `cast send` for a jury role after the handoff; the request names the scripts.
   - Checks after the merge of `ia/develop` (no conflicts, no changes): scripts 149 passed, Manager 2827, indexer 293 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas.
+- L18 (2026-12-20): request of the coordinator, verbatim: "SHI-349 passed the verifier and the audit, and Copilot reviewed PR 249. Both comments look valid; check them and fix them, test first, on imp/SHI-349/any-evm-network. The head is now 159612201e12e629153568d2c84f7b7bd3209b5a: I added a docs commit, continue from it.
+
+  1. apps/web/hooks/useWriteContract.ts:24. With NEXT_PUBLIC_CHAIN_IDS="84532,8453", a wallet connected to Base makes useChainId() return 8453, because wagmi follows the wallet among the configured chains. The hook then allows a write on Base with the addresses of Base Sepolia. The Manager has contract addresses for one network only, so reads, simulations and writes must be pinned to that network whatever the wallet does, a conflicting chainId in a request must be refused, and a wallet on another enabled chain must send nothing. Look for every other use of useChainId, useAccount().chainId, usePublicClient() without a chain, the wizard, the Safe flow, the handoff page and the jury draw price. Keep it small: one place that says the Manager's network. Test with real wagmi and a fake wallet on another enabled chain, both orders of the list, and a wallet that switches after connecting.
+  2. apps/web/lib/access-delay/operations.ts:175. The manual lookup reconciles every operation of the window before it selects the requested one: extra reads, and an unrelated failed read stops it. Filter by the requested id first.
+  3. Small, while you are there: the "not mined" message of the scripts recommends bump-nonce.ts without saying that it cannot replace a transaction that already pays close to the limits. Say it.
+
+  Same limits and checks, log entry in the document, brief report with a draft answer for each comment."
+  - Both comments were right. With the real wagmi and a wallet on Base, the transaction was sent.
+  - One place: `getDefaultChainId()` is the network of the Manager, and the wallet configuration (`createShiftConfig`) now takes that network only, not a list. wagmi follows a wallet only among the configured networks, so `useChainId()`, `usePublicClient()`, the balances, the Safe flow, the handoff page and the jury draw price stay there without a change in their files. A network that the browser remembered from before is ignored too.
+  - `useAccount().chainId` is still the network of the wallet, in four places. Purchase and investment ask for the switch before they send. The header and the preflight of the wizard accepted any enabled network: now only the one of the Manager.
+  - The wizard also offered the USDC of the network of the wallet (Base) for a deploy on Base Sepolia. It now offers the ones of the network of the Manager.
+  - The write hook also let a request with an empty `chainId` send wherever the wallet was. Its own network now wins.
+  - Consequence: a second network in `NEXT_PUBLIC_CHAIN_IDS` no longer appears in the wallet menu, because nothing worked there. The list still decides the network, and a production network still needs to be in it.
+  - RED: 8 of 8 tests with the real wagmi, 2 of the header and the wizard, 1 of the lookup, 1 of the message.
+  - Checks: scripts 149 passed, Manager 2839, indexer 293 unit and 135 integration, `check:events` and `check:compat` pass, 21 known type errors in `apps/web`, and the rehearsal ends governance-managed with 95,472,140 gas.
 
 Risk: high. Items 3 and 5: deploy flow, indexer settings and shared configuration change. Independent verifier required. Item 2 after L12: the check that stops a handoff reads the role history in another way.
