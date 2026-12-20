@@ -127,7 +127,7 @@ contract WiringTest is CohortWiring {
             address(communityRegistry),
             address(token)
         );
-        requestHub = new RequestHub(address(communityRegistry));
+        requestHub = new RequestHub(address(communityRegistry), communityId);
         credentialManager = new CredentialManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
 
         communityRegistry.setModuleAddress(communityId, keccak256("governor"), governance);

@@ -145,7 +145,6 @@ describe("SHI-337: readVerificationSnapshot community of every module", () => {
           if (id === null) throw new Error("rpc down");
           return id ?? 10n;
         }
-        if (call.functionName === "boundCommunityId") return 0n;
         if (call.functionName === "communityRegistry") return o.registries?.[call.address] ?? getContractAddress("communityRegistry", 84532);
         return base.readContract(call);
       })

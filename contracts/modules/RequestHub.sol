@@ -53,17 +53,14 @@ contract RequestHub {
     /// @notice Community registry for access control and community data
     CommunityRegistry public immutable communityRegistry;
 
+    /// @notice The only community this hub serves
+    uint256 public immutable communityId;
+
     /// @notice Next request ID
     uint256 public nextRequestId = 1;
     
     /// @notice Next comment ID  
     uint256 public nextCommentId = 1;
-
-    /// @notice Bound community for this local deployment unit (set on first request)
-    uint256 public boundCommunityId;
-
-    /// @notice True once the hub has been bound to a community
-    bool public communityBound;
     
     /// @notice All requests by ID
     mapping(uint256 => Request) public requests;
@@ -71,7 +68,7 @@ contract RequestHub {
     /// @notice All comments by ID
     mapping(uint256 => Comment) public comments;
     
-    /// @notice Request IDs for the single bound community
+    /// @notice Request IDs of this hub's community
     uint256[] internal localRequests;
     
     /// @notice Comments by request: requestId => commentIds[]
@@ -130,9 +127,12 @@ contract RequestHub {
     //////////////////////////////////////////////////////////////*/
     
     /// @param _communityRegistry Address of the community registry
-    constructor(address _communityRegistry) {
+    /// @param _communityId Community of this hub. A deploy passes the id the registry will assign next
+    constructor(address _communityRegistry, uint256 _communityId) {
         if (_communityRegistry == address(0)) revert Errors.ZeroAddress();
+        if (_communityId == 0) revert Errors.InvalidInput("Invalid communityId");
         communityRegistry = CommunityRegistry(_communityRegistry);
+        communityId = _communityId;
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -140,18 +140,19 @@ contract RequestHub {
     //////////////////////////////////////////////////////////////*/
     
     /// @notice Create a new community request
-    /// @param communityId Community to post in
+    /// @dev Open only while the registry lists this hub as the one of its community
+    /// @param _communityId Community to post in: the one of this hub
     /// @param title Request title
     /// @param cid IPFS content hash
     /// @param tags Categorization tags
     /// @return requestId The created request ID
     function createRequest(
-        uint256 communityId,
+        uint256 _communityId,
         string calldata title,
         string calldata cid,
         string[] calldata tags
     ) external returns (uint256 requestId) {
-        _bindOrRequireCommunity(communityId);
+        _requireOwnCommunity(_communityId);
         
         uint256 dayStart = (block.timestamp / 1 days) * 1 days;
         if (userLastPostTime[msg.sender] < dayStart) {
@@ -174,7 +175,7 @@ contract RequestHub {
         request.lastActivity = uint64(block.timestamp);
         request.tags = tags;
         
-        // Track requests locally for the bound community
+        // Track requests of this hub's community
         localRequests.push(requestId);
         
         // Update rate limiting
@@ -245,7 +246,7 @@ contract RequestHub {
         Request storage request = requests[requestId];
         if (request.author == address(0)) revert Errors.InvalidInput("Request does not exist");
         
-        _requireModerator(request.communityId, msg.sender);
+        _requireModerator(msg.sender);
         
         request.status = newStatus;
         emit RequestStatusChanged(requestId, newStatus, msg.sender);
@@ -258,8 +259,7 @@ contract RequestHub {
         Comment storage comment = comments[commentId];
         if (comment.author == address(0)) revert Errors.InvalidInput("Comment does not exist");
         
-        Request storage request = requests[comment.requestId];
-        _requireModerator(request.communityId, msg.sender);
+        _requireModerator(msg.sender);
         
         comment.isModerated = hide;
 
@@ -287,10 +287,10 @@ contract RequestHub {
     }
     
     /// @notice Get all requests for a community
-    /// @param communityId Community ID
+    /// @param _communityId Community ID
     /// @return requestIds Array of request IDs
-    function getCommunityRequests(uint256 communityId) external view returns (uint256[] memory) {
-        if (!communityBound || communityId != boundCommunityId) {
+    function getCommunityRequests(uint256 _communityId) external view returns (uint256[] memory) {
+        if (_communityId != communityId) {
             return new uint256[](0);
         }
         return localRequests;
@@ -304,31 +304,27 @@ contract RequestHub {
     }
     
     /// @notice Get requests by tag (view helper - off-chain filtering recommended for gas efficiency)
-    /// @param communityId Community ID
+    /// @param _communityId Community ID
     /// @param tag Tag to filter by
     /// @return requestIds Matching request IDs
-    function getRequestsByTag(uint256 communityId, string calldata tag) 
+    function getRequestsByTag(uint256 _communityId, string calldata tag) 
         external 
         view 
         returns (uint256[] memory requestIds) 
     {
-        if (!communityBound || communityId != boundCommunityId) {
+        if (_communityId != communityId) {
             return new uint256[](0);
         }
 
         return _getRequestsByTag(tag);
     }
 
-    /// @notice Get requests by tag for the bound immutable community context
+    /// @notice Get requests by tag for this hub's community
     function getRequestsByTag(string calldata tag)
         external
         view
         returns (uint256[] memory requestIds)
     {
-        if (!communityBound) {
-            return new uint256[](0);
-        }
-
         return _getRequestsByTag(tag);
     }
 
@@ -363,27 +359,18 @@ contract RequestHub {
                             INTERNAL HELPERS
     //////////////////////////////////////////////////////////////*/
     
-    /// @notice Bind hub to a single community on first request, then enforce it
-    function _bindOrRequireCommunity(uint256 communityId) internal {
-        if (!communityBound) {
-            try communityRegistry.getCommunity(communityId) returns (CommunityRegistry.Community memory) {
-                boundCommunityId = communityId;
-                communityBound = true;
-                return;
-            } catch {
-                revert Errors.InvalidInput("Community does not exist");
-            }
-        }
-
-        if (communityId != boundCommunityId) {
-            revert Errors.InvalidInput("Community mismatch");
+    /// @notice Require this hub's community, registered and with this hub as its request hub
+    /// @dev The id is known before the community is registered, so the registry decides when the hub opens
+    function _requireOwnCommunity(uint256 _communityId) internal view {
+        if (_communityId != communityId) revert Errors.InvalidInput("Community mismatch");
+        if (communityRegistry.getCommunityModules(_communityId).requestHub != address(this)) {
+            revert Errors.InvalidInput("RequestHub not registered for community");
         }
     }
     
     /// @notice Require community moderator privileges
-    /// @param communityId Community ID
     /// @param user User to check
-    function _requireModerator(uint256 communityId, address user) internal view {
+    function _requireModerator(address user) internal view {
         if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
             !communityRegistry.communityAdmins(communityId, user)) {
             revert Errors.NotAuthorized(user);

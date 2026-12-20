@@ -57,7 +57,7 @@ contract CoordinationLayerFactory {
 
         deployment.requestHub = _deployWithArgs(
             requestHubCreationCode,
-            abi.encode(communityRegistry)
+            abi.encode(communityRegistry, communityId)
         );
 
         deployment.draftsManager = _deployWithArgs(

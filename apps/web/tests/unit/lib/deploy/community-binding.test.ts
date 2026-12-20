@@ -18,11 +18,11 @@ describe("COMMUNITY_BOUND_MODULES", () => {
       .flatMap((file) => {
         const { abi } = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) as { abi: Array<{ type: string; name?: string; inputs?: unknown[] }> };
         const has = (name: string) => abi.some((item) => item.type === "function" && item.name === name && item.inputs?.length === 0);
-        const idGetter = ["communityId", "boundCommunityId"].find(has);
+        const storesId = has("communityId");
         const storesRegistry = has("communityRegistry");
-        return idGetter || storesRegistry ? [`${file.replace(".json", "")}:${idGetter}:${storesRegistry}`] : [];
+        return storesId || storesRegistry ? [`${file.replace(".json", "")}:${storesId}:${storesRegistry}`] : [];
       });
-    expect(COMMUNITY_BOUND_MODULES.map((m) => `${m.name}:${m.idGetter}:${m.storesRegistry}`).sort()).toEqual(stored.sort());
+    expect(COMMUNITY_BOUND_MODULES.map((m) => `${m.name}:true:${m.storesRegistry}`).sort()).toEqual(stored.sort());
   });
 });
 
@@ -38,13 +38,13 @@ describe("readCommunityBindings", () => {
     return findBindingProblems(await readCommunityBindings(client as never, addresses), 6n, REGISTRY);
   };
 
-  it("accepts the community and registry of the run, and a hub nobody has used yet", async () => {
-    expect(await problems({ communityId: 6n, boundCommunityId: 0n, communityRegistry: REGISTRY })).toEqual({ wrong: [], unreadable: [] });
+  it("accepts the community and registry of the run", async () => {
+    expect(await problems({ communityId: 6n, communityRegistry: REGISTRY })).toEqual({ wrong: [], unreadable: [] });
   });
 
-  it("names another community, another registry and a hub bound to another community", async () => {
-    expect((await problems({ communityId: 5n, boundCommunityId: 4n, communityRegistry: STRANGER })).wrong).toEqual([
-      "RequestHub belongs to community 4",
+  it("names another community and another registry, also for a hub without requests", async () => {
+    expect((await problems({ communityId: 5n, communityRegistry: STRANGER })).wrong).toEqual([
+      "RequestHub belongs to community 5",
       `RequestHub uses registry ${STRANGER}`,
       "WorkOffers belongs to community 5",
       `WorkOffers uses registry ${STRANGER}`,

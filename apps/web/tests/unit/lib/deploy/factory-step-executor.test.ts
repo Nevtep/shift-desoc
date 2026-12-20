@@ -1862,7 +1862,6 @@ describe("SHI-337: the modules and the registered community must have the same i
         if (late(functionName)) return o.lag!.answer;
         if (functionName === "nextCommunityId") return o.next ?? BUILT;
         if (functionName === "communityId") return o.moduleId ? o.moduleId(address) : BUILT;
-        if (functionName === "boundCommunityId") return 0n;
         if (functionName === "communityRegistry") return o.moduleRegistry ? o.moduleRegistry(address) : REGISTRY;
         if (functionName === "getCommunity") return { createdAt: 4n };
         if (functionName === "communityAdmins") return true; // a stranger can make this wallet an admin
@@ -2002,7 +2001,7 @@ describe("SHI-337: the modules and the registered community must have the same i
   });
 
   describe.each(["admin_managed", "governance_managed"])("FINALIZE_AUTHORITY_MODE (%s)", (authorityMode) => {
-    const bound = COMMUNITY_BOUND_MODULES.filter((module) => module.key !== "treasuryGuard" && module.idGetter === "communityId");
+    const bound = COMMUNITY_BOUND_MODULES.filter((module) => module.key !== "treasuryGuard");
     it.each(bound.map((module) => [module.name, module.key] as const))("moves nothing when %s serves another community", async (name, key) => {
       const at = makeSession().deploymentAddresses[key];
       const chain = setup({ moduleId: (address) => (address === at ? 5n : 77n) });

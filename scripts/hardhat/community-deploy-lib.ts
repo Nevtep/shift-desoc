@@ -1068,7 +1068,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     await installTreasuryGuard({ signer, safe: treasurySafe, guard: treasuryGuardAddress, txOverrides });
     await (await treasuryAdapter.setGuard(treasuryGuardAddress, txOverrides)).wait();
   }
-  const requestHub = await deploy<any>("RequestHub", shared.communityRegistry);
+  const requestHub = await deploy<any>("RequestHub", shared.communityRegistry, nextCommunityId);
   const draftsManager = await deploy<any>(
     "DraftsManager",
     shared.communityRegistry,
@@ -1552,6 +1552,24 @@ async function verifyMembershipInvitesWiring(communityId: number, addresses: Com
   await assertHoldsRole(
     accessManager, Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, "CREDENTIAL_MANAGER_APPROVER_ROLE", addresses.membershipInvites, "MembershipInvites",
   );
+}
+
+/** SHI-351: the hub keeps the community it was deployed for; one built for another takes no requests here. */
+async function verifyRequestHub(communityId: number, addresses: CommunityStackAddresses, allowMissing: boolean): Promise<void> {
+  const hub = await ethers.getContractAt("RequestHub", addresses.requestHub);
+  const getter = hub.interface.getFunction("communityId")!.selector.slice(2);
+  if (!(await ethers.provider.getCode(addresses.requestHub)).toLowerCase().includes(getter)) {
+    const old = "RequestHub does not say which community it serves (stack predates SHI-351)";
+    if (!allowMissing) throw new Error(`${old}: redeploy the community, or set ALLOW_MISSING_MODULES=true to continue with it.`);
+    console.warn(`⚠️  ${old}: accepted with ALLOW_MISSING_MODULES, not verified.`);
+    return;
+  }
+  if (
+    Number(await hub.communityId()) !== communityId ||
+    (await hub.communityRegistry()).toLowerCase() !== addresses.communityRegistry.toLowerCase()
+  ) {
+    throw new Error("RequestHub belongs to another community or registry");
+  }
 }
 
 /** CommunityRegistry extension key of WorkOffers. */
@@ -2213,6 +2231,7 @@ async function verifyCommunityWiring(
     throw new Error("CommerceDisputes arbitrator differs from COMMERCE_ARBITRATOR");
   }
   await verifyInvestorWiring(addresses, accessManager, investmentArbitrator);
+  await verifyRequestHub(communityId, addresses, allowMissingModules);
   await verifyMembershipInvitesWiring(communityId, addresses, allowMissingModules);
   await verifyWorkOffersWiring(communityId, addresses, workOffersArbitrator, allowMissingModules);
   await verifyJuryRandomnessWiring(addresses, juryVrf, allowMissingModules);
