@@ -45,9 +45,6 @@ export const addressOrNull = (value: unknown) => {
   return address === zeroAddress ? null : address;
 };
 
-/** Postgres refuses the null character, and whoever writes the text must not be able to stop the indexer with it. */
-export const storableText = (value: unknown) => String(value).replaceAll("\u0000", "");
-
 /** Lowercase address from a path or query value, or null when it is not one. */
 export const parseAddress = (raw: string | undefined) =>
   raw !== undefined && isAddress(raw, { strict: false }) ? raw.toLowerCase() : null;

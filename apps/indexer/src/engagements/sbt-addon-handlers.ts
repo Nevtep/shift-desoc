@@ -1,5 +1,5 @@
 import { desc, eq } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 import { toFunctionSelector } from "viem";
 
 import { sbtAddonFailures, sbtAddons } from "../../ponder.schema";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Abi, Address } from "viem";
 
 import { CONTRACTS, getContractConfig } from "../lib/contracts";
@@ -105,6 +105,9 @@ export function useCommunityModules({ communityId, chainId, enabled = true }: Ho
   const [isFetching, setIsFetching] = useState(false);
   const [isError, setIsError] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  /** Looks the modules up again, for a Retry after `isError`. */
+  const refetch = useCallback(() => setAttempt((n) => n + 1), []);
 
   const communityRegistry = useMemo(() => {
     try {
@@ -162,14 +165,15 @@ export function useCommunityModules({ communityId, chainId, enabled = true }: Ho
     return () => {
       cancelled = true;
     };
-  }, [communityId, communityRegistry, enabled, publicClient, requestKey, validCommunityId]);
+  }, [attempt, communityId, communityRegistry, enabled, publicClient, requestKey, validCommunityId]);
 
   return {
     modules,
     isLoading,
     isFetching,
     isError,
-    error
+    error,
+    refetch
   };
 }
 

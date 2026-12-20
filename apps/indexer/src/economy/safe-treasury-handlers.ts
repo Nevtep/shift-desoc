@@ -1,5 +1,5 @@
 import { and, count, desc, eq, inArray } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 import { parseAbi } from "viem";
 
 import {

@@ -24,6 +24,7 @@ import { evaluateVoteEligibility, VOTE_BLOCK_MESSAGES } from "../../lib/engageme
 import { EngagementLifecycle } from "./engagement-lifecycle";
 import { JuryStatus } from "./jury-status";
 import { EngagementResolveExpired } from "./engagement-resolve-expired";
+import { VerificationCreditPanel } from "./verification-credit-panel";
 import { EngagementReadinessBanner } from "./engagement-readiness-banner";
 import { engagementStatusLabel, isEngagementVotable } from "../../lib/engagements/engagement-status";
 import { parseEngagementRef } from "../../lib/engagements/engagement-id";
@@ -98,6 +99,7 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
         <EngagementReadinessBanner communityId={ref.communityId} />
         <ChainEngagementCard engagementId={ref.engagementId} chain={chain} />
         <JuryStatus communityId={ref.communityId} engagementId={ref.engagementId} status={chain.status} indexedJurorCount={chain.jurors.length} />
+        <VerificationCreditPanel communityId={ref.communityId} engagementId={ref.engagementId} />
       </div>
     );
   }
@@ -232,6 +234,8 @@ export function EngagementDetail({ engagementId }: EngagementDetailProps) {
           <p className="text-sm text-muted-foreground">{t.noJurors}</p>
         )}
       </section>
+
+      <VerificationCreditPanel communityId={engagement.communityId} engagementId={engagement.engagementId} />
 
       <EngagementJuryContainer communityId={engagement.communityId} engagementId={engagement.engagementId} />
     </div>

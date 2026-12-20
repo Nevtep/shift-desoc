@@ -1,0 +1,73 @@
+import { ponder as registry } from "@/generated";
+
+// Solidity accepts values that Postgres refuses, and one failed write stops the indexer for every community (SHI-350).
+// Handlers import `ponder` from here, never from `@/generated`: what they receive and what they write is already
+// storable. test/unit/ponder.test.ts checks the imports.
+
+/** The same value without the null character in any text, also inside lists and structs. Postgres refuses it. */
+export const withoutNulls = <T>(value: T): T => {
+  if (typeof value === "string") return value.replaceAll("\u0000", "") as T;
+  if (Array.isArray(value)) return value.map(withoutNulls) as T;
+  if (value === null || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, withoutNulls(inner)])) as T;
+};
+
+const INTEGER_MAX = 2 ** 31 - 1;
+const BIGINT_MAX = 10n ** 78n - 1n; // Ponder's bigint is numeric(78)
+const DATE_MAX = new Date("9999-12-31T23:59:59.999Z"); // Postgres does not read the text JavaScript gives for later years
+
+/** The closest value the column holds. A row with it is better than no row: later events of the same item need it. */
+const withinRange = (columnType: string | undefined, value: unknown): unknown => {
+  if (columnType === "PgInteger" && typeof value === "number") return Math.max(Math.min(value, INTEGER_MAX), -INTEGER_MAX - 1);
+  if (columnType === "PgEvmBigint" && typeof value === "bigint") return value > BIGINT_MAX ? BIGINT_MAX : value < -BIGINT_MAX ? -BIGINT_MAX : value;
+  // An invalid date is one beyond the last date of JavaScript
+  if (columnType === "PgTimestamp" && value instanceof Date) return value <= DATE_MAX ? value : DATE_MAX;
+  return value;
+};
+
+const storableDb = (db: any, eventName: string) => {
+  const storable = (table: any, row: any): any => {
+    if (Array.isArray(row)) return row.map((one) => storable(table, one));
+    if (typeof row === "function") return (current: unknown) => storable(table, row(current));
+    return Object.fromEntries(
+      Object.entries(row).map(([column, value]) => {
+        const stored = withinRange(table[column]?.columnType, value);
+        if (!Object.is(stored, value)) {
+          console.warn(`[indexer] ${eventName}: ${column} is out of range, stored as the closest value`, { value: String(value) });
+        }
+        return [column, withoutNulls(stored)];
+      })
+    );
+  };
+  // The rest of the store (`sql`) is inherited: handlers use it with values that are already in the database
+  return Object.assign(Object.create(db), {
+    find: (table: unknown, key: unknown) => db.find(table, storable(table, key)),
+    delete: (table: unknown, key: unknown) => db.delete(table, storable(table, key)),
+    update: (table: unknown, key: unknown) => {
+      const update = db.update(table, storable(table, key));
+      return { set: (row: unknown) => update.set(storable(table, row)) };
+    },
+    insert: (table: unknown) => ({
+      values: (row: unknown) => {
+        const insert = db.insert(table).values(storable(table, row));
+        const { onConflictDoUpdate } = insert;
+        return Object.assign(insert, { onConflictDoUpdate: (change: unknown) => onConflictDoUpdate(storable(table, change)) });
+      },
+    }),
+  });
+};
+
+const storableClient = (client: any) =>
+  Object.assign(Object.create(client), {
+    readContract: async (request: unknown) => withoutNulls(await client.readContract(request)),
+  });
+
+export const ponder: typeof registry = Object.assign(Object.create(registry), {
+  on: (name: string, handler: (input: any) => unknown) =>
+    (registry as any).on(name, ({ event, context }: any) =>
+      handler({
+        event: event && { ...event, args: withoutNulls(event.args) },
+        context: { ...context, db: storableDb(context.db, name), client: context.client && storableClient(context.client) },
+      })
+    ),
+});
