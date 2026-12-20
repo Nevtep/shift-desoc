@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readHandoffState } from "../../../lib/governance-handoff/chain";
+import { readHandoffState, verifyGovernanceHandoff } from "../../../lib/governance-handoff/chain";
 import { evaluatePreconditions } from "../../../lib/governance-handoff/plan";
 import { BROKEN_PAIRS, PAIRS, boundTo, grantLogs, wiredJury } from "../lib/deploy/community-binding-fixture";
 
@@ -16,10 +16,14 @@ const modules = {
 };
 const ROLE_IDS = Object.fromEntries(["DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"].map((name, i) => [name, `0x${String(i).repeat(64)}`]));
 
-/** SHI-348: the page with its real reader, over a community that the wallet manages and a treasury that is a wallet. */
-async function blocked(override: (call: any) => unknown = () => undefined, history: string[] | Error = []) {
+const context = {
+  chainId: 84532, communityId: 7, wallet: WALLET, modules: modules as never, communityRegistry: REGISTRY, formerAdmin: WALLET,
+};
+
+/** A community that the wallet manages, with a treasury that is a wallet. */
+function community(override: (call: any) => unknown = () => undefined, history: string[] | Error = []) {
   const wired = wiredJury(modules as never);
-  const client = {
+  return {
     getBytecode: vi.fn(async ({ address }: { address: string }) => (address === VAULT ? undefined : "0x1234")),
     getBlockNumber: vi.fn(async () => 10n),
     getContractEvents: vi.fn(async () => {
@@ -49,9 +53,11 @@ async function blocked(override: (call: any) => unknown = () => undefined, histo
       return true;
     }),
   };
-  const state = await readHandoffState(client as never, {
-    chainId: 84532, communityId: 7, wallet: WALLET, modules: modules as never, communityRegistry: REGISTRY, formerAdmin: WALLET,
-  });
+}
+
+/** SHI-348: the page with its real reader. */
+async function blocked(...of: Parameters<typeof community>) {
+  const state = await readHandoffState(community(...of) as never, context);
   const result = evaluatePreconditions(state, {} as never);
   return Object.fromEntries(result.items.filter((item) => item.status === "fail").map((item) => [item.id, item.detail]));
 }
@@ -88,5 +94,24 @@ describe("SHI-348: the handoff page refuses to start", () => {
   it("when the node does not say who was granted the roles, although the known accounts are correct", async () => {
     const items = await blocked(undefined, new Error("query not available"));
     expect(items[OTHERS]).toMatch(/grants .*\(the node refused .*\).*try again or use another RPC/i);
+  });
+
+  /** What the handoff leaves: the timelock holds ADMIN_ROLE and the registry, and the wallet nothing. */
+  const governed = (stranger = false) => ({ functionName: name, address, args = [] }: any) => {
+    if (name === "getAccess" && args[0] === 0n) return [args[1] === TIMELOCK || (stranger && args[1] === STRANGER) ? 1 : 0, 0, 0, 0];
+    if (name === "hasRole" && address === MANAGER && args[0] === 0n) return [args[1] === TIMELOCK, 0];
+    if (name === "hasRole" && address === MANAGER && args[1] === WALLET) return [false, 0];
+    if (name === "communityAdmins") return args[1] === TIMELOCK;
+    return undefined;
+  };
+
+  it("only warns in the final check when the handoff is done and the node does not serve the history", async () => {
+    const verify = async (...of: Parameters<typeof community>) =>
+      (await verifyGovernanceHandoff(community(...of) as never, context)).failed.map(({ key, failureReason }) => [key, failureReason]);
+    const complete = await verify(governed());
+    expect(await verify(governed(), new Error("query not available"))).toEqual(complete);
+    expect(complete.map(([key]) => key)).not.toContain("AUTHORITY_OTHER_HOLDERS");
+    // A wallet that keeps the powers still fails it
+    expect((await verify(governed(true), [STRANGER])).map(([key]) => key)).toContain("AUTHORITY_OTHER_HOLDERS");
   });
 });

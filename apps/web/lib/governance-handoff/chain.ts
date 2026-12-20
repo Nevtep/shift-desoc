@@ -188,8 +188,8 @@ async function defaultReadWiring(
     },
     { eoaTreasury: !addresses.treasurySafe, ...(safeOwner ? { safeOwner } : {}) },
   );
-  // SHI-348: in admin mode the result decides if the handoff may start, so it is as strict as after it.
-  const checks = evaluateVerificationSnapshot(snapshot, mode, { beforeHandoff: true });
+  // SHI-348: in admin mode the result decides if the handoff may start. After it, a history without an answer only warns.
+  const checks = evaluateVerificationSnapshot(snapshot, mode, { beforeHandoff: mode !== "governance_managed" });
   if (mode !== "governance_managed") return checks;
 
   // Final proof also covers the ORIGINAL admin (creator), who may differ from the connected wallet: it must keep no authority.
