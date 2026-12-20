@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, graphql } from "msw";
 import { usePublicClient } from "wagmi";
 import { encodeAbiParameters, encodeEventTopics, type Hex } from "viem";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EngagementSubmitForm } from "../../../components/engagements/engagement-submit-form";
 import { renderWithProviders, mockWagmiHooks } from "../utils";
@@ -24,7 +24,8 @@ vi.mock("../../../hooks/useCommunityModules", async () => {
   return {
     useCommunityModules: () => ({
       modules: {
-        engagementsManager: "0x0000000000000000000000000000000000000008"
+        engagementsManager: "0x0000000000000000000000000000000000000008",
+        valuableActionRegistry: "0x0000000000000000000000000000000000000018"
       },
       isLoading: false,
       isFetching: false,
@@ -32,7 +33,8 @@ vi.mock("../../../hooks/useCommunityModules", async () => {
       error: null
     }),
     COMMUNITY_MODULE_ABIS: {
-      engagements: json.default.abi
+      engagements: json.default.abi,
+      valuableActionRegistry: []
     }
   };
 });
@@ -173,6 +175,49 @@ describe("EngagementSubmitForm", () => {
         "href",
         "/engagements/84532%3A50"
       );
+    });
+  });
+
+  describe("SHI-337: the limit of open engagements comes from the registry of the contract that receives the work", () => {
+    const ENGAGEMENTS = "0x0000000000000000000000000000000000000008";
+    const PINNED = "0x0000000000000000000000000000000000000009";
+    const registryOf: Record<string, string> = {
+      [ENGAGEMENTS]: "0x0000000000000000000000000000000000000018",
+      [PINNED]: "0x0000000000000000000000000000000000000019"
+    };
+    const limits: Record<string, bigint> = { [registryOf[ENGAGEMENTS]]: 1n, [registryOf[PINNED]]: 2n };
+    const client = usePublicClient() as unknown as Record<"getBlock" | "readContract", (args: never) => Promise<unknown>>;
+    const original = { ...client };
+    afterEach(() => void Object.assign(client, original));
+    const withOpenEngagements = (open: bigint) => {
+      client.getBlock = async () => ({ timestamp: 1_000n });
+      client.readContract = async ({ address, functionName }: { address: string; functionName: string }) => {
+        if (functionName === "actionRegistry") return registryOf[address];
+        if (functionName === "getParticipantCooldown") return 0n;
+        if (functionName === "activeEngagementCounts") return open;
+        return { maxConcurrent: limits[address] };
+      };
+    };
+    const fixed = { communityId: 7, typeId: 3, engagements: PINNED } as const;
+
+    it("replaced modules do not stop work the offer's own contract accepts", async () => {
+      mockWagmiHooks({ connected: true });
+      withOpenEngagements(1n);
+      const { unmount } = renderWithProviders(<EngagementSubmitForm />);
+      expect(await screen.findByText(/1.*1/, { selector: "[role=status]" })).toBeInTheDocument();
+      unmount();
+      renderWithProviders(<EngagementSubmitForm fixed={fixed} />);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.getByRole("button", { name: /Submit engagement/i })).toBeEnabled();
+    });
+
+    it("the offer's own limit still stops it", async () => {
+      mockWagmiHooks({ connected: true });
+      withOpenEngagements(2n);
+      renderWithProviders(<EngagementSubmitForm fixed={fixed} />);
+      expect(await screen.findByText(/2.*2/, { selector: "[role=status]" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Submit engagement/i })).toBeDisabled();
     });
   });
 
