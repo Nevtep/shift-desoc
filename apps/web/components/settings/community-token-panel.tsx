@@ -74,7 +74,7 @@ function NewToken({ community, onInstalled }: { community: Community; onInstalle
   const chainId = useChainId();
   const client = usePublicClient();
   const { address: account } = useAccount();
-  const deploy = useDeployContract();
+  const { deployContractAsync: deploy } = useDeployContract();
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
   const [token, setToken] = useState(() => recallDeployedToken(chainId, community.communityId) ?? "");

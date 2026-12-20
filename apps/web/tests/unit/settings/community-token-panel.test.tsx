@@ -40,7 +40,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("wagmi", () => ({ useChainId: () => 84532, useAccount: () => ({ address: state.account }), usePublicClient: () => state.client }));
 vi.mock("../../../hooks/useCommunityModules", () => ({ useCommunityModules: () => state.modules }));
-vi.mock("../../../hooks/useWriteContract", () => ({ useDeployContract: () => state.deploy }));
+vi.mock("../../../hooks/useWriteContract", () => ({ useDeployContract: () => ({ deployContractAsync: state.deploy }) }));
 vi.mock("../../../hooks/useValuableActionCatalog", () => ({ useValuableActionCatalog: () => state.catalog }));
 vi.mock("../../../hooks/useCommunityToken", () => ({
   useInstalledTokens: () => ({ refetch: vi.fn(), isError: false, ...state.installed }),

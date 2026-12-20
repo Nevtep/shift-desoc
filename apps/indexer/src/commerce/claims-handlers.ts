@@ -1,5 +1,5 @@
 import { and, desc, eq } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 
 import { orderClaims } from "../../ponder.schema";
 import { resolveOrAlert } from "../discovery/resolve-or-alert";

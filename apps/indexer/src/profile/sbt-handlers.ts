@@ -1,5 +1,5 @@
 import { and, eq, sql } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 
 import {
   communities,

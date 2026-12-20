@@ -28,6 +28,7 @@ const writeSurface = {
     positionHolder: "Actuás con tu posición; la simulación confirma el permiso antes de enviar",
     simulationFailed: "La simulación falló; no se envió nada:",
     walletOnAnotherNetwork: "Tu wallet está en otra red. Cambiá a {network} y volvé a intentar; no se envió nada.",
+    accountNotInUse: "Tu wallet no está usando la cuenta {account}. Seleccionala y volvé a intentar; no se envió nada.",
     signatureRejected: "Rechazaste la firma en tu wallet; no se envió nada.",
   },
   en: {
@@ -54,12 +55,18 @@ const writeSurface = {
     positionHolder: "Acting with your position; the simulation checks the permission before sending",
     simulationFailed: "The simulation failed; nothing was sent:",
     walletOnAnotherNetwork: "Your wallet is on another network. Switch to {network} and try again; nothing was sent.",
+    accountNotInUse: "Your wallet is not using the account {account}. Select it and try again; nothing was sent.",
     signatureRejected: "You rejected the signature in your wallet; nothing was sent.",
   },
 } as const;
 
 export function getWriteSurfaceI18n(locale: AppLocale = getClientLocale()) {
   return writeSurface[locale];
+}
+
+/** Which account to select, when a transaction belongs to one that the wallet is not using. */
+export function accountNotInUse(account: string, locale: AppLocale = getClientLocale()): string {
+  return writeSurface[locale].accountNotInUse.replace("{account}", account);
 }
 
 /** Text for a disabled surface; role ids resolve to the role names the roles screen shows. */

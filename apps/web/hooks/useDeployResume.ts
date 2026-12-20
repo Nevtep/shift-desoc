@@ -7,6 +7,7 @@ import { getContractAddress } from "../lib/contracts";
 import { deployDebugLog } from "../lib/deploy/debug-log";
 import { verificationExpectations } from "../lib/deploy/initialization";
 import { readRecentLogs, recentBlocks } from "../lib/deploy/recent-logs";
+import { accountNotInUse } from "../lib/i18n-write-surface";
 import { describeChainEventsFailure } from "../lib/i18n-chain-events";
 import { findResumeCandidate, listSessions, saveSession } from "../lib/deploy/session-store";
 import type { DeploymentWizardSession, VerificationSnapshot } from "../lib/deploy/types";
@@ -244,6 +245,19 @@ export function useDeployResume(
         status: session?.status
       });
 
+      // Started here by another account: only that one can go on. Recovering it from the chain would give it to this one.
+      const isThisAccount = (other: DeploymentWizardSession) => other.deployerAddress.toLowerCase() === address.toLowerCase();
+      const requested = listSessions().find(
+        (other) =>
+          other.chainId === chainId &&
+          (target?.sessionId ? other.sessionId === target.sessionId : !session && target?.communityId !== undefined && other.communityId === target.communityId)
+      );
+      if (requested && !isThisAccount(requested)) {
+        log("Resume blocked: deployer mismatch", { sessionDeployer: requested.deployerAddress, connectedAddress: address });
+        setError(accountNotInUse(requested.deployerAddress));
+        return null;
+      }
+
       if (!session) {
         let recoveredIds: number[];
         try {
@@ -329,15 +343,6 @@ export function useDeployResume(
           setError("No unfinished deployment found for this wallet.");
           return null;
         }
-      }
-
-      if (session.deployerAddress.toLowerCase() !== address.toLowerCase()) {
-        log("Resume blocked: deployer mismatch", {
-          sessionDeployer: session.deployerAddress,
-          connectedAddress: address
-        });
-        setError("Only the initiating deployer wallet can resume this deployment.");
-        return null;
       }
 
       const deploymentConfig = session.deploymentConfig ??

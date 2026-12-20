@@ -4,11 +4,13 @@ export type DeployErrorKey =
   | "insufficientFunds"
   | "nonce"
   | "chainMismatch"
+  | "otherAccount"
   | "communityIdTaken"
   | "chainEvents"
   | "generic";
 
-export type DescribedDeployError = { key: DeployErrorKey; detail: string };
+/** `account`: the one to select, for `otherAccount`. */
+export type DescribedDeployError = { key: DeployErrorKey; detail: string; account?: string };
 
 const MAX_DETAIL = 500;
 
@@ -41,6 +43,8 @@ export function describeDeployError(error: unknown): DescribedDeployError {
   const raw = collectMessages(error);
   const text = raw.toLowerCase();
   const detail = sanitize(raw);
+  const account = /(?:not using the account|no está usando la cuenta) (0x[0-9a-fA-F]{40})/.exec(raw)?.[1];
+  if (account) return { key: "otherAccount", detail, account };
   let key: DeployErrorKey = "generic";
   if (/eth_getlogs/.test(text)) key = "chainEvents";
   else if (/gas limit too high|exceeds (?:the )?(?:transaction )?gas cap|gas limit exceeds|exceeds max transaction gas/.test(text)) key = "gasLimit";

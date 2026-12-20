@@ -1,5 +1,5 @@
 import { and, desc, eq, max } from "@ponder/core";
-import { ponder } from "@/generated";
+import { ponder } from "../ponder";
 
 import { positionApplications, positionTypes, positions } from "../../ponder.schema";
 import { indexerNetwork } from "../discovery/indexer-network.js";

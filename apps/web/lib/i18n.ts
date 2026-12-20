@@ -128,6 +128,7 @@ const dictionaries = {
         get chainMismatch() {
           return `Tu billetera esta en otra red. Cambia a ${networkName()} y usa Reanudar.`;
         },
+        otherAccount: "Este despliegue lo inicio la cuenta {account}, y tu billetera no la esta usando. Selecciona esa cuenta y usa Reanudar; no se envio nada.",
         communityIdTaken:
           "Los contratos de este despliegue se crearon para un numero de comunidad que figura como de otra: parece que otra comunidad se registro antes con ese numero. Este intento no movio permisos ni dinero. Primero usa \"Reanudar\", por si la red respondio con datos atrasados. Solo si vuelve a decir lo mismo, usa \"Empezar de nuevo\" para desplegar todas las capas otra vez, y no envies dinero a estos contratos.",
         chainEvents: "El nodo de la red no entrego los eventos que necesita esta busqueda. Los detalles nombran la variable que hay que configurar.",
@@ -991,6 +992,7 @@ const dictionaries = {
         get chainMismatch() {
           return `Your wallet is on another network. Switch to ${networkName()} and use Resume.`;
         },
+        otherAccount: "This deployment was started by the account {account}, and your wallet is not using it. Select that account and use Resume; nothing was sent.",
         communityIdTaken:
           "The contracts of this deployment were built for a community number that appears to belong to another one: it seems another community registered with it first. This attempt moved no role or money. Use \"Resume\" first, in case the network answered with old data. Only if it says the same again, use \"Start over\" to deploy every layer again, and send no money to these contracts.",
         chainEvents: "The network node did not serve the events this search needs. The details name the variable to set.",
