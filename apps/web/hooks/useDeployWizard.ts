@@ -122,7 +122,7 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
     return initial;
   }, [address, chainId]);
 
-  const runPreflight = useCallback(async () => {
+  const runPreflight = useCallback(async (resuming?: DeploymentWizardSession) => {
     if (!publicClient) {
       log("Skipping preflight: publicClient not available yet");
       return null;
@@ -152,7 +152,8 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
       chainId: effectiveWalletChainId,
       supportedChainIds,
       sharedInfra,
-      funding
+      funding,
+      stackDeployed: resuming?.steps.some((step) => step.key === "DEPLOY_STACK" && step.status === "succeeded")
     });
 
     setPreflight(assessment);
@@ -316,7 +317,7 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
       saveSession(active);
       log("Session set before preflight so deployment screen shows immediately");
 
-      const assessment = await runPreflight();
+      const assessment = await runPreflight(active);
       if (!assessment) {
         log("Stopping deploy: preflight did not return an assessment");
         return;

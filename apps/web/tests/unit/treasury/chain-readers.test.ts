@@ -74,7 +74,7 @@ describe("createPreflightChain projection reads", () => {
       [`${PC}:getUint256`]: 7n,
     });
     const chain = createPreflightChain(c as never, ADAPTER, GUARD);
-    expect(await chain.balanceOf!(USDC)).toBe(1000n);
+    expect(await chain.balanceOf(USDC)).toBe(1000n);
     expect(await chain.windowPolicy!(USDC)).toEqual({ abs: 7n, bps: 7n });
   });
 });

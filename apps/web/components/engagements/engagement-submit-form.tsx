@@ -57,7 +57,6 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, 
   const engagementsAddress = fixed?.engagements ?? modules?.engagementsManager;
   const eligibility = useSubmitEligibility({
     engagements: engagementsAddress,
-    registry: modules?.valuableActionRegistry,
     participant: address,
     typeId: Number(typeId),
     refreshKey: submission

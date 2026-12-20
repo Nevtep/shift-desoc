@@ -10,7 +10,6 @@ import {
   resolveAuthorityMode,
   adminManagedHandoffInstructions,
   deploySharedInfraIfMissing,
-  loadDeploymentFile,
   readVotingTimes,
   registerAndConfigureCommunity,
   saveDeploymentFile,
@@ -21,14 +20,6 @@ const { ethers, network } = hre;
 type TxOverrides = {
   maxFeePerGas?: bigint;
   maxPriorityFeePerGas?: bigint;
-};
-
-type FactoryInfra = {
-  governanceLayerFactory: string;
-  verificationLayerFactory: string;
-  economicLayerFactory: string;
-  commerceLayerFactory: string;
-  coordinationLayerFactory: string;
 };
 
 type TxResponseLike = {
@@ -197,59 +188,6 @@ async function getCreationCode(contractName: string): Promise<string> {
   return factory.bytecode;
 }
 
-async function isDeployedContract(address: string | undefined): Promise<boolean> {
-  if (!address || address === ethers.ZeroAddress) return false;
-  const code = await readWithProgress(`getCode ${address}`, () => ethers.provider.getCode(address));
-  return code !== "0x";
-}
-
-async function ensureFactoryInfra(deployerAddress: string, txOverrides: TxOverrides): Promise<FactoryInfra> {
-  const existing = loadDeploymentFile(network.name);
-  const existingAddresses = existing?.addresses ?? {};
-
-  const reusable: Partial<FactoryInfra> = {
-    governanceLayerFactory: existingAddresses.governanceLayerFactory,
-    verificationLayerFactory: existingAddresses.verificationLayerFactory,
-    economicLayerFactory: existingAddresses.economicLayerFactory,
-    commerceLayerFactory: existingAddresses.commerceLayerFactory,
-    coordinationLayerFactory: existingAddresses.coordinationLayerFactory,
-  };
-
-  if (!(await isDeployedContract(reusable.governanceLayerFactory))) {
-    reusable.governanceLayerFactory = await (await deploy<any>("GovernanceLayerFactory", txOverrides)).getAddress();
-  }
-  if (!(await isDeployedContract(reusable.verificationLayerFactory))) {
-    reusable.verificationLayerFactory = await (await deploy<any>("VerificationLayerFactory", txOverrides)).getAddress();
-  }
-  if (!(await isDeployedContract(reusable.economicLayerFactory))) {
-    reusable.economicLayerFactory = await (await deploy<any>("EconomicLayerFactory", txOverrides)).getAddress();
-  }
-  if (!(await isDeployedContract(reusable.commerceLayerFactory))) {
-    reusable.commerceLayerFactory = await (await deploy<any>("CommerceLayerFactory", txOverrides)).getAddress();
-  }
-  if (!(await isDeployedContract(reusable.coordinationLayerFactory))) {
-    reusable.coordinationLayerFactory = await (await deploy<any>("CoordinationLayerFactory", txOverrides)).getAddress();
-  }
-
-  const resolved = reusable as FactoryInfra;
-  const startBlock = existing?.startBlock ?? await ethers.provider.getBlockNumber();
-
-  saveDeploymentFile({
-    network: network.name,
-    timestamp: new Date().toISOString(),
-    deployer: deployerAddress,
-    communityId: existing?.communityId,
-    addresses: {
-      ...existingAddresses,
-      ...resolved,
-    },
-    configuration: existing?.configuration,
-    startBlock,
-  });
-
-  return resolved;
-}
-
 async function main() {
   console.log(`[deploy] starting factory community stack deploy on network=${network.name}`);
   const startBlock = await readWithProgress("provider.getBlockNumber() before factory deploy", () => ethers.provider.getBlockNumber());
@@ -301,12 +239,11 @@ async function main() {
   const accessManager = await deploy<any>("ShiftAccessManager", txOverrides, deployer.address);
   const accessManagerAddress = await accessManager.getAddress();
 
-  const factoryInfra = await ensureFactoryInfra(deployer.address, txOverrides);
-  const governanceFactory = await ethers.getContractAt("GovernanceLayerFactory", factoryInfra.governanceLayerFactory);
-  const verificationFactory = await ethers.getContractAt("VerificationLayerFactory", factoryInfra.verificationLayerFactory);
-  const economicFactory = await ethers.getContractAt("EconomicLayerFactory", factoryInfra.economicLayerFactory);
-  const commerceFactory = await ethers.getContractAt("CommerceLayerFactory", factoryInfra.commerceLayerFactory);
-  const coordinationFactory = await ethers.getContractAt("CoordinationLayerFactory", factoryInfra.coordinationLayerFactory);
+  const governanceFactory = await ethers.getContractAt("GovernanceLayerFactory", shared.governanceLayerFactory);
+  const verificationFactory = await ethers.getContractAt("VerificationLayerFactory", shared.verificationLayerFactory);
+  const economicFactory = await ethers.getContractAt("EconomicLayerFactory", shared.economicLayerFactory);
+  const commerceFactory = await ethers.getContractAt("CommerceLayerFactory", shared.commerceLayerFactory);
+  const coordinationFactory = await ethers.getContractAt("CoordinationLayerFactory", shared.coordinationLayerFactory);
 
   const governanceCreationCodes = [
     await getCreationCode("MembershipTokenERC20Votes"),
@@ -537,7 +474,6 @@ async function main() {
   const currentBlock = await readWithProgress("provider.getBlockNumber() after factory deploy", () => ethers.provider.getBlockNumber());
   const deploymentAddresses = {
     ...addresses,
-    ...factoryInfra,
   };
 
   saveDeploymentFile({

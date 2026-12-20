@@ -13,8 +13,8 @@ export type PreflightChain = {
   windowStatus(token: Address): Promise<WindowStatusRaw>;
   /** `TreasuryPolicyGuard.isPaused()`. */
   isPaused(): Promise<boolean>;
-  /** Safe balance of the token. Needed to project the per-tx cap and the cap of a new window after earlier spends. */
-  balanceOf?(token: Address): Promise<bigint>;
+  /** Safe balance of the token: what it can pay, and the base of the per-tx cap and of the cap of a new window. */
+  balanceOf(token: Address): Promise<bigint>;
   /** Window cap policy the guard applies when it baselines a window: the absolute cap (wins when > 0) and the bps of the balance. */
   windowPolicy?(token: Address): Promise<{ abs: bigint; bps: bigint }>;
 };
@@ -32,7 +32,7 @@ export type PreflightRow = {
   };
 };
 
-export type RowCode = "OK" | "PAUSED" | "WINDOW_EXCEEDED" | "UNAVAILABLE" | (string & {});
+export type RowCode = "OK" | "PAUSED" | "WINDOW_EXCEEDED" | "INSUFFICIENT_BALANCE" | "UNAVAILABLE" | (string & {});
 
 export type RowResult = {
   ok: boolean;
@@ -118,7 +118,6 @@ async function evaluateRow(
   let balance: bigint | null = null;
   const projectedBalance = async (): Promise<bigint> => {
     if (balance !== null) return balance;
-    if (!chain.balanceOf) throw new Error("balance unavailable");
     const current = await chain.balanceOf(spend.token);
     balance = current > left ? current - left : 0n;
     return balance;
@@ -157,5 +156,7 @@ async function evaluateRow(
     if (code === "OK" && before + spend.amount > cap) code = "WINDOW_EXCEEDED";
     window = { ...window, remaining: cap > before ? cap - before : 0n };
   }
+  // With the limits off nothing above looks at the balance, but a transfer of more than the Safe holds fails.
+  if (code === "OK" && !spend.staysInSafe && spend.amount > (await projectedBalance())) code = "INSUFFICIENT_BALANCE";
   return { ok: code === "OK", code, perTx, window, pendingSimulated };
 }

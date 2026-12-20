@@ -3,6 +3,7 @@ import path from "path";
 import hre from "hardhat";
 import { Roles } from "../roles";
 import { accessRoleId, roleWiringPlan } from "./access-matrix";
+import { runsCompiledCode } from "./compiled-code";
 import {
   MODULE_ROLE_HOLDERS,
   assertAccessWiring,
@@ -616,6 +617,38 @@ async function isUsableSharedInfra(addresses: Partial<SharedInfra>): Promise<boo
   }
 }
 
+/** The layer factories of the shared infra and their contracts. */
+export const LAYER_FACTORIES = {
+  governanceLayerFactory: "GovernanceLayerFactory",
+  verificationLayerFactory: "VerificationLayerFactory",
+  economicLayerFactory: "EconomicLayerFactory",
+  commerceLayerFactory: "CommerceLayerFactory",
+  coordinationLayerFactory: "CoordinationLayerFactory",
+} as const satisfies Partial<Record<keyof SharedInfra, string>>;
+
+export type LayerFactoryAddresses = Pick<SharedInfra, keyof typeof LAYER_FACTORIES>;
+
+/**
+ * SHI-337: a recorded factory from before a change of its code reverts in the middle of a community deploy. All of them
+ * are compared first, and only the outdated ones are deployed again: the factories hold no community state.
+ */
+export async function replaceOutdatedLayerFactories(
+  recorded: LayerFactoryAddresses,
+): Promise<{ addresses: LayerFactoryAddresses; replaced: Array<keyof LayerFactoryAddresses> }> {
+  const replaced: Array<keyof LayerFactoryAddresses> = [];
+  for (const key of Object.keys(LAYER_FACTORIES) as Array<keyof LayerFactoryAddresses>) {
+    const current = await readWithProgress(`compare ${LAYER_FACTORIES[key]} code`, () => runsCompiledCode(LAYER_FACTORIES[key], recorded[key]));
+    if (!current) replaced.push(key);
+  }
+  const addresses = { ...recorded };
+  if (replaced.length > 0) await syncDeploymentSignerNonce();
+  for (const key of replaced) {
+    console.warn(`⚠️ The recorded ${LAYER_FACTORIES[key]} (${recorded[key]}) does not run the current code. Deploying it again.`);
+    addresses[key] = await (await deploy<unknown>(LAYER_FACTORIES[key])).getAddress();
+  }
+  return { addresses, replaced };
+}
+
 export async function deploySharedInfraIfMissing(): Promise<SharedInfra> {
   const net = networkName();
   assertStrictStagingMode(net);
@@ -635,16 +668,22 @@ export async function deploySharedInfraIfMissing(): Promise<SharedInfra> {
   console.log(`[shared] checking reusable shared infra for network=${net}`);
   if (!forceRedeploySharedInfra && await isUsableSharedInfra(existingShared)) {
     console.log("[shared] reusing existing shared infra from deployment file");
-    return {
-      paramController: existingShared.paramController!,
-      communityRegistry: existingShared.communityRegistry!,
-      bootstrapCoordinator: existingShared.bootstrapCoordinator!,
-      governanceLayerFactory: existingShared.governanceLayerFactory!,
-      verificationLayerFactory: existingShared.verificationLayerFactory!,
-      economicLayerFactory: existingShared.economicLayerFactory!,
-      commerceLayerFactory: existingShared.commerceLayerFactory!,
-      coordinationLayerFactory: existingShared.coordinationLayerFactory!,
-    };
+    const recorded = existingShared as SharedInfra;
+    const { addresses, replaced } = await replaceOutdatedLayerFactories({
+      governanceLayerFactory: recorded.governanceLayerFactory,
+      verificationLayerFactory: recorded.verificationLayerFactory,
+      economicLayerFactory: recorded.economicLayerFactory,
+      commerceLayerFactory: recorded.commerceLayerFactory,
+      coordinationLayerFactory: recorded.coordinationLayerFactory,
+    });
+    if (replaced.length > 0) {
+      saveDeploymentFile({ ...existing!, timestamp: new Date().toISOString(), addresses: { ...existing!.addresses, ...addresses } }, net);
+      console.warn(
+        "⚠️ Update the layer factory addresses of the Manager's deploy wizard (NEXT_PUBLIC_*_LAYER_FACTORY):\n" +
+          replaced.map((key) => `   ${LAYER_FACTORIES[key]}=${addresses[key]}`).join("\n"),
+      );
+    }
+    return { ...recorded, ...addresses };
   }
 
   console.log(forceRedeploySharedInfra ? "[shared] force redeploy enabled" : "[shared] deploying shared infra");
@@ -1974,15 +2013,14 @@ export async function handoffCommunityToGovernance(
     await dropTimelockRoles(addresses, signer, false, txOverrides);
     return;
   }
-  // Before ADMIN is given up: nobody but governance can revoke it afterwards.
-  await revokeDeployerMinter(accessManager, deployer, txOverrides);
-
   if ((await membershipToken.totalSupply()) === 0n) {
     throw new Error(
       "Refusing governance handoff: MembershipToken totalSupply is 0, so the founder has no voting power. " +
         "Mint founder power first (INITIAL_MEMBERSHIP_TOKENS > 0), then run the handoff.",
     );
   }
+  // Before ADMIN is given up: nobody but governance can revoke it afterwards.
+  await revokeDeployerMinter(accessManager, deployer, txOverrides);
 
   // SHI-245 S6/S7: the Safe goes to the Timelock while the deployer is still its owner and AccessManager admin.
   if (addresses.treasurySafe && addresses.treasuryGuard) {

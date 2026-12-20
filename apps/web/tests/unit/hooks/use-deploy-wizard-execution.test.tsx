@@ -1,6 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { usePublicClient } from "wagmi";
+
 import { useDeployWizard } from "../../../hooks/useDeployWizard";
 import { applyAuthorityModeToSteps, createInitialSession, transitionStep } from "../../../lib/deploy/wizard-machine";
 import { mockWagmiHooks, TestWrapper } from "../utils";
@@ -536,6 +538,45 @@ describe("useDeployWizard execution flow", () => {
 
       expect((result.current.session as any)?.bootstrapCoordinator).toBe(ORIGINAL);
     });
+  });
+});
+
+describe("SHI-337: outdated layer factories", () => {
+  const client = usePublicClient() as unknown as { getBytecode: (args: { address: string }) => Promise<string> };
+  const current = client.getBytecode;
+  afterEach(() => {
+    client.getBytecode = current;
+    window.localStorage.clear();
+  });
+
+  it("runs no step of a new deploy, and lets one with its contracts already deployed continue", async () => {
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    window.localStorage.clear();
+    client.getBytecode = async () => "0x1234";
+    const ran: string[] = [];
+    const { result } = renderHook(
+      () =>
+        useDeployWizard({
+          stepExecutor: async (step) => {
+            ran.push(step);
+            throw new Error("stop here");
+          }
+        }),
+      { wrapper: TestWrapper }
+    );
+    await act(() => result.current.run(validConfig()));
+    expect(result.current.session?.status).toBe("preflight-blocked");
+    expect(ran).toEqual([]);
+
+    const started = createInitialSession("0xabc1230000000000000000000000000000000000", 84532);
+    let steps = started.steps;
+    for (const { key } of started.steps) {
+      steps = transitionStep(steps, key, "succeeded");
+      if (key === "DEPLOY_STACK") break;
+    }
+    await act(() => result.current.run(validConfig(), { ...started, communityId: 77, steps }));
+    expect(ran).toHaveLength(1);
+    expect(ran[0]).not.toBe("DEPLOY_STACK");
   });
 });
 

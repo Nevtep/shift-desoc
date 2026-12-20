@@ -40,7 +40,7 @@ vi.mock("../../../hooks/useCommunityModules", async () => {
     useCommunityModules: () => ({
       modules: {
         engagementsManager: "0x0000000000000000000000000000000000000008",
-        valuableActionRegistry: "0x0000000000000000000000000000000000000007"
+        valuableActionRegistry: "0x0000000000000000000000000000000000000018"
       },
       isLoading: false,
       isFetching: false,
@@ -203,6 +203,46 @@ describe("EngagementSubmitForm", () => {
         "href",
         "/engagements/84532%3A50"
       );
+    });
+  });
+
+  describe("SHI-337: the limit of open engagements comes from the registry of the contract that receives the work", () => {
+    const ENGAGEMENTS = "0x0000000000000000000000000000000000000008";
+    const PINNED = "0x0000000000000000000000000000000000000009";
+    const registryOf: Record<string, string> = {
+      [ENGAGEMENTS]: "0x0000000000000000000000000000000000000018",
+      [PINNED]: "0x0000000000000000000000000000000000000019"
+    };
+    const limits: Record<string, bigint> = { [registryOf[ENGAGEMENTS]]: 1n, [registryOf[PINNED]]: 2n };
+    const withOpenEngagements = (open: bigint) => {
+      const chain = juryChain({ activeEngagementCounts: open });
+      const read = chain.readContract.getMockImplementation()!;
+      chain.readContract.mockImplementation(async (request) => {
+        if (request.functionName === "actionRegistry") return registryOf[request.address];
+        const value = await read(request);
+        return request.functionName === "getValuableAction" ? { ...(value as object), maxConcurrent: limits[request.address] } : value;
+      });
+      h.client = chain;
+    };
+    const fixed = { communityId: 7, typeId: 3, engagements: PINNED } as const;
+
+    it("replaced modules do not stop work the offer's own contract accepts", async () => {
+      mockWagmiHooks({ connected: true });
+      withOpenEngagements(1n);
+      const { unmount } = renderWithProviders(<EngagementSubmitForm />);
+      expect(await screen.findByText(/1.*1/, { selector: "[role=status]" })).toBeInTheDocument();
+      unmount();
+      renderWithProviders(<EngagementSubmitForm fixed={fixed} />);
+      await ready();
+      expect(screen.queryByText(/1.*1/, { selector: "[role=status]" })).toBeNull();
+    });
+
+    it("the offer's own limit still stops it", async () => {
+      mockWagmiHooks({ connected: true });
+      withOpenEngagements(2n);
+      renderWithProviders(<EngagementSubmitForm fixed={fixed} />);
+      expect(await screen.findByText(/2.*2/, { selector: "[role=status]" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Submit engagement/i })).toBeDisabled();
     });
   });
 

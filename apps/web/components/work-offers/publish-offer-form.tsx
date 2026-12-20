@@ -75,7 +75,7 @@ function OfferForm({ communityId, moduleAddress, context, isMember, onPublished 
   const catalog = useValuableActionCatalog(communityId);
   const actions = catalog.items.filter((item) => item.isActive);
   const readAllowance = useReadAllowance();
-  const prepareTreasuryOffer = usePrepareTreasuryOffer(communityId);
+  const treasuryOffer = usePrepareTreasuryOffer(communityId);
 
   const [chosenPayer, setPayer] = useState<Payer>("me");
   // Only members can pay themselves
@@ -95,6 +95,7 @@ function OfferForm({ communityId, moduleAddress, context, isMember, onPublished 
     setValues((previous) => ({ ...previous, ...patch }));
     setOutcome(null);
   };
+  const treasuryNotGoverned = payer === "treasury" && treasuryOffer.status === "notGoverned";
   const money = (amount: bigint) => formatAmount(amount, currency.decimals, currency.symbol);
   const amount = parseTokenAmount(values.amount, currency.decimals);
   const errors = validate(values, { amount, decimals: currency.decimals, balance: payer === "me" ? currency.balance : null, funder: payer === "me" ? account : undefined });
@@ -128,9 +129,9 @@ function OfferForm({ communityId, moduleAddress, context, isMember, onPublished 
   }
 
   async function proposeTreasury(terms: Omit<PublishTerms, "descriptionUri">): Promise<Outcome> {
-    if (!prepareTreasuryOffer) return { kind: "error", text: t.treasuryUnavailable };
+    if (treasuryOffer.status !== "ready") return { kind: "error", text: t.treasuryUnavailable };
     setProgress(t.checking);
-    const prepared = await prepareTreasuryOffer({
+    const prepared = await treasuryOffer.prepare({
       moduleAddress,
       terms,
       upload: storeDescription,
@@ -256,6 +257,8 @@ function OfferForm({ communityId, moduleAddress, context, isMember, onPublished 
 
       {payer === "me" ? (
         <Notes lines={[t.reviewPeriod, t.twoSignatures]} />
+      ) : treasuryNotGoverned ? (
+        <p role="alert">{t.treasuryNotGoverned}</p>
       ) : (
         <Notes
           lines={[
@@ -267,7 +270,7 @@ function OfferForm({ communityId, moduleAddress, context, isMember, onPublished 
         />
       )}
 
-      <Button type="submit" className="w-full sm:w-auto" busy={progress !== null} disabled={!account}>
+      <Button type="submit" className="w-full sm:w-auto" busy={progress !== null} disabled={!account || treasuryNotGoverned}>
         {payer === "me" ? t.submitMember : t.submitTreasury}
       </Button>
       {progress ? <p role="status">{progress}</p> : null}

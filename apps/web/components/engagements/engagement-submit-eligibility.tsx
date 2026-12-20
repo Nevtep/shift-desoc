@@ -9,26 +9,26 @@ import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 /**
  * Reads the participant's cooldown and active engagement count for the action and mirrors the contract's
- * checks. Best effort: when a read fails nothing is claimed and the contract remains the authority.
+ * checks, with the limit of the registry that Engagements itself uses (a replaced one may differ). Best effort: when a read fails nothing is claimed and the contract remains the authority.
  */
 export function useSubmitEligibility(params: {
   engagements?: `0x${string}`;
-  registry?: `0x${string}`;
   participant?: `0x${string}`;
   typeId: number;
   refreshKey?: unknown;
 }): SubmitEligibility | null {
-  const { engagements, registry, participant, typeId, refreshKey } = params;
+  const { engagements, participant, typeId, refreshKey } = params;
   const publicClient = usePublicClient();
   const [result, setResult] = useState<SubmitEligibility | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setResult(null);
-    if (!publicClient || !engagements || !registry || !participant || !Number.isFinite(typeId) || typeId <= 0) return;
+    if (!publicClient || !engagements || !participant || !Number.isFinite(typeId) || typeId <= 0) return;
     (async () => {
       try {
         const id = BigInt(typeId);
+        const registry = (await publicClient.readContract({ address: engagements, abi: COMMUNITY_MODULE_ABIS.engagements, functionName: "actionRegistry" } as any)) as `0x${string}`;
         const [nextAllowed, active, action, block] = await Promise.all([
           publicClient.readContract({ address: engagements, abi: COMMUNITY_MODULE_ABIS.engagements, functionName: "getParticipantCooldown", args: [participant, id] } as any),
           publicClient.readContract({ address: engagements, abi: COMMUNITY_MODULE_ABIS.engagements, functionName: "activeEngagementCounts", args: [participant, id] } as any),
@@ -52,7 +52,7 @@ export function useSubmitEligibility(params: {
     return () => {
       cancelled = true;
     };
-  }, [engagements, participant, publicClient, refreshKey, registry, typeId]);
+  }, [engagements, participant, publicClient, refreshKey, typeId]);
 
   return result;
 }

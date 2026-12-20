@@ -6,6 +6,7 @@ import { erc20Abi, type Address } from "viem";
 import { useAccount, useChainId, usePublicClient } from "wagmi";
 
 import { createPreflightChain, createSafeWrapReader, readWindowSeconds, type ReadClient } from "../lib/treasury/chain-readers";
+import { isGovernedBy } from "../lib/treasury/custody";
 import type { PublishTerms } from "../lib/work-offers/calls";
 import { prepareTreasuryOffer, readPublishContext } from "../lib/work-offers/publish";
 import { useCommunityModules } from "./useCommunityModules";
@@ -56,8 +57,15 @@ export type PrepareTreasuryOfferInput = {
   summaries: { approve: string; publish: string };
 };
 
-/** Checks the treasury's rules and builds the proposal; null until the treasury's contracts are known. */
-export function usePrepareTreasuryOffer(communityId: number) {
+export type TreasuryOfferPreparation =
+  | { status: "ready"; prepare: (input: PrepareTreasuryOfferInput) => ReturnType<typeof prepareTreasuryOffer> }
+  /** The Safe does not obey the Timelock alone, so no proposal can move its money (admin-managed communities). */
+  | { status: "notGoverned" }
+  /** The treasury's contracts are not known. */
+  | { status: "unavailable" };
+
+/** Checks the treasury's rules and builds the proposal, which only the Timelock's signature executes. */
+export function usePrepareTreasuryOffer(communityId: number): TreasuryOfferPreparation {
   const chainId = useChainId();
   const client = usePublicClient() as unknown as ReadClient | undefined;
   const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
@@ -65,9 +73,12 @@ export function usePrepareTreasuryOffer(communityId: number) {
   const timelock = address(modules?.timelock);
   const adapter = address(modules?.treasuryAdapter);
   const paramController = address(modules?.paramController);
-  const guard = address(useTreasuryCustody({ safe, adapter }).data?.policyGuard);
-  if (!client || !safe || !timelock || !adapter || !guard) return null;
-  return async (input: PrepareTreasuryOfferInput) =>
+  const custody = useTreasuryCustody({ safe, adapter }).data;
+  const guard = address(custody?.policyGuard);
+  const governed = custody && timelock ? isGovernedBy(custody, timelock) : null;
+  if (governed === false) return { status: "notGoverned" };
+  if (!client || !safe || !timelock || !adapter || !guard || governed === null) return { status: "unavailable" };
+  const prepare = async (input: PrepareTreasuryOfferInput) =>
     prepareTreasuryOffer({
       ...input,
       chain: createPreflightChain(client, adapter, guard),
@@ -75,4 +86,5 @@ export function usePrepareTreasuryOffer(communityId: number) {
       now: Math.floor(Date.now() / 1000),
       windowSeconds: paramController ? await readWindowSeconds(client, { guard, paramController, communityId }) : null,
     });
+  return { status: "ready", prepare };
 }

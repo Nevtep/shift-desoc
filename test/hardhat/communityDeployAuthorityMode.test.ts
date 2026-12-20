@@ -2,6 +2,7 @@ import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
 import { deployMockVrfWrapper } from "../../scripts/hardhat/local-vrf-wrapper";
 import { expect } from "chai";
 import hre from "hardhat";
+import { Roles } from "../../scripts/roles";
 import {
   CommunityDeployConfig,
   CommunityStackAddresses,
@@ -162,6 +163,9 @@ describe("Community deploy authority mode (SHI-232)", function () {
     it("can be handed off later: refuses with zero supply, succeeds after founder mint", async function () {
       const { communityId, addresses, config, deployer } = await deployFresh({ initialMembershipTokens: 0n });
       await wireCommunityRoles(communityId, addresses, config);
+      const { accessManager } = await authority(addresses, deployer);
+      await (await accessManager.grantRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer, 0)).wait();
+      const sent = await ethers.provider.getTransactionCount(deployer);
 
       let error: unknown;
       try {
@@ -171,6 +175,8 @@ describe("Community deploy authority mode (SHI-232)", function () {
       }
       expect(String(error)).to.match(/founder|totalSupply|voting power/i);
       expect((await authority(addresses, deployer)).deployerAdmin).to.equal(true);
+      expect(await ethers.provider.getTransactionCount(deployer), "refused before any transaction (SHI-337)").to.equal(sent);
+      expect((await accessManager.hasRole(Roles.MEMBERSHIP_TOKEN_MINTER_ROLE, deployer))[0], "the deployer can still mint").to.equal(true);
 
       await mintFounderTokens(addresses, config.founderAddress, FOUNDER_TOKENS);
       await handoffCommunityToGovernance(addresses, communityId);
