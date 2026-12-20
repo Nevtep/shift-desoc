@@ -1,4 +1,5 @@
 import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
+import { deployMockVrfWrapper } from "../../scripts/hardhat/local-vrf-wrapper";
 import { expect } from "chai";
 import hre from "hardhat";
 import {
@@ -41,6 +42,7 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
       ...defaultCommunityDeployConfig(deployer.address),
       communityName: "Safe Community",
       treasuryStableToken: await deployStableToken(deployer),
+      juryVrfWrapper: await deployMockVrfWrapper(deployer),
       supportedTokens: [deployer.address],
       safeInfra,
       ...overrides,
@@ -271,7 +273,7 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
 
   it("refuses mainnet and unknown chains without constants for the Safe flow", async function () {
     const [deployer] = await ethers.getSigners();
-    const config: CommunityDeployConfig = { ...defaultCommunityDeployConfig(deployer.address), treasuryStableToken: await deployStableToken(deployer), supportedTokens: [deployer.address] };
+    const config: CommunityDeployConfig = { ...defaultCommunityDeployConfig(deployer.address), treasuryStableToken: await deployStableToken(deployer), juryVrfWrapper: await deployMockVrfWrapper(deployer), supportedTokens: [deployer.address] };
     let error: unknown;
     try {
       await deployCommunityStack(config); // hardhat chain 31337: no canonical constants and no override

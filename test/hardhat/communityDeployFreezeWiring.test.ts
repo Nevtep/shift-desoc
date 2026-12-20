@@ -1,4 +1,5 @@
 import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
+import { deployMockVrfWrapper } from "../../scripts/hardhat/local-vrf-wrapper";
 import { expect } from "chai";
 import hre from "hardhat";
 import {
@@ -27,6 +28,7 @@ describe("Community deploy freeze wiring", function () {
       allowLegacyEoaTreasury: true,
       treasuryVault: deployer.address,
       treasuryStableToken: await deployStableToken(deployer),
+      juryVrfWrapper: await deployMockVrfWrapper(deployer),
       supportedTokens: [deployer.address],
       ...overrides,
     };

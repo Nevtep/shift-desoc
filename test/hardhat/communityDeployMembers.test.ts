@@ -1,4 +1,5 @@
 import { deployStableToken } from "../../scripts/hardhat/local-stable-token";
+import { deployMockVrfWrapper } from "../../scripts/hardhat/local-vrf-wrapper";
 import { expect } from "chai";
 import hre from "hardhat";
 import {
@@ -28,6 +29,7 @@ describe("Community deploy member SBT (SHI-236)", function () {
       communityName: "Member SBT Community",
       treasuryVault: deployer.address,
       treasuryStableToken: await deployStableToken(deployer),
+      juryVrfWrapper: await deployMockVrfWrapper(deployer),
       supportedTokens: [deployer.address],
       allowLegacyEoaTreasury: true,
       ...overrides,
@@ -108,13 +110,14 @@ describe("Community member backfill (SHI-236)", function () {
       communityName: "Backfill Community",
       treasuryVault: deployer.address,
       treasuryStableToken: await deployStableToken(deployer),
+      juryVrfWrapper: await deployMockVrfWrapper(deployer),
       supportedTokens: [deployer.address],
       allowLegacyEoaTreasury: true,
       initialMembershipTokens: FOUNDER_TOKENS,
     };
     const { communityId, addresses: deployed } = await deployCommunityStack(config);
-    // Simulate a community deployed before SHI-236 (so without MembershipInvites or WorkOffers either): handoff without member bootstrap.
-    const addresses = { ...deployed, membershipInvites: "", workOffers: "" };
+    // Simulate a community deployed before SHI-236 (so without MembershipInvites, WorkOffers or JuryRandomness either): handoff without member bootstrap.
+    const addresses = { ...deployed, membershipInvites: "", workOffers: "", juryRandomness: "" };
     await mintFounderTokens(addresses, deployer.address, FOUNDER_TOKENS);
     await handoffCommunityToGovernance(addresses, communityId);
     void communityId;

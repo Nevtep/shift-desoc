@@ -21,6 +21,8 @@
     "COMMERCE_DISPUTES_RESOLVER_ROLE": 20,
     "REVENUE_ROUTER_SANCTIONS_ROLE": 21,
     "INVESTOR_APPROVAL_OBJECTION_ROLE": 22,
+    "JURY_RANDOMNESS_CALLER_ROLE": 23,
+    "ENGAGEMENTS_JURY_ASSIGNER_ROLE": 24,
     "VPT_ELECTION_POWER_ROLE": 1001
   },
   "entries": [
@@ -69,7 +71,24 @@
       "role": "ADMIN",
       "signatures": [
         "updateContracts(address,address)",
-        "setVerificationAction(uint256)"
+        "setVerificationAction(uint256)",
+        "setJuryRandomness(address)"
+      ]
+    },
+    {
+      "target": "engagements",
+      "contract": "Engagements",
+      "role": "ENGAGEMENTS_JURY_ASSIGNER_ROLE",
+      "signatures": [
+        "assignJury(uint256,uint256)"
+      ]
+    },
+    {
+      "target": "juryRandomness",
+      "contract": "JuryRandomness",
+      "role": "JURY_RANDOMNESS_CALLER_ROLE",
+      "signatures": [
+        "request(uint256,uint256)"
       ]
     },
     {
@@ -91,9 +110,9 @@
       "contract": "VerifierManager",
       "role": "VERIFIER_MANAGER_CALLER_ROLE",
       "signatures": [
-        "selectJurors(uint256,uint256,uint256,bool,address)",
+        "freezeJury(uint256,uint256,address[])",
         "reportFraud(uint256,address[],string)",
-        "selectJurorsExcluding(uint256,uint256,uint256,bool,address[])"
+        "drawJury(uint256,uint256)"
       ]
     },
     {

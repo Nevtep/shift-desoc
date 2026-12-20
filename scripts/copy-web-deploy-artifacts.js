@@ -45,6 +45,7 @@ const SOURCES = [
   "contracts/modules/DraftsManager.sol",
   "contracts/modules/MembershipInvites.sol",
   "contracts/modules/WorkOffers.sol",
+  "contracts/modules/JuryRandomness.sol",
   "contracts/core/ShiftAccessManager.sol",
 ];
 

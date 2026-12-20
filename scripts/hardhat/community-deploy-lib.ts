@@ -3,6 +3,8 @@ import path from "path";
 import hre from "hardhat";
 import { Roles } from "../roles";
 import { accessRoleId, roleWiringPlan } from "./access-matrix";
+import { JuryVrfOverrides, configuredJuryVrf, juryVrfOverridesFromEnv, resolveJuryVrf } from "./jury-vrf";
+import { assertNotMockVrfWrapper } from "./local-vrf-wrapper";
 import {
   SafeInfra,
   assertSafeConfig,
@@ -70,6 +72,8 @@ export type CommunityStackAddresses = SharedInfra & {
   membershipInvites: string;
   /** SHI-337: one-off work paid from escrow; an extension module of the CommunityRegistry. */
   workOffers: string;
+  /** SHI-348: random numbers for the juries; found through Engagements.juryRandomness. */
+  juryRandomness: string;
 };
 
 export type DeploymentJson = {
@@ -96,6 +100,10 @@ export type CommunityDeployConfig = {
   investmentArbitrator?: string;
   /** SHI-337: optional ERC-792 arbitrator for work offers. Unset = none (no offer can be published until one is set). */
   workOffersArbitrator?: string;
+  /** SHI-348: VRF Wrapper other than the one in jury-vrf.json; the local chain always needs it. */
+  juryVrfWrapper?: string;
+  /** SHI-348: blocks to wait before the jury number is revealed, instead of those in jury-vrf.json. */
+  juryVrfConfirmations?: number;
   /**
    * SHI-246: accounts granted TREASURY_GUARDIAN_ROLE (may pause treasury outflows, nothing else).
    * `undefined` = default to the founder; an empty list is valid (no guardian).
@@ -828,6 +836,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   assertStrictStagingMode(networkName());
   // Fail on an invalid authority configuration before spending any gas.
   resolveAuthorityMode(config);
+  const juryVrf = await resolveJuryVrf(ethers.provider, config);
   await syncDeploymentSignerNonce();
   const signer = await getDeploymentSigner();
   const deployer = await signer.getAddress();
@@ -1073,6 +1082,12 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     await sbtPermissions.getAddress(),
     shared.communityRegistry,
   );
+  const juryRandomness = await deploy<any>(
+    "JuryRandomness",
+    accessManagerAddress,
+    juryVrf.wrapper,
+    juryVrf.confirmations,
+  );
 
   const moduleAddresses: CommunityModuleAddresses = {
     accessManager: accessManagerAddress,
@@ -1159,6 +1174,7 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     projectFactory: await projectFactory.getAddress(),
     membershipInvites: await membershipInvites.getAddress(),
     workOffers: await workOffers.getAddress(),
+    juryRandomness: await juryRandomness.getAddress(),
   };
 
   const currentBlock = await ethers.provider.getBlockNumber();
@@ -1336,6 +1352,7 @@ export async function wireCommunityRoles(
   await wireInvestorContracts(addresses, signer, txOverrides, config.investmentArbitrator);
   await wireMembershipInvites(communityId, addresses, signer, txOverrides, grantRole);
   await wireWorkOffers(communityId, addresses, signer, txOverrides, config.workOffersArbitrator);
+  await wireJuryRandomness(addresses, signer, txOverrides, grantRole, config);
 
   // Founder power is minted BEFORE any handoff so governance never takes over a community with zero votes.
   if (config.initialMembershipTokens > 0n) {
@@ -1551,6 +1568,111 @@ async function verifyWorkOffersWiring(
   }
   if (arbitrator && !same(await offers.arbitrator(), arbitrator)) {
     throw new Error("WorkOffers arbitrator differs from WORK_OFFERS_ARBITRATOR");
+  }
+}
+
+type JuryAddresses = Pick<CommunityStackAddresses, "accessManager" | "engagements" | "juryRandomness">;
+
+/**
+ * SHI-348: the deployed provider answers to this community's AccessManager (one per community, so it proves the provider
+ * belongs to it) and asks the Wrapper of this network. A local chain has no settings: any Wrapper is accepted there.
+ */
+async function assertJuryProvider(addresses: JuryAddresses, overrides: JuryVrfOverrides): Promise<void> {
+  if (!addresses.juryRandomness) {
+    throw new Error("JuryRandomness is not deployed for this community (stack predates SHI-348): redeploy the community.");
+  }
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const provider = await ethers.getContractAt("JuryRandomness", addresses.juryRandomness);
+  if (!same(await provider.authority(), addresses.accessManager)) {
+    throw new Error("JuryRandomness belongs to another community: its authority is not this AccessManager");
+  }
+  const chainId = Number((await ethers.provider.getNetwork()).chainId);
+  const expected = configuredJuryVrf(chainId, overrides);
+  if (!expected && chainId !== 31337) throw new Error(`Chain ${chainId} has no Chainlink VRF wrapper`);
+  const wrapper = await provider.wrapper();
+  if (expected && !same(wrapper, expected.wrapper)) {
+    throw new Error(`JuryRandomness uses the VRF wrapper ${wrapper}, expected ${expected.wrapper}`);
+  }
+  if (expected && Number(await provider.confirmations()) !== expected.confirmations) {
+    throw new Error(`JuryRandomness waits ${await provider.confirmations()} confirmations, expected ${expected.confirmations}`);
+  }
+  const code = await ethers.provider.getCode(wrapper);
+  if (code === "0x") throw new Error(`VRF wrapper ${wrapper} has no contract code`);
+  assertNotMockVrfWrapper(chainId, code);
+}
+
+/**
+ * SHI-348: Engagements may ask for the number, JuryRandomness may assign the jury, and Engagements knows its provider.
+ * Until then every submission reverts. Safe to re-run: a setting already in place is not sent again.
+ */
+async function wireJuryRandomness(
+  addresses: CommunityStackAddresses,
+  signer: any,
+  txOverrides: TxOverrides,
+  grantRole: (roleId: bigint, account: string) => Promise<void>,
+  overrides: JuryVrfOverrides,
+): Promise<void> {
+  await assertJuryProvider(addresses, overrides);
+  await grantRole(Roles.JURY_RANDOMNESS_CALLER_ROLE, addresses.engagements);
+  await grantRole(Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE, addresses.juryRandomness);
+  const engagements = await ethers.getContractAt("Engagements", addresses.engagements, signer);
+  if ((await engagements.juryRandomness()).toLowerCase() !== addresses.juryRandomness.toLowerCase()) {
+    await (await engagements.setJuryRandomness(addresses.juryRandomness, txOverrides)).wait();
+  }
+}
+
+const ROLE_HISTORY_CHUNK_BLOCKS = 9_000;
+
+/** Every account that was ever granted one of `roles`. Undefined when the RPC does not serve the history. */
+async function accountsEverGranted(accessManager: any, roles: bigint[], fromBlock: number): Promise<string[] | undefined> {
+  const accounts = new Set<string>();
+  try {
+    const latest = await ethers.provider.getBlockNumber();
+    for (let start = fromBlock; start <= latest; start += ROLE_HISTORY_CHUNK_BLOCKS) {
+      const end = Math.min(start + ROLE_HISTORY_CHUNK_BLOCKS - 1, latest);
+      const events = await accessManager.queryFilter(accessManager.filters.RoleGranted(roles), start, end);
+      for (const event of events) accounts.add(event.args.account);
+    }
+  } catch {
+    return undefined;
+  }
+  return [...accounts];
+}
+
+/** SHI-348: what `wireJuryRandomness` leaves in place, read from the chain, with nobody else holding either role. */
+async function verifyJuryRandomnessWiring(
+  addresses: CommunityStackAddresses,
+  overrides: JuryVrfOverrides = juryVrfOverridesFromEnv(),
+): Promise<void> {
+  await assertJuryProvider(addresses, overrides);
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const engagements = await ethers.getContractAt("Engagements", addresses.engagements);
+  if (!same(await engagements.juryRandomness(), addresses.juryRandomness)) {
+    throw new Error("Engagements does not use JuryRandomness: no work can be submitted");
+  }
+  const accessManager = await ethers.getContractAt("ShiftAccessManager", addresses.accessManager);
+  const expected = [
+    { role: Roles.JURY_RANDOMNESS_CALLER_ROLE, name: "JURY_RANDOMNESS_CALLER_ROLE", holder: addresses.engagements, who: "Engagements" },
+    { role: Roles.ENGAGEMENTS_JURY_ASSIGNER_ROLE, name: "ENGAGEMENTS_JURY_ASSIGNER_ROLE", holder: addresses.juryRandomness, who: "JuryRandomness" },
+  ];
+  const record = loadDeploymentFile();
+  const fromBlock = record && same(record.addresses.accessManager ?? "", addresses.accessManager) ? record.startBlock : undefined;
+  // The record is written when the deploy ends, so the search starts one chunk before it
+  const history = await accountsEverGranted(accessManager, expected.map((e) => e.role), Math.max(0, (fromBlock ?? 0) - ROLE_HISTORY_CHUNK_BLOCKS));
+  if (!history) {
+    console.warn("The RPC does not serve the role history: only the known accounts were checked for the jury roles.");
+  }
+  const signer = (await ethers.getSigners())[0]?.address;
+  const known = Object.values(addresses).filter((value): value is string => typeof value === "string" && ethers.isAddress(value));
+  for (const { role, name, holder, who } of expected) {
+    const [held, delay] = await accessManager.hasRole(role, holder);
+    if (!held || delay !== 0n) throw new Error(`${who} missing ${name}`);
+    for (const account of new Set([...known, ...(signer ? [signer] : []), ...(history ?? [])])) {
+      // A grant that is not active yet counts too: it would become active after the handoff
+      if (!same(account, holder) && (await accessManager.getAccess(role, account))[0] !== 0n) {
+        throw new Error(`${account} holds ${name}, which only ${who} may hold`);
+      }
+    }
   }
 }
 
@@ -1799,6 +1921,8 @@ export async function handoffCommunityToGovernance(addresses: CommunityStackAddr
   else console.warn("No MembershipInvites address in the deployment record: invitations were not checked before the handoff.");
   if (addresses.workOffers) await verifyWorkOffersWiring(communityId, addresses);
   else console.warn("No WorkOffers address in the deployment record: work offers were not checked before the handoff.");
+  if (addresses.juryRandomness) await verifyJuryRandomnessWiring(addresses);
+  else console.warn("No JuryRandomness address in the deployment record: the jury draw was not checked before the handoff.");
 
   // SHI-245 S6/S7: the Safe goes to the Timelock while the deployer is still its owner and AccessManager admin.
   if (addresses.treasurySafe && addresses.treasuryGuard) {
@@ -1874,6 +1998,7 @@ export async function verifyCommunityDeployment(
   commerceArbitrator: string | undefined = process.env.COMMERCE_ARBITRATOR || undefined,
   investmentArbitrator: string | undefined = process.env.INVESTMENT_ARBITRATOR || undefined,
   workOffersArbitrator: string | undefined = process.env.WORK_OFFERS_ARBITRATOR || undefined,
+  juryVrf: JuryVrfOverrides = juryVrfOverridesFromEnv(),
 ): Promise<AuthorityMode> {
   assertStrictStagingMode(networkName());
   const accessManager = await ethers.getContractAt("AccessManager", addresses.accessManager);
@@ -2020,6 +2145,7 @@ export async function verifyCommunityDeployment(
   await verifyInvestorWiring(addresses, accessManager, investmentArbitrator);
   await verifyMembershipInvitesWiring(communityId, addresses);
   await verifyWorkOffersWiring(communityId, addresses, workOffersArbitrator);
+  await verifyJuryRandomnessWiring(addresses, juryVrf);
 
   const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;
 
