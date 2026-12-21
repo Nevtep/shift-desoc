@@ -1,6 +1,6 @@
 import { projectTreasurySafeRegistered } from "../economy/safe-treasury-handlers";
 import { asSavedStep } from "../ponder";
-import { creationBlock, deliverPastEvents, readPastEvents, type PastEvent } from "./catch-up";
+import { catchUpPast, creationBlock, hasCatchUp, pastWithinLimit, type CatchUpPlan } from "./catch-up";
 import { applyModuleAddressUpdate, recordPending } from "./mapping-windows";
 import { proveRegistration, type Proof } from "./module-proof";
 import { moduleKeys } from "./module-keys";
@@ -50,21 +50,34 @@ const otherHolder = async (context: any, input: Registration) => {
  * What the contract said before this registration, for a contract that proved its community (or the ParamController)
  * and that never counted before: once it counted, its logs were indexed. Undefined: no catch-up.
  */
-const catchUp = async (context: any, input: Registration, proof: Proof) => {
+const catchUp = async (context: any, input: Registration, proof: Proof): Promise<{ startBlock: bigint; plan?: CatchUpPlan } | undefined> => {
   const address = input.newAddress.toLowerCase();
   const reads = proof === "proven" || input.moduleKey === moduleKeys.PARAM_CONTROLLER;
   if (!reads || (await everCounted(context.db, address))) return undefined;
   const startBlock = await creationBlock(context, address, input.blockNumber);
   if (startBlock === undefined) return undefined;
-  const read = await readPastEvents(context, { address, moduleKey: input.moduleKey, fromBlock: startBlock, toBlock: input.blockNumber, toLogIndex: input.logIndex });
-  if ("past" in read) return { startBlock, past: read.past };
-  // Too much to read in one event: the contract counts from its registration, and an alert says what was not read
+  if (!hasCatchUp(input.moduleKey)) return { startBlock };
+  const tooFar = pastWithinLimit(startBlock, input.blockNumber);
+  if (tooFar === undefined) {
+    const plan: CatchUpPlan = {
+      chainId: context.network.chainId,
+      address,
+      moduleKey: input.moduleKey,
+      fromBlock: startBlock,
+      toBlock: input.blockNumber,
+      toLogIndex: input.logIndex,
+      txHash: input.txHash,
+      timestamp: input.timestamp,
+    };
+    return { startBlock, plan };
+  }
+  // Too far to read: the contract counts from its registration, and an alert says what was not read
   await writeUnmappedEmitterTelemetry({
     db: context.db,
     chainId: context.network.chainId,
     emitterAddress: address,
     moduleKeyHint: input.moduleKey,
-    eventName: read.skipped,
+    eventName: tooFar,
     blockNumber: input.blockNumber,
     txHash: input.txHash,
     logIndex: input.logIndex,
@@ -77,17 +90,17 @@ const catchUp = async (context: any, input: Registration, proof: Proof) => {
 const confirm = async (context: any, event: any, input: Registration, proof: Proof) => {
   const address = input.newAddress.toLowerCase();
   let startBlock: bigint | undefined;
-  let past: PastEvent[] = [];
+  let plan: CatchUpPlan | undefined;
   if (address !== ZERO) {
     const holder = await otherHolder(context, input);
     if (holder !== undefined) return ignore(context, input, "the contract counts for another community", { holder });
-    ({ startBlock, past } = (await catchUp(context, input, proof)) ?? { past: [] });
+    ({ startBlock, plan } = (await catchUp(context, input, proof)) ?? {});
     // The Safe is set up before its registration: its registration reads its state (SHI-247)
     if (input.moduleKey === moduleKeys.TREASURY_VAULT) await projectTreasurySafeRegistered(context, event, { communityId: input.communityId, safe: input.newAddress });
   }
   await applyModuleAddressUpdate(context, { ...input, startBlock, proof: proof === "proven" ? "proven" : "kept" });
   context.later(async (saved: any) => {
-    await deliverPastEvents(saved, past);
+    if (plan) await catchUpPast(saved, plan); // read and given one range at a time, once these rows are saved
     await checkPending(saved, event, [input.communityId]);
   });
 };

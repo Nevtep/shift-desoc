@@ -1,10 +1,13 @@
 import { decodeEventLog, getAddress, hexToBigInt, toHex, type Hex } from "viem";
 
-import { deliverPastEvent, hasHandler } from "../ponder";
+import { asSavedStep, deliverPastEvent, hasHandler } from "../ponder";
+import { classifyGetLogsError } from "../rpc/get-logs-errors";
 import { parseRpcTuning } from "../rpc/get-logs-range-limit";
+import { countFailure, failuresOf, forgetFailures } from "./catch-up-ledger";
 import { abiOfContract } from "./abis";
 import { contractModuleKeyAllowlists } from "./module-key-allowlists";
 import { moduleKeys } from "./module-keys";
+import { writeUnmappedEmitterTelemetry } from "./unmapped-emitter-telemetry";
 
 /**
  * Catch-up (SHI-359): what a module said before its registration counted. Ponder learns a contract at its registration,
@@ -72,122 +75,200 @@ const contractsOfKey = (moduleKey: string) =>
     .filter(([, keys]) => keys.includes(moduleKey))
     .map(([name]) => ({ name, abi: abiOfContract(name) }));
 
-const textsOf = (error: unknown) => {
-  const texts: string[] = [];
-  for (let cause: any = error; cause; cause = cause.cause) {
-    texts.push(`${cause.name ?? ""} ${cause.code ?? ""} ${cause.status ?? ""} ${cause.details ?? ""} ${cause.message ?? ""}`);
-  }
-  return texts.join(" | ");
+export type CatchUpPlan = {
+  chainId: number;
+  address: string;
+  moduleKey: string;
+  fromBlock: bigint;
+  /** The registration: logs up to it, not including it. */
+  toBlock: bigint;
+  toLogIndex: number;
+  txHash: string;
+  timestamp: Date;
 };
+
+/**
+ * What the catch-up of a contract may cost. `maxRequests` bounds one catch-up (eth_getLogs and eth_getBlockByNumber,
+ * retries included): 5,000 reads the whole block limit at PONDER_RPC_MAX_BLOCK_RANGE 450 (2,880 eth_getLogs) and
+ * about 2,000 blocks with logs, about 6 minutes at 15 requests a second. A failure is asked again `retries` times,
+ * waiting `retryMs`, then twice as long each time (at most 30 s).
+ */
+export const catchUpCosts = () => ({
+  maxRequests: positiveEnv("INDEXER_CATCH_UP_MAX_REQUESTS", 5_000),
+  retries: nonNegativeEnv("INDEXER_CATCH_UP_RETRIES", 5),
+  retryMs: nonNegativeEnv("INDEXER_CATCH_UP_RETRY_MS", 1_000),
+});
+
+const nonNegativeEnv = (name: string, fallback: number) => {
+  const raw = process.env[name];
+  const value = Number(raw);
+  return raw !== undefined && raw.trim() !== "" && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+};
+
+const wait = (ms: number) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve());
 
 /** The limit a node or src/rpc/get-logs-range-limit.ts gives: "Max range: N". */
 const maxRangeOf = (error: unknown): number | undefined => {
-  const found = /Max range: (\d+)/.exec(textsOf(error));
-  return found ? Number(found[1]) : undefined;
+  for (let cause: any = error, depth = 0; cause && depth < 10; cause = cause.cause, depth++) {
+    const found = /Max range: (\d+)/.exec(String(cause.details ?? ""));
+    if (found) return Number(found[1]);
+  }
+  return undefined;
 };
 
-/**
- * A node that is down, slow or rate limiting: thrown, so Ponder reads the event again later. Any other failure of
- * eth_getLogs (a range, a count or a size the node refuses, whatever its wording) is answered by asking less.
- */
-const isNodeDown = (error: unknown) => {
-  const text = textsOf(error);
-  if (/rate|too many requests|\b429\b/i.test(text)) return true;
-  if (/range|more than|results|too (large|big)|size|exceed|limit/i.test(text)) return false;
-  return /timeout|timed out|fetch failed|ECONN|socket|network|HttpRequestError|\b50[234]\b|-32603|internal error/i.test(text);
-};
+class OutOfRequests extends Error {}
+const REFUSED = Symbol("refused");
 
 /**
- * The logs of a contract, asked in ranges no longer than the node allows. A range the node refuses is split in half down
- * to one block; null when the node refuses even one block (no catch-up then, with an alert).
+ * Reads the logs of the contract from `fromBlock` up to its registration and gives each to the handlers of its role, in
+ * order (block, then log), as its own saved event. One range of eth_getLogs at a time: it is read, given and dropped
+ * before the next one, so a contract with many logs never holds more than one range in memory.
+ *
+ * - A range the node refuses (`limit`) is split in half down to one block; a block still refused is skipped.
+ * - A node down, behind or rate limiting (`transient`) is asked again, then the indexer stops (Ponder reads the event
+ *   again): never skipped.
+ * - A node that fails on it (`server`) is asked again, then taken for a refusal.
+ * - A failure nothing explains stops the indexer; after `retries` such stops of the same catch-up (counted outside
+ *   Ponder, src/discovery/catch-up-ledger.ts) it is taken for a refusal.
+ * - Past `maxRequests` it stops, with what it gave.
+ *
+ * A stop of the indexer reverts what this catch-up gave (Ponder goes back to its last checkpoint at the next start), so
+ * a restart reads it again from the start: the cost of one is bounded by `maxRequests`. Skipped blocks and a stop leave
+ * one alert naming the contract.
  */
-const getLogs = async (context: any, address: string, fromBlock: bigint, toBlock: bigint): Promise<any[] | null> => {
-  let span = BigInt(Math.max(parseRpcTuning(process.env).maxBlockRange - 1, 0));
-  const ask = async (from: bigint, to: bigint): Promise<any[] | null> => {
-    try {
-      return ((await context.client.request({
-        method: "eth_getLogs",
-        params: [{ address: getAddress(address), fromBlock: toHex(from), toBlock: toHex(to) }],
-      })) ?? []) as any[];
-    } catch (error) {
-      if (isNodeDown(error)) throw error;
-      const max = maxRangeOf(error);
-      if (max !== undefined && max >= 1 && BigInt(max - 1) < span) span = BigInt(max - 1); // later ranges too
-      if (from === to) return null;
-      const middle = (from + to) / 2n;
-      const first = await ask(from, middle);
-      const second = first === null ? null : await ask(middle + 1n, to);
-      return first === null || second === null ? null : [...first, ...second];
+export const catchUpPast = async (context: any, plan: CatchUpPlan) => {
+  const contracts = contractsOfKey(plan.moduleKey);
+  if (contracts.length === 0) return;
+  const { maxRequests, retries, retryMs } = catchUpCosts();
+  const key = `${plan.chainId}:${plan.address}:${plan.toBlock}:${plan.toLogIndex}`;
+  const earlierStops = await failuresOf(key);
+  let requests = 0;
+
+  const ask = async (method: string, params: unknown[]): Promise<any> => {
+    for (let attempt = 0; ; attempt++) {
+      if (requests >= maxRequests) throw new OutOfRequests();
+      requests += 1;
+      try {
+        return await context.client.request({ method, params });
+      } catch (error) {
+        const failure = classifyGetLogsError(error);
+        if (failure === "limit") return { [REFUSED]: error };
+        if ((failure === "transient" || failure === "server") && attempt < retries) {
+          await wait(Math.min(retryMs * 2 ** attempt, 30_000));
+          continue;
+        }
+        if (failure === "server") return { [REFUSED]: error };
+        if (failure === "unknown" && earlierStops >= retries) return { [REFUSED]: error };
+        if (failure === "unknown") await countFailure(key);
+        throw error;
+      }
     }
   };
-  const logs: any[] = [];
-  for (let from = fromBlock; from <= toBlock; ) {
-    const to = from + span > toBlock ? toBlock : from + span;
-    const part = await ask(from, to);
-    if (part === null) return null;
-    logs.push(...part);
-    from = to + 1n;
-  }
-  return logs;
-};
 
-export type PastEvent = { name: string; event: any };
-export type PastEvents = { past: PastEvent[] } | { skipped: string };
+  let span = BigInt(Math.max(parseRpcTuning(process.env).maxBlockRange - 1, 0));
+  const skipped: bigint[] = [];
+  let reached = plan.fromBlock - 1n; // the last block whose logs were given
 
-/**
- * The logs of `address` from `fromBlock` up to (not including) the log at `toBlock`/`toLogIndex`, as Ponder gives them
- * to the handlers of `moduleKey`. All the reads happen here, before the registration writes anything.
- */
-export const readPastEvents = async (
-  context: any,
-  input: { address: string; moduleKey: string; fromBlock: bigint; toBlock: bigint; toLogIndex: number }
-): Promise<PastEvents> => {
-  if (WITHOUT_CATCH_UP.has(input.moduleKey)) return { past: [] };
-  const contracts = contractsOfKey(input.moduleKey);
-  if (contracts.length === 0) return { past: [] };
-  const maxBlocks = catchUpMaxBlocks();
-  if (input.toBlock - input.fromBlock > maxBlocks) return { skipped: `catch-up skipped: more than ${maxBlocks} blocks` };
-  const logs = await getLogs(context, input.address, input.fromBlock, input.toBlock);
-  if (logs === null) return { skipped: "catch-up skipped: the node refuses the logs of one block" };
-  const before = logs
-    .map((log) => ({ ...log, number: hexToBigInt(log.blockNumber as Hex), index: Number(log.logIndex) }))
-    .filter((log) => log.number < input.toBlock || log.index < input.toLogIndex)
-    .sort((a, b) => (a.number === b.number ? a.index - b.index : a.number < b.number ? -1 : 1));
-
-  // One request for each block with logs: its time, and the sender of each transaction
-  const blocks = new Map<bigint, { timestamp: bigint; hash: string; senders: Map<string, string> }>();
-  const past: PastEvent[] = [];
-  for (const log of before) {
-    for (const { name, abi } of contracts) {
-      let decoded: { eventName: string; args: unknown };
-      try {
-        decoded = decodeEventLog({ abi, data: log.data, topics: log.topics, strict: true }) as any;
-      } catch {
-        continue; // not an event of this contract
-      }
-      if (!hasHandler(`${name}:${decoded.eventName}`)) continue;
-      if (!blocks.has(log.number)) {
-        const block = await context.client.request({ method: "eth_getBlockByNumber", params: [toHex(log.number), true] });
-        if (!block) throw new Error(`The node gave no block ${log.number}`);
-        const senders = new Map<string, string>((block.transactions ?? []).map((tx: any) => [String(tx.hash).toLowerCase(), String(tx.from ?? "")]));
-        blocks.set(log.number, { timestamp: hexToBigInt(block.timestamp), hash: block.hash, senders });
-      }
-      const block = blocks.get(log.number)!;
-      const hash = String(log.transactionHash).toLowerCase();
-      past.push({
-        name: `${name}:${decoded.eventName}`,
-        event: {
+  const give = async (logs: any[]) => {
+    const before = logs
+      .map((log) => ({ ...log, number: hexToBigInt(log.blockNumber as Hex), index: Number(log.logIndex) }))
+      .filter((log) => log.number < plan.toBlock || log.index < plan.toLogIndex)
+      .sort((a, b) => (a.number === b.number ? a.index - b.index : a.number < b.number ? -1 : 1));
+    const blocks = new Map<bigint, { timestamp: bigint; hash: string; senders: Map<string, string> } | null>(); // this range only
+    for (const log of before) {
+      for (const { name, abi } of contracts) {
+        let decoded: { eventName: string; args: unknown };
+        try {
+          decoded = decodeEventLog({ abi, data: log.data, topics: log.topics, strict: true }) as any;
+        } catch {
+          continue; // not an event of this contract
+        }
+        if (!hasHandler(`${name}:${decoded.eventName}`)) continue;
+        if (!blocks.has(log.number)) {
+          // Its time and the sender of each of its transactions, in one request
+          const block = await ask("eth_getBlockByNumber", [toHex(log.number), true]);
+          if (block && REFUSED in block) {
+            blocks.set(log.number, null);
+          } else {
+            if (!block) throw new Error(`The node gave no block ${log.number}`);
+            const senders = new Map<string, string>((block.transactions ?? []).map((tx: any) => [String(tx.hash).toLowerCase(), String(tx.from ?? "")]));
+            blocks.set(log.number, { timestamp: hexToBigInt(block.timestamp), hash: block.hash, senders });
+          }
+        }
+        const block = blocks.get(log.number);
+        if (!block) {
+          if (!skipped.includes(log.number)) skipped.push(log.number);
+          continue;
+        }
+        const hash = String(log.transactionHash).toLowerCase();
+        const event = {
           name: decoded.eventName,
           args: decoded.args,
           log: { id: `${log.blockHash}-${toHex(log.index)}`, address: log.address, logIndex: log.index, data: log.data, topics: log.topics, blockHash: log.blockHash, blockNumber: log.number, transactionHash: hash },
           block: { number: log.number, timestamp: block.timestamp, hash: block.hash },
           transaction: { hash, from: block.senders.get(hash) ?? "" },
-        },
-      });
+        };
+        await deliverPastEvent(`${name}:${decoded.eventName}`, event, { ...context, client: context.client && clientAt(context.client, log.number) });
+      }
     }
+  };
+
+  const read = async (from: bigint, to: bigint): Promise<void> => {
+    const logs = await ask("eth_getLogs", [{ address: getAddress(plan.address), fromBlock: toHex(from), toBlock: toHex(to) }]);
+    if (logs && REFUSED in logs) {
+      const max = maxRangeOf(logs[REFUSED]);
+      if (max !== undefined && max >= 1 && BigInt(max - 1) < span) span = BigInt(max - 1); // later ranges too
+      if (from === to) {
+        skipped.push(from);
+      } else {
+        const middle = (from + to) / 2n;
+        await read(from, middle);
+        await read(middle + 1n, to);
+      }
+    } else {
+      await give((logs ?? []) as any[]);
+    }
+    reached = to;
+  };
+
+  let stopped = false;
+  try {
+    for (let from = plan.fromBlock; from <= plan.toBlock; from = reached + 1n) {
+      await read(from, from + span > plan.toBlock ? plan.toBlock : from + span);
+    }
+  } catch (error) {
+    if (!(error instanceof OutOfRequests)) throw error;
+    stopped = true;
   }
-  return { past };
+  await forgetFailures(key);
+
+  const problems = [
+    ...(skipped.length > 0 ? [`the node refuses the logs of block ${skipped.slice(0, 10).join(", ")}${skipped.length > 10 ? ` and ${skipped.length - 10} more` : ""}`] : []),
+    ...(stopped ? [`stopped after ${maxRequests} requests, at block ${reached}`] : []),
+  ];
+  if (problems.length === 0) return;
+  await asSavedStep("CommunityRegistry:ModuleAddressUpdated", context, (inner) =>
+    writeUnmappedEmitterTelemetry({
+      db: inner.db,
+      chainId: plan.chainId,
+      emitterAddress: plan.address,
+      moduleKeyHint: plan.moduleKey,
+      eventName: `catch-up incomplete: ${problems.join("; ")}`,
+      blockNumber: plan.toBlock,
+      txHash: plan.txHash,
+      logIndex: plan.toLogIndex,
+      timestamp: plan.timestamp,
+    })
+  );
 };
+
+/** Whether the contract has a past worth reading: the block where it got its code is close enough to its registration. */
+export const pastWithinLimit = (fromBlock: bigint, toBlock: bigint): string | undefined => {
+  const maxBlocks = catchUpMaxBlocks();
+  return toBlock - fromBlock > maxBlocks ? `catch-up skipped: more than ${maxBlocks} blocks` : undefined;
+};
+
+export const hasCatchUp = (moduleKey: string) => !WITHOUT_CATCH_UP.has(moduleKey);
 
 /** Reads made by a handler of a past log are made at its own block, as Ponder does. */
 const clientAt = (client: any, blockNumber: bigint) =>
@@ -196,10 +277,3 @@ const clientAt = (client: any, blockNumber: bigint) =>
       .filter((action) => typeof client[action] === "function")
       .map((action) => [action, (args: any = {}) => client[action]({ ...args, ...(args.blockNumber == null && args.cache == null ? { blockNumber } : {}) })])
   ));
-
-/** Gives the past logs to their handlers, one event each, in order. */
-export const deliverPastEvents = async (context: any, past: PastEvent[]) => {
-  for (const { name, event } of past) {
-    await deliverPastEvent(name, event, { ...context, client: context.client && clientAt(context.client, event.block.number) });
-  }
-};

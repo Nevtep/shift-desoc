@@ -55,8 +55,9 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
   const modules = new Map<bigint, Record<string, string>>(); // the registry record of each community
   const roles = new Map<string, bigint>(); // `manager:target:selector` -> role, as setTargetFunctionRole leaves it
   /** A node that fails, by method, until it is cleared. */
-  const failing = new Set<string>();
-  const nodeFailure = (method: string) => Object.assign(new Error(`Internal error in ${method}`), { code: -32603 });
+  /** A node that fails, by method: with `error` (no answer at all by default), after `skip` calls, `times` times (always by default). */
+  const failing = new Map<string, { error: () => unknown; skip: number; times: number }>();
+  const nodeDown = (method: string) => Object.assign(new Error(`fetch failed: ${method}`), { name: "HttpRequestError", cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
 
   const codeAt = (address: string, at: number) => {
     const known = deployed.get(address.toLowerCase())?.at ?? logs.find((log) => log.address === address.toLowerCase())?.blockNumber;
@@ -100,7 +101,14 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
       return client.getStorageAt?.(request);
     },
     request: async ({ method, params }: { method: string; params: any[] }) => {
-      if (failing.has(method)) throw nodeFailure(method);
+      if (client.beforeRequest) await client.beforeRequest(method, params);
+      const failure = failing.get(method);
+      if (failure && failure.skip > 0) failure.skip -= 1;
+      else if (failure && failure.times > 0) {
+        failure.times -= 1;
+        calls.set(method, (calls.get(method) ?? 0) + 1);
+        throw failure.error();
+      }
       calls.set(method, (calls.get(method) ?? 0) + 1);
       if (method === "eth_getLogs") {
         const [{ address, fromBlock, toBlock }] = params;
@@ -158,8 +166,14 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
     /** RPC requests made so far, by method. */
     calls,
     /** The node fails for `method` until `recover`. */
-    fail: (method: string) => failing.add(method),
+    fail: (method: string, { error = () => nodeDown(method), skip = 0, times = Infinity }: { error?: () => unknown; skip?: number; times?: number } = {}) =>
+      failing.set(method, { error, skip, times }),
     recover: () => failing.clear(),
+    /** The indexer starts again on a store that Ponder took back to before these events: every event is given again. */
+    restart: async (fresh: typeof store) => {
+      store = fresh;
+      for (const [name, event] of [...sent]) await deliver(name, event);
+    },
     /** The admin of `manager` restricts a function of `target` to a role (`setTargetFunctionRole`), which the manager announces. */
     wire: (manager: string, target: string, { selector = MINT_SELECTOR, role = 11n, deliver = true, logIndex = 0 }: { selector?: string; role?: bigint; deliver?: boolean; logIndex?: number } = {}) => {
       roles.set(`${manager.toLowerCase()}:${target.toLowerCase()}:${selector.toLowerCase()}`, role);

@@ -14,6 +14,7 @@ import {
   unmappedEmitterAlerts,
   verifierEvents,
 } from "../../ponder.schema";
+import { forgetAllFailures } from "../../src/discovery/catch-up-ledger";
 import { ALICE, MODULE, ZERO, createChain } from "../support/chain-events";
 import { createRealStore } from "../support/real-store";
 
@@ -40,11 +41,14 @@ const getStorageAt = vi.fn();
 
 beforeEach(() => {
   for (const mock of [readContract, getStorageAt]) mock.mockReset();
+  vi.stubEnv("INDEXER_CATCH_UP_RETRY_MS", "0"); // no waits between attempts in tests
+  forgetAllFailures();
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const store of stores.splice(0)) await store.close().catch(() => {});
 });
 
@@ -278,15 +282,19 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       expect(chain.calls.get("eth_getTransactionByHash")).toBeUndefined();
     });
 
-    test.each(["eth_getLogs", "eth_getBlockByNumber"])("a node that fails on %s: the registration waits for it", async (method) => {
+    test.each(["eth_getLogs", "eth_getBlockByNumber"])("a node that does not answer %s: the indexer stops and reads it all again", async (method) => {
       chain.deploy(MODULE, { communityId: 1n });
       await request(chain, 1n, { deliver: false });
       chain.fail(method);
-      await expect(chain.register("requestHub", 1n, MODULE)).rejects.toThrow("Internal error");
-      expect(await store.rows(emitterMappingWindows)).toEqual([]);
+      await expect(chain.register("requestHub", 1n, MODULE)).rejects.toThrow("fetch failed");
+      expect(chain.calls.get(method)).toBe(6); // asked again 5 times (INDEXER_CATCH_UP_RETRIES)
       chain.recover();
-      await chain.replay();
+      const fresh = await createRealStore(); // Ponder takes its tables back to before the event
+      stores.push(fresh);
+      await chain.restart(fresh);
+      store = fresh;
       expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
+      expect(await store.rows(unmappedEmitterAlerts)).toEqual([]);
     });
 
     test("a node that refuses too many results, in other words than a range: it asks for less, and no log is lost", async () => {
@@ -297,10 +305,9 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       await chain.register("requestHub", 1n, MODULE);
       expect((await requestsOf()).map(([, id]) => id)).toEqual([1, 2, 3, 4, 5]);
       expect(await store.rows(unmappedEmitterAlerts)).toEqual([]);
-      vi.unstubAllEnvs();
     });
 
-    test("a node that refuses even the logs of one block: no catch-up, an alert, and the indexer goes on", async () => {
+    test("a node that refuses even the logs of one block: that block is skipped, an alert says which, and the indexer goes on", async () => {
       ({ store, chain } = await newChain({ maxLogs: 1 }));
       chain.deploy(MODULE, { communityId: 1n });
       await request(chain, 1n, { deliver: false });
@@ -308,9 +315,8 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       await chain.register("requestHub", 1n, MODULE);
       await request(chain, 3n);
       expect((await requestsOf()).map(([, id]) => id)).toEqual([3]);
-      expect(await store.rows(unmappedEmitterAlerts)).toContainEqual(
-        expect.objectContaining({ emitterAddress: MODULE, eventName: "catch-up skipped: the node refuses the logs of one block" })
-      );
+      const [block] = (await store.rows(unmappedEmitterAlerts)).map((alert) => alert.eventName);
+      expect(block).toMatch(/^catch-up incomplete: the node refuses the logs of block \d+$/);
     });
 
     test("a contract deployed longer ago than the limit: not read, an alert says so, and the indexer goes on", async () => {
@@ -323,7 +329,6 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       expect((await requestsOf()).map(([, id]) => id)).toEqual([2]);
       expect(chain.calls.get("eth_getLogs")).toBeUndefined();
       expect(await store.rows(unmappedEmitterAlerts)).toContainEqual(expect.objectContaining({ emitterAddress: MODULE, eventName: "catch-up skipped: more than 100 blocks" }));
-      vi.unstubAllEnvs();
     });
 
     test("the default limit is three days of Base (1,296,000 blocks)", async () => {
@@ -338,6 +343,118 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       await chain.register("requestHub", 1n, NEXT, MODULE); // past them: not read
       expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
       expect(await store.rows(unmappedEmitterAlerts)).toContainEqual(expect.objectContaining({ emitterAddress: NEXT, eventName: "catch-up skipped: more than 1296000 blocks" }));
+    });
+
+    describe("one range at a time, at a bounded cost (third correction)", () => {
+      /** A module with a request every 500 blocks, read in ranges of 450 blocks. */
+      const spread = async (on: ReturnType<typeof createChain>, count: number) => {
+        on.deploy(MODULE, { communityId: 1n });
+        for (let id = 1; id <= count; id++) {
+          await request(on, BigInt(id), { deliver: false });
+          on.mine(500);
+        }
+      };
+      const rpc = (code: number, message: string) => () => Object.assign(new Error(message), { code });
+
+      test("each range is given before the next one is read: never more than one range in memory", async () => {
+        vi.stubEnv("PONDER_RPC_MAX_BLOCK_RANGE", "450");
+        const seen: number[] = [];
+        ({ store, chain } = await newChain({
+          beforeRequest: async (method: string) => {
+            // What the handlers wrote so far, in the store of this mode (the historical one holds rows until a flush)
+            if (method === "eth_getLogs") seen.push((await Promise.all(["1", "2", "3"].map((id) => store[mode].find(requests, { id: `1:${id}` })))).filter(Boolean).length);
+          },
+        }));
+        await spread(chain, 3);
+        seen.length = 0;
+        await chain.register("requestHub", 1n, MODULE);
+        expect((await requestsOf()).map(([, id]) => id)).toEqual([1, 2, 3]);
+        // The rows of the requests already read are in the store when the next range is asked for
+        expect(seen[0]).toBe(0);
+        expect(seen.at(-1)).toBe(3);
+        expect(seen).toEqual([...seen].sort((a, b) => a - b));
+        expect(new Set(seen)).toEqual(new Set([0, 1, 2, 3]));
+      });
+
+      test("past INDEXER_CATCH_UP_MAX_REQUESTS it stops: what it read is given, and an alert names the module and the last block", async () => {
+        vi.stubEnv("PONDER_RPC_MAX_BLOCK_RANGE", "450");
+        vi.stubEnv("INDEXER_CATCH_UP_MAX_REQUESTS", "3");
+        await spread(chain, 3);
+        await chain.register("requestHub", 1n, MODULE);
+        await request(chain, 9n);
+        // eth_getLogs (request 1), its block (2), eth_getLogs of the next range (3): its block is one too many
+        expect((await requestsOf()).map(([, id]) => id)).toEqual([1, 9]);
+        const alerts = await store.rows(unmappedEmitterAlerts);
+        expect(alerts).toEqual([expect.objectContaining({ emitterAddress: MODULE, moduleKeyHint: "REQUEST_HUB" })]);
+        expect(alerts[0]!.eventName).toMatch(/^catch-up incomplete: stopped after 3 requests, at block \d+$/);
+        const block = Number(/at block (\d+)/.exec(alerts[0]!.eventName)![1]);
+        expect(block).toBeGreaterThanOrEqual(102);
+        expect(block).toBeLessThan(602); // within the first range: the second request was not given
+      });
+
+      test("a node that rate limits (429) is asked again, and nothing is lost", async () => {
+        chain.deploy(MODULE, { communityId: 1n });
+        await request(chain, 1n, { deliver: false });
+        chain.fail("eth_getLogs", { error: () => Object.assign(new Error("Too Many Requests"), { name: "HttpRequestError", status: 429 }), times: 3 });
+        await chain.register("requestHub", 1n, MODULE);
+        expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
+        expect(await store.rows(unmappedEmitterAlerts)).toEqual([]);
+      });
+
+      test("a node that keeps rate limiting stops the indexer: it never skips", async () => {
+        chain.deploy(MODULE, { communityId: 1n });
+        await request(chain, 1n, { deliver: false });
+        chain.fail("eth_getLogs", { error: rpc(-32005, "project ID request rate exceeded") });
+        await expect(chain.register("requestHub", 1n, MODULE)).rejects.toThrow("rate exceeded");
+        expect(await store.rows(unmappedEmitterAlerts)).toEqual([]);
+      });
+
+      test("a node that keeps failing on a range (-32603) is asked again, then the block is skipped with an alert", async () => {
+        chain.deploy(MODULE, { communityId: 1n });
+        await request(chain, 1n, { deliver: false });
+        chain.fail("eth_getLogs", { error: rpc(-32603, "internal error") });
+        await chain.register("requestHub", 1n, MODULE);
+        await request(chain, 2n);
+        expect((await requestsOf()).map(([, id]) => id)).toEqual([2]);
+        const [alert] = await store.rows(unmappedEmitterAlerts);
+        expect(alert!.eventName).toMatch(/^catch-up incomplete: the node refuses the logs of block \d+/);
+      });
+
+      test("a failure that nothing explains stops the indexer; after INDEXER_CATCH_UP_RETRIES restarts it is skipped with an alert", async () => {
+        vi.stubEnv("INDEXER_CATCH_UP_RETRIES", "2");
+        chain.deploy(MODULE, { communityId: 1n });
+        await request(chain, 1n, { deliver: false });
+        chain.fail("eth_getLogs", { error: rpc(-32099, "separate filters are not supported") });
+        await expect(chain.register("requestHub", 1n, MODULE)).rejects.toThrow("separate");
+        for (const attempt of [1, 2]) {
+          const fresh = await createRealStore();
+          stores.push(fresh);
+          store = fresh;
+          const restart = chain.restart(fresh);
+          if (attempt === 1) await expect(restart).rejects.toThrow("separate");
+          else await restart;
+        }
+        await request(chain, 2n);
+        expect((await requestsOf()).map(([, id]) => id)).toEqual([2]);
+        const [alert] = await store.rows(unmappedEmitterAlerts);
+        expect(alert!.eventName).toMatch(/^catch-up incomplete: the node refuses the logs of block \d+/);
+      });
+
+      test("a restart in the middle reads it all again and gives the same rows as a run without one", async () => {
+        vi.stubEnv("PONDER_RPC_MAX_BLOCK_RANGE", "450");
+        const { store: calm, chain: other } = await newChain();
+        await spread(other, 3);
+        await other.register("requestHub", 1n, MODULE);
+        await spread(chain, 3);
+        chain.fail("eth_getLogs", { skip: 1 }); // the node goes down after the first range
+        await expect(chain.register("requestHub", 1n, MODULE)).rejects.toThrow("fetch failed");
+        chain.recover();
+        const fresh = await createRealStore();
+        stores.push(fresh);
+        await chain.restart(fresh);
+        expect(await requestsOf(fresh)).toEqual(await requestsOf(calm));
+        expect((await requestsOf(fresh)).map(([, id]) => id)).toEqual([1, 2, 3]);
+      });
     });
 
     test("a contract that proves nothing (first community keeps it) is not caught up", async () => {
@@ -472,7 +589,6 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       await request(chain, 1n, { deliver: false });
       await chain.register("requestHub", 1n, MODULE);
       expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
-      vi.unstubAllEnvs();
     });
   });
 });

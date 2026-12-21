@@ -24,6 +24,13 @@ Ponder-based indexer for Shift contracts writing to Postgres and exposing GraphQ
   code at most this many blocks before its registration. Otherwise it reads nothing, the contract counts from its
   registration, and an `unmapped_emitter_alerts` row (`catch-up skipped: ...`) says so. Logs are not counted: a stranger
   who fills the past of a module with events must not erase it.
+- `INDEXER_CATCH_UP_MAX_REQUESTS` (default 5,000): the most RPC requests one catch-up makes (`eth_getLogs` and
+  `eth_getBlockByNumber`, retries included). Past it, what was read is kept, and an alert names the contract and the last
+  block it reached. 5,000 covers the whole block limit at `PONDER_RPC_MAX_BLOCK_RANGE` 450 (2,880 ranges) and about
+  2,000 blocks with logs: about 6 minutes at 15 requests a second.
+- `INDEXER_CATCH_UP_RETRIES` (default 5) and `INDEXER_CATCH_UP_RETRY_MS` (default 1,000): how many times a failed request
+  of the catch-up is asked again, waiting 1 s, then twice as long each time (at most 30 s). Also how many restarts a
+  failure that nothing explains may cause before its block is skipped.
 - `PONDER_NETWORK`: a network name of `config/networks.json`. Unset, it is `base_sepolia`; an unknown name stops the start. Each indexer reads one network, so give each network its own database.
 - The RPC variable of that network, also named in `config/networks.json` (`RPC_BASE_SEPOLIA`, `RPC_ARBITRUM_SEPOLIA`...). Without it, the public endpoint is used. The start stops when the RPC answers for another chain, or does not answer.
 
@@ -155,10 +162,23 @@ that is only kept) counts for the first time, in any community and role, its log
 each at its own block (`src/discovery/catch-up.ts`). Live indexing never receives them and a reindex ignores them, so
 both give the same rows. A contract that counted before is never read again: its logs were indexed then. The ParamController
 is read once, at its first registration; the Safe is left out (its registration reads its state). `eth_getLogs` is asked
-in ranges below `PONDER_RPC_MAX_BLOCK_RANGE`, with one `eth_getBlockByNumber` per block with logs. A range the node
-refuses (`Max range: N`, too many results, too large, in any wording) is split in half down to one block; if the node
-refuses even one block, the contract is not read and an alert says so. A node that is down, times out or rate limits
-stops the indexer, which reads the event again.
+in ranges below `PONDER_RPC_MAX_BLOCK_RANGE`, one range at a time: each range is read, given to the handlers and dropped
+before the next, with one `eth_getBlockByNumber` per block with logs of that range. A failure is read from its HTTP
+status and JSON-RPC code (`src/rpc/get-logs-errors.ts`), never from the URL:
+
+- Refused as too much (`Max range: N`, -32005 too many results, -32602, -32614, -32000 "more than N results", HTTP 413):
+  the range is split in half down to one block. A block still refused is skipped.
+- Rate limited, behind or down (HTTP 429 and 503, -32005 with a rate meaning, -32007, "header not found", timeouts, no
+  answer): asked again `INDEXER_CATCH_UP_RETRIES` times, then the indexer stops and reads the event again. Never skipped.
+- A failure of the node on it (HTTP 500, 502, 504, -32603): asked again, then taken for a refusal (the block is skipped).
+- Anything else stops the indexer. After `INDEXER_CATCH_UP_RETRIES` such stops of the same catch-up, counted in
+  `shift_indexer_state.catch_up_failures` (Postgres, outside Ponder's schema; in memory without `DATABASE_URL`), it is
+  taken for a refusal.
+
+Skipped blocks, and a stop at `INDEXER_CATCH_UP_MAX_REQUESTS`, leave one alert (`catch-up incomplete: ...`) naming the
+contract. A stop of the indexer in the middle of a catch-up does not resume where it was: at the next start Ponder takes
+its tables back to its last checkpoint, which is before the registration, so the catch-up is read again from its start.
+Its cost is bounded by `INDEXER_CATCH_UP_MAX_REQUESTS`.
 
 ## Compatibility Checks
 
