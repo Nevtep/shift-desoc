@@ -16,10 +16,10 @@ Branch: `fix/SHI-358/failed-module-reads` (from `origin/ia/develop` 038573e3). D
 
 ## Tasks
 
-- T1 (S1) inline — shared per-(chain, community) store in `useCommunityModules`: one read for all subscribers, automatic retry with growing waits and a limit, `refetch` restarts it. Status: pending.
-- T2 (S3, S5) inline — `moduleReadState` helper, `ModuleReadFallback` component and EN/ES texts; write surface gets a "modules unreadable" reason with Retry. Status: pending.
-- T3 (S3, S4) inline — pages listed in the issue end in data, the real missing text, or a read error with Retry. Status: pending.
-- T4 (S2) inline — work-offer Retry buttons repeat the module read. Status: pending.
+- T1 (S1) inline — shared per-(chain, community) store in `useCommunityModules`: one read for all subscribers, automatic retry with growing waits and a limit, `refetch` restarts it. Status: done, 8222300a.
+- T2 (S3, S5) inline — `moduleReadState` helper, `ModuleReadFallback` component and EN/ES texts; write surface gets a "modules unreadable" reason with Retry. Status: done, 1d1f979e.
+- T3 (S3, S4) inline — pages listed in the issue end in data, the real missing text, or a read error with Retry. Status: done, 3735532e.
+- T4 (S2) inline — work-offer Retry buttons repeat the module read. Status: done, 6e061b28.
 
 ## Log
 
@@ -46,3 +46,10 @@ Branch: `fix/SHI-358/failed-module-reads` (from `origin/ia/develop` 038573e3). D
 
   Risk: Shared web hook, used by about 50 places. No contract or indexer change.
 - L2 (2026-12-20) Design: each of ~67 hook instances held its own state, so a Retry in one panel never reached the write surface or the menu. The hook now subscribes to one module-level entry per (chain, community, registry): one read, one backoff schedule, one Retry for every subscriber; the entry is dropped when the last subscriber unmounts. The error shows after the first failure (no endless spinner) while retries continue in the background.
+- L3 (2026-12-20) T1 RED: 4 new tests of `tests/unit/hooks/use-community-modules-retry.test.tsx` failed on the old hook (no new attempt, one read per instance). GREEN at 8222300a. Waits 2, 4, 8, 16, 32 s, then Retry only.
+- L4 T2 RED: 4 tests (decision, hook, form Retry) failed; GREEN at 1d1f979e. Fail closed: `modulesRead` "failed" -> `modules_unreadable`, "loading" -> `checking`, before any authority answer.
+- L5 T4 RED: `tests/unit/work-offers/module-retry.test.tsx` 2 failing (Retry called the dependent query only); GREEN at 6e061b28.
+- L6 T3 RED: `tests/unit/community-modules/failed-read-pages.test.tsx` 12 failing / 8 passing (the 8 "missing keeps today's text" cases already passed = acceptance 4 baseline); engagement chain state 2 failing; invest card 1 failing. GREEN at 3735532e.
+- L7 Checks: `npx vitest run` 354 files, 3059 passed; `npx tsc --noEmit -p .` 21 errors (baseline 21, none new).
+- L8 Not changed: store, store admin and params panels already guard with `modules &&` (no false text; their writes now show the failed read through the write surface). Settings uses the registry record, not the modules. Work-offer "module missing" texts come from the extension module read (`useWorkOffersModule`), not from this hook.
+
