@@ -4,6 +4,7 @@ The ZONOS3 server is replaced by a tiny local HTTP stub, so nothing here loads a
 
     python3 -m unittest hermes-bootstrap/tests/mycelia_voice_test.py
 """
+import fcntl
 import importlib.util
 import io
 import json
@@ -16,6 +17,7 @@ import unittest
 import wave
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("mv", HERE / "scripts" / "shift-mycelia-voice.py")
@@ -263,6 +265,62 @@ class ConcurrencyTest(unittest.TestCase):
             for i in range(0, len(order), 2):
                 self.assertEqual(order[i][0], "in")
                 self.assertEqual(order[i + 1], ("out", order[i][1]))
+
+
+class NarrationExclusionTest(unittest.TestCase):
+    """A reel narration holds ~12 GB: while it runs the ZONOS3 server must never be started next to it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cfg = json.loads(json.dumps(CONFIG))
+        emb = Path(self.tmp.name) / "emb.npy"
+        emb.write_bytes(b"\x93NUMPY-stub")
+        self.cfg["assets_dir"], self.cfg["embedding"] = self.tmp.name, "emb.npy"
+        self.cfg["server"]["port"] = 1               # nothing listens: the server is not healthy
+        self.lock = Path(self.tmp.name) / "qwen-narrator.lock"
+        patch = mock.patch.object(mv, "NARRATOR_LOCK", self.lock)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _hold_narrator_lock(self):
+        handle = open(self.lock, "w")
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.addCleanup(handle.close)
+
+    def test_the_server_is_not_started_while_a_narration_runs(self):
+        self._hold_narrator_lock()
+        with mock.patch.object(mv.subprocess, "Popen") as popen:
+            with self.assertRaises(mv.VoiceError) as caught:
+                mv.start_server(self.cfg)
+        popen.assert_not_called()
+        self.assertIn("narration", str(caught.exception))
+
+    def test_telegram_answers_with_piper_and_logs_it_during_a_narration(self):
+        self._hold_narrator_lock()
+        log = Path(self.tmp.name) / "incidents.log"
+        calls = []
+        with mock.patch.object(mv.subprocess, "Popen") as popen:
+            result = mv.synthesize("Hola.", Path(self.tmp.name) / "o.wav", self.cfg, "telegram_conversational",
+                                   fallback=lambda text, out: calls.append(text) or out.write_bytes(wav_bytes()),
+                                   incident_log=log)
+        popen.assert_not_called()
+        self.assertEqual(result["provider"], "piper")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("narration", log.read_text())
+
+    def test_the_server_starts_as_usual_when_no_narration_runs(self):
+        with mock.patch.object(mv.subprocess, "Popen", side_effect=RuntimeError("launched")) as popen:
+            with self.assertRaises(RuntimeError):
+                mv.start_server(self.cfg)
+        popen.assert_called()
+
+    def test_an_already_healthy_server_keeps_answering_during_a_narration(self):
+        stub = Stub()
+        self.addCleanup(stub.close)
+        self.cfg["server"]["port"] = stub.port
+        self._hold_narrator_lock()
+        mv.start_server(self.cfg)                    # returns: nothing new is loaded
 
 
 if __name__ == "__main__":

@@ -86,10 +86,22 @@ def _server_command(config):
                   "--cpu", "--port", str(s["port"])]
 
 
+# A reel narration (Qwen3, about 12 GB of RAM) holds this lock for its whole run. ZONOS3 (about 2 GB more) is never
+# loaded next to it: the memory of this host does not cover both, so Telegram answers with Piper meanwhile.
+NARRATOR_LOCK = Path(os.environ.get("HERMES_HOME", "/opt/data")) / "voices" / "state" / "qwen-narrator.lock"
+
+
+def narration_running(path=None):
+    """True while a reel narration holds its lock."""
+    return synthesis_running(path or NARRATOR_LOCK)
+
+
 def start_server(config):
     """Start the resident server if it is not up; bounded by start_timeout_s. Memory-capped through ulimit."""
     if server_healthy(config):
         return
+    if narration_running():
+        raise VoiceError("a reel narration is running and holds the memory: the ZONOS3 server is not started now")
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     root, cmd = _server_command(config)
     if not Path(cmd[0]).exists():
