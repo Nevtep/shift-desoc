@@ -52,7 +52,7 @@ The first preview failed because every post was a few loose words ("Paso 1, crea
 
 | Date | Topic | Notes |
 | --- | --- | --- |
-| 2026-12-25 (Saturday) | El trabajo invisible de quienes hacen posible la celebración | Written in the series of the day (Paso a paso); real people and work, no religion or product claims; same Sunday-style warmth |
+| 2026-12-25 (Friday) | El trabajo invisible de quienes hacen posible la celebración | Written in the series of the day (Crónicas de 2035); real people and work, no religion or product claims |
 | 2027-01-01 (Friday) | Los propósitos colectivos y aquello que podemos construir juntos | Written in the series of the day (Crónicas de 2035); collective resolutions, no invented figures |
 
 On a special date the series, format and rules stay; only the topic is fixed. These rows are applied before the calendar and before `content.topic.check` (a check against a sibling episode is a false positive, adjust the sibling topic).
