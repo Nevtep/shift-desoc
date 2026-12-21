@@ -29,7 +29,7 @@ Seeds, Friday: should democracy end at the workplace door; can we compete less a
 ## Creative standard
 
 - Vertical 9:16, 30 to 50 seconds (the video follows the length of the narration, never the other way round). Closing screen with the Shift logo is mandatory.
-- 0-3 s: question or situation that creates curiosity. 3-12 s: everyday, understandable context. 12-25 s: conflict, dilemma or contradiction. Last seconds: open question that invites reflection, comments or sharing.
+- Beats scale with the length (30 to 50 s): the hook lands in the first 2 to 3 s (a question or a concrete image, under 16 words); then everyday, understandable context; then conflict, dilemma or contradiction; then reflection; the last seconds are an open question or a memorable close that invites reflection, comments or sharing.
 - Start with an idea relevant to the viewer. No long institutional intro. Shift appears only when natural; the final logo is enough when explaining the product would interrupt the story.
 - Each reel must stand alone for someone who never heard of Shift, blockchain, Web3 or decentralized communities. Do not use those words in the narration.
 - Narration in warm Spanish with natural rioplatense voseo (owner decision 2026-12-21; the Brand Kit "tú" stays for captions, posts and on-screen copy), legible subtitles, audiovisual rhythm, music with usage rights, one coherent visual story. Not a sequence of static carousel slides. Avoid slang that excludes other regions of Latin America (no "plata", no lunfardo).
