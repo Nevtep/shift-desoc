@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the dev-loop trigger snippet from the post-merge learning skill against
-# a fake hermes CLI. The trigger counts only when a new manual (source=direct)
+# a fake hermes CLI (script shift-dev-loop-handoff.sh). The trigger counts only when a new manual (source=direct)
 # execution of the dev-loop job appears, not when `hermes cron run` prints its
 # completion banner (it runs synchronously, so that comes after the whole
 # development cycle).
@@ -15,10 +15,10 @@ failures=0
 pass() { echo "ok   - $1"; }
 fail() { echo "FAIL - $1" >&2; failures=$((failures + 1)); }
 
-# The first bash block of the hand-over section, with host paths pointed at WORK.
-awk '/^## 3\. Hand over/ {on = 1} on && /^```bash$/ {grab = 1; next} grab && /^```$/ {exit} grab {print}' "$SKILL" \
-  | sed -e "s#/opt/data/shift#$WORK/state#g" -e "s#/opt/hermes/.venv/bin/hermes#$WORK/hermes#g" >"$WORK/trigger.sh"
-[[ -s "$WORK/trigger.sh" ]] || { echo "no trigger snippet found in $SKILL" >&2; exit 1; }
+# The hand-over script (the trigger moved out of the skill text in SHI-375), with host paths pointed at WORK.
+cp "$ROOT/hermes-bootstrap/scripts/shift-dev-loop-handoff.sh" "$WORK/trigger.sh"
+export SHIFT_STATE_DIR="$WORK/state" SHIFT_HERMES_BIN="$WORK/hermes" SHIFT_JOBS_FILE="$WORK/jobs.json"
+printf '{"jobs":[{"id":"dev","enabled":true,"state":"scheduled"}]}\n' >"$WORK/jobs.json"
 
 # Fake hermes. `cron runs <job> --limit 1` prints the newest row of $WORK/runs
 # (format of hermes_cli/cron.py cron_runs); `cron run` follows $WORK/mode.
@@ -56,7 +56,7 @@ run_case() {  # <mode> <with previous row: yes|no>
     : >"$WORK/runs"
   fi
   local start=$SECONDS
-  out="$(bash "$WORK/trigger.sh" 2>&1)"
+  set +e; out="$(bash "$WORK/trigger.sh" 2>&1)"; rc=$?; set -e
   took=$((SECONDS - start))
 }
 
@@ -71,7 +71,7 @@ grep -q "dev loop triggered: execution bbbb1111" <<<"$out" && pass "confirmed wi
 
 for m in skipped builtin failed error; do
   run_case "$m" yes
-  if grep -q "dev loop not triggered" <<<"$out" && ! grep -q "dev loop triggered" <<<"$out"; then
+  if grep -q "DEV_LOOP=failed" <<<"$out" && ! grep -q "dev loop triggered" <<<"$out" && [[ $rc -ne 0 ]]; then
     pass "not confirmed when the run is $m, even if the banner is printed"
   else fail "wrongly confirmed for $m: $out"; fi
 done
@@ -84,7 +84,7 @@ grep -q "Already being fired" <<<"$out" && pass "an unconfirmed trigger shows th
 : >"$WORK/run-calls"; touch "$WORK/ledger-down"
 run_case long yes
 rm -f "$WORK/ledger-down"
-if grep -q "dev loop not triggered" <<<"$out" && [[ ! -s "$WORK/run-calls" ]]; then
+if grep -q "DEV_LOOP=failed" <<<"$out" && [[ ! -s "$WORK/run-calls" ]]; then
   pass "no trigger and no confirmation when the ledger cannot be read first"
 else fail "unreadable ledger: $out (run calls: $(wc -l <"$WORK/run-calls"))"; fi
 
