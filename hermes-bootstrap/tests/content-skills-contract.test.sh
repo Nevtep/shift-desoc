@@ -32,6 +32,24 @@ for name in shift-content-series shift-reels-series shift-community-management s
 done
 check "the reels skill keeps the narration rule: tuteo, same as captions" grep -qi 'narration.*tuteo\|tuteo.*narration' "$CONTENT/shift-reels-series/SKILL.md"
 
+# Reels: the approved voice and the quality gate (owner decision 2026-12-21).
+REELS_SKILL="$CONTENT/shift-reels-series/SKILL.md"
+check "the reels skill records the definitive voice approval, independent of the script" grep -qi 'independent of the script' "$REELS_SKILL"
+check "the reels skill forbids emotional adjustments, speed changes and new profiles without approval" grep -qi 'emotional adjustments' "$REELS_SKILL"
+check "the reels skill keeps Telegram's voice separate" grep -qi 'Telegram.*unchanged\|Telegram keeps' "$REELS_SKILL"
+check "the reels skill lists the quality gate checks" bash -c "grep -qi 'reel_qc' '$REELS_SKILL' && grep -qi 'control transcription' '$REELS_SKILL' && grep -qi 'vocal identity' '$REELS_SKILL' && grep -qi 'fade-out' '$REELS_SKILL'"
+check "the reels skill says metrics do not replace human listening" grep -qi 'do not replace the human' "$REELS_SKILL"
+check "the reels skill names the approved quality reference without making it a template" bash -c "grep -qi 'vecinos-que-florecen' '$REELS_SKILL' && grep -qi 'not a template' '$REELS_SKILL'"
+
+# Reels: the approved voice and the quality gate (owner decision 2026-12-21).
+REELS_SKILL="$CONTENT/shift-reels-series/SKILL.md"
+check "the reels skill records the definitive voice approval, independent of the script" grep -qi 'independent of the script' "$REELS_SKILL"
+check "the reels skill forbids emotional adjustments, speed changes and new profiles without approval" grep -qi 'emotional adjustments' "$REELS_SKILL"
+check "the reels skill keeps Telegram's voice separate" grep -qi 'Telegram.*unchanged\|Telegram keeps' "$REELS_SKILL"
+check "the reels skill lists the quality gate checks" bash -c "grep -qi 'reel_qc' '$REELS_SKILL' && grep -qi 'control transcription' '$REELS_SKILL' && grep -qi 'vocal identity' '$REELS_SKILL' && grep -qi 'fade-out' '$REELS_SKILL'"
+check "the reels skill says metrics do not replace human listening" grep -qi 'do not replace the human' "$REELS_SKILL"
+check "the reels skill names the approved quality reference without making it a template" bash -c "grep -qi 'vecinos-que-florecen' '$REELS_SKILL' && grep -qi 'not a template' '$REELS_SKILL'"
+
 echo
 if [[ "$failures" -ne 0 ]]; then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all content-skills checks passed"

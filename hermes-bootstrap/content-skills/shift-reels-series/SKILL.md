@@ -57,6 +57,14 @@ Narrated reels need the engine flag (PR for SHI-365), story mode with the logo c
 - Not available (flag, provider or story mode missing): render with subtitles and on-screen text only, and say so in the report. Do not improvise a voice.
 - A narrated reel is not published until the owner approves the narrated test reel. Until he says so, narrated renders stay `needs_human` after approval in Escarlet.
 
+### Approved voice and quality gate (owner, 2026-12-21)
+
+- The voice is approved definitively for reels: identity C, Qwen3-TTS, configuration `narrative-D` v1 (sample D, C-Q2). The approval covers the identity, engine, configuration and narrative style, independent of the script: a new script in international Spanish needs no new approval of the voice. Do not introduce emotional adjustments, speed changes, new profiles or engine substitutions without the owner's approval. The configuration and how to reproduce it are in `hermes-bootstrap/voice/narrator-D.json` and `docs/reels-narrator.md`.
+- Telegram keeps its own configuration (ZONOS3 C-Z3, Piper as fallback): two implementations of the same identity for different needs. Nothing decided here changes it.
+- Every narrated reel passes `reel_qc.py` (run by `make_reel.py --narrate`, report in `qc.json`): provenance (Qwen3 narrative-D only), international Spanish, a control transcription of the narration against the script, vocal identity against the reference, subtitle synchronisation, the mix (present, not clipped, no cuts, a fade-out at the end) and the official logo. A failed check ends as `needs_human` with the reel kept as `reel.mp4.rejected`.
+- The metrics do not replace the human evaluation of naturalness, intention and emotion: a green report still goes to the owner for listening before anything is published.
+- Quality reference: `vecinos-que-florecen` (approved 2026-12-21) sets the bar for narrative, visual and sound quality. It is a reference, not a template: do not repeat its story or its structure.
+
 ## Story design (reels)
 
 - Own script, never a carousel copy: a recognizable everyday situation, a hook in the first 2 seconds (a question or a concrete image, under 16 words), a conflict, a reflection and a memorable close. The series keep their calendar and their own episode memory.
