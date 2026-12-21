@@ -81,7 +81,7 @@ import {
 import { decodeAbiParameters, keccak256, parseAbi, parseAbiParameters, type Address, type Hex } from "viem";
 import { ponder } from "./ponder";
 import { contractModuleKeyAllowlists } from "./discovery/module-key-allowlists";
-import { applyModuleAddressUpdate } from "./discovery/mapping-windows";
+import { applyRegistration } from "./discovery/registration";
 import { normalizeModuleKey } from "./discovery/module-keys";
 import { resolveCommunityFromEmitter } from "./discovery/resolve-community-from-emitter";
 import { getEventMeta, resolveOrAlert } from "./discovery/resolve-or-alert";
@@ -94,7 +94,6 @@ import {
 import { isContractRefusal } from "./rpc/contract-refusal";
 import { checkSameLength } from "./store/event-rows";
 import { findRow } from "./store/find-row";
-import { projectTreasurySafeRegistered } from "./economy/safe-treasury-handlers";
 
 // --- API ROUTES (Hono via Ponder) -------------------------------------------------
 
@@ -827,29 +826,18 @@ ponder.on("CommunityRegistry:CommunityParentUpdated", async ({ event, context })
 
 ponder.on("CommunityRegistry:ModuleAddressUpdated", async ({ event, context }) => {
   const meta = getEventMeta(event);
-  const moduleKey = normalizeModuleKey(String(event.args.moduleKey));
-
-  // The treasury Safe is registered under the treasuryVault key (SHI-245): start its custody projection (SHI-247).
-  if (moduleKey === "TREASURY_VAULT" && String(event.args.newAddress) !== "0x0000000000000000000000000000000000000000") {
-    await projectTreasurySafeRegistered(context, event, { communityId: Number(event.args.communityId), safe: String(event.args.newAddress) });
-  }
-
-  await applyModuleAddressUpdate(
-    {
-      db: context.db,
-      network: context.network,
-    },
-    {
-      communityId: Number(event.args.communityId),
-      moduleKey,
-      oldAddress: String(event.args.oldAddress),
-      newAddress: String(event.args.newAddress),
-      blockNumber: meta.blockNumber,
-      logIndex: meta.logIndex,
-      txHash: meta.txHash,
-      timestamp: meta.timestamp,
-    }
-  );
+  // Counts only when the contract proves it is of the community (SHI-359); the treasury Safe starts its custody
+  // projection there (SHI-247).
+  await applyRegistration(context, event, {
+    communityId: Number(event.args.communityId),
+    moduleKey: normalizeModuleKey(String(event.args.moduleKey)),
+    oldAddress: String(event.args.oldAddress),
+    newAddress: String(event.args.newAddress),
+    blockNumber: meta.blockNumber,
+    logIndex: meta.logIndex,
+    txHash: meta.txHash,
+    timestamp: meta.timestamp,
+  });
 });
 
 ponder.on("RequestHub:RequestCreated", async ({ event, context }) => {

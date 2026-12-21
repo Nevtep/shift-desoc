@@ -79,14 +79,44 @@ const storableClient = (client: any) =>
  */
 const isWrongEvent = (error: unknown) => error instanceof InconsistentEvent || isContractRefusal(error);
 
+type Job = (context: any) => Promise<void>;
+
+/**
+ * Runs `step` as one event: its rows wait in memory and are saved together, then the jobs it left with `context.later`
+ * run, in order, after those rows are in the store (where SQL reads see them).
+ */
+const asOneEvent = async (name: string, context: any, step: (context: any) => Promise<void>) => {
+  const { rows, save } = holdRows(context.db);
+  const later: Job[] = [];
+  await step({
+    ...context,
+    db: storableDb(rows, name),
+    client: context.client && storableClient(context.client),
+    later: (job: Job) => later.push(job),
+  });
+  await save();
+  for (const job of later) await job(context);
+};
+
+const handlers = new Map<string, (input: { event: any; context: any }) => Promise<void>>();
+
+/** Gives a log to the handler of `name` as Ponder would, with its own rows and its own skip. */
+export const deliverPastEvent = async (name: string, event: any, context: any) => {
+  await handlers.get(name)?.({ event, context });
+};
+
+/** Whether some handler takes `name`. */
+export const hasHandler = (name: string) => handlers.has(name);
+
+/** Work after the rows of the current event are saved, as one more event (src/discovery/catch-up.ts). */
+export const asSavedStep = (name: string, context: any, step: (context: any) => Promise<void>) => asOneEvent(name, context, step);
+
 export const ponder: typeof registry = Object.assign(Object.create(registry), {
-  on: (name: string, handler: (input: any) => unknown) =>
-    (registry as any).on(name, async ({ event, context }: any) => {
-      const { rows, save } = holdRows(context.db);
+  on: (name: string, handler: (input: any) => unknown) => {
+    const run = async ({ event, context }: any) => {
       try {
-        await handler({
-          event: event && { ...event, args: withoutNulls(event.args) },
-          context: { ...context, db: storableDb(rows, name), client: context.client && storableClient(context.client) },
+        await asOneEvent(name, context, async (inner) => {
+          await handler({ event: event && { ...event, args: withoutNulls(event.args) }, context: inner });
         });
       } catch (error) {
         if (!event || !isWrongEvent(error)) throw error;
@@ -98,8 +128,9 @@ export const ponder: typeof registry = Object.assign(Object.create(registry), {
           block: String(event.block.number),
           reason: (error as Error).message,
         });
-        return;
       }
-      await save();
-    }),
+    };
+    handlers.set(name, run);
+    return (registry as any).on(name, run);
+  },
 });

@@ -17,7 +17,9 @@ Ponder-based indexer for Shift contracts writing to Postgres and exposing GraphQ
 ## Required Discovery Environment
 
 - `COMMUNITY_REGISTRY_ADDRESS`: on-chain CommunityRegistry address used as discovery root.
-- `COMMUNITY_REGISTRY_START_BLOCK`: replay/backfill start block for registry lifecycle events.
+- `COMMUNITY_REGISTRY_START_BLOCK`: replay/backfill start block for registry lifecycle events. Use the deploy block of the
+  registry or a later one: the catch-up of a new module asks for its code from this block, and an empty answer is believed
+  only where the registry already has code (`src/rpc/empty-answers.ts`).
 - `PONDER_NETWORK`: a network name of `config/networks.json`. Unset, it is `base_sepolia`; an unknown name stops the start. Each indexer reads one network, so give each network its own database.
 - The RPC variable of that network, also named in `config/networks.json` (`RPC_BASE_SEPOLIA`, `RPC_ARBITRUM_SEPOLIA`...). Without it, the public endpoint is used. The start stops when the RPC answers for another chain, or does not answer.
 
@@ -112,11 +114,32 @@ Known gaps:
 
 - A draft with options has empty actions: `DraftCreated` carries only the hash of the options, and `getDraft` does not give
   them. They arrive in `multiChoiceBundles` of the proposal when the draft is escalated.
-- A new module that emits events before its registration loses them in a reindex if they do not name their community, or if
-  the community already has a module in that role. They leave an unmapped-emitter alert.
+- The registration of a Safe without a guard, of a governor whose `token()` reverts, of the timelock or of a module
+  without `communityId()` (older deployments) proves nothing: the first community that registers it keeps it, as before.
+- A stranger that also deploys a module of its own community that names the AccessManager of another community as its
+  `authority()` proves that AccessManager for itself as well. The first community whose proof arrives keeps it.
+- `unmapped_emitter_alerts` can differ between a reindex and live indexing: a reindex reports the early events it ignores.
 
-A contract belongs to the first community that registers it. The community that an event names is believed only if that
-community registered the contract, or if nobody did and the community has no module in that role yet.
+### Who a contract belongs to (SHI-359)
+
+Any community admin can register any contract, so a registration counts only when the contract proves that it is of that
+community, read at the block of the registration (`src/discovery/module-proof.ts`):
+
+- `communityId()` (25 modules): the registration counts if it names the same community, and is ignored if it names
+  another one. ParamController is shared by every community and always counts.
+- ShiftGovernor: the membership token of its `token()` says the community.
+- ShiftAccessManager: a module in the registry record of the community says the community and names it as `authority()`.
+  Until one does, the registration waits as `pending:` and is checked again at every later registration of the community.
+- Safe: its guard is a TreasuryPolicyGuard of the community whose `safe()` is that Safe.
+- InvestorApproval and JuryRandomness are not registry modules: they count only when a module of the community announces
+  them, and those modules prove their community.
+- A read that the contract refuses is its answer; any other failure stops the indexer, which reads the event again.
+
+Events of a contract before its registration are never believed. When a contract starts to count for a role in a
+community, its logs from the block where it got its code (searched from `COMMUNITY_REGISTRY_START_BLOCK`) up to the
+registration are read with `eth_getLogs` and given to the handlers of that role, each at its own block
+(`src/discovery/catch-up.ts`). Live indexing never receives them and a reindex ignores them, so both give the same rows.
+The Safe (its registration reads its state) and the ParamController (shared) are left out.
 
 ## Compatibility Checks
 

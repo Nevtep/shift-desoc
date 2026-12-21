@@ -47,8 +47,11 @@ const fail = (code: number, message: string) =>
     throw Object.assign(new Error(message), { code });
   });
 
-const create = (actionsHash: string = hash) =>
-  createChain(store, "realtime", { readContract }).send("DraftsManager:DraftCreated", {
+// The DraftsManager counts once its community registers it (SHI-359)
+const create = async (actionsHash: string = hash) => {
+  const chain = createChain(store, "realtime", { readContract });
+  await chain.register("draftsManager");
+  return chain.send("DraftsManager:DraftCreated", {
     draftId: 1n,
     communityId: 1n,
     requestId: 4n,
@@ -56,6 +59,7 @@ const create = (actionsHash: string = hash) =>
     actionsHash,
     versionCID: "ipfs://v",
   });
+};
 
 describe("the actions of a draft", () => {
   test("a draft with two actions is stored with them, and its hash matches", async () => {
