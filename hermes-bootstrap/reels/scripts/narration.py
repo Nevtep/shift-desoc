@@ -163,11 +163,11 @@ def to_srt(sentences, offset_s=0.0, max_chars=42):
     return "\n".join(blocks)
 
 
-def mix_filter(music_lufs=-26.0, duration_s=30.0, voice_lufs=-16.0):
+def mix_filter(music_lufs=-26.0, duration_s=30.0, voice_lufs=-16.0, fade_out_s=2.8):
     """Voice first, music ducked under it by side-chain compression, both normalised."""
     return (f"[1:a]loudnorm=I={voice_lufs}:TP=-2:LRA=7,apad=whole_dur={duration_s:.2f},asplit=2[voice][sc];"
             f"[2:a]atrim=duration={duration_s:.2f},asetpts=PTS-STARTPTS,loudnorm=I={music_lufs}:TP=-2:LRA=7,"
-            f"afade=t=in:st=0:d=1.2,afade=t=out:st={max(duration_s - 2.5, 0):.2f}:d=2.5[bed];"
+            f"afade=t=in:st=0:d=1.2,afade=t=out:st={max(duration_s - fade_out_s, 0):.2f}:d={fade_out_s:.2f}[bed];"
             f"[bed][sc]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[ducked];"
             f"[voice][ducked]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[a]")
 
@@ -178,10 +178,10 @@ def _duration(path):
     return float(out)
 
 
-def mix(video, voice, music, out, music_start=0.0, lead_s=LEAD_S):
+def mix(video, voice, music, out, music_start=0.0, lead_s=LEAD_S, fade_out_s=2.8):
     dur = _duration(video)
     delayed = f"adelay={int(lead_s * 1000)}:all=1"
-    graph = mix_filter(duration_s=dur).replace("[1:a]", f"[1:a]{delayed},", 1)
+    graph = mix_filter(duration_s=dur, fade_out_s=fade_out_s).replace("[1:a]", f"[1:a]{delayed},", 1)
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-i", str(voice),
            "-ss", str(music_start), "-i", str(music), "-filter_complex", graph, "-map", "0:v", "-map", "[a]",
            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", f"{dur:.3f}", "-movflags", "+faststart", str(out)]

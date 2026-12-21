@@ -56,16 +56,14 @@ export const OutroText: React.FC<{headline: string; sub?: string; dur: number}> 
 
 export const EndCard: React.FC = () => {
   const frame = useCurrentFrame();
-  const {fps} = useVideoConfig();
-  // el fondo ya es crema del logo (tint completo en 20 cuadros); el logo entra medio segundo despues
-  const START = 25;
-  const p = seg(frame, START, START + 12);
-  const s = spring({frame: frame - START, fps, config: {damping: 15, stiffness: 90, mass: 1}});
-  const f = Math.max(0, frame - START);
+  // El fondo ya es el crema del logo (#F6F0E1, tint completo en 20 cuadros). El logo oficial (SVG vendorizado,
+  // nunca redibujado ni generado) aparece con un desvanecido suave y queda centrado y quieto hasta el final.
+  const START = 18;
+  const p = seg(frame, START, START + 24, Easing.inOut(Easing.cubic));
   return (
-    <AbsoluteFill style={{opacity: p, justifyContent: 'center', alignItems: 'center'}}>
-      <div style={{transform: `scale(${0.88 + s * 0.12 + f * 0.0004}) translateY(${(1 - s) * 30 - 60}px)`, opacity: clamp01(s * 1.6)}}>
-        <Img src={staticFile('logo.png')} style={{width: 900, height: 'auto', display: 'block'}} />
+    <AbsoluteFill style={{justifyContent: 'center', alignItems: 'center'}}>
+      <div style={{opacity: p, transform: `scale(${0.985 + p * 0.015})`}}>
+        <Img src={staticFile('brand/imagotipo-h.svg')} style={{width: 860, height: 'auto', display: 'block'}} />
       </div>
     </AbsoluteFill>
   );

@@ -18,7 +18,7 @@ export const buildTimeline = (spec: Spec) => {
   const outro = Math.round((spec.outro.durationSec ?? 2.8) * FPS);
   scenes.push({kind: 'outro', idx: 0, from: cursor - OV, dur: outro + OV, end: cursor + outro});
   cursor += outro;
-  const logo = Math.round(((spec.logoSec ?? 3) + 0.5) * FPS); // +0,5 s: el logo entra medio segundo despues
+  const logo = Math.round((spec.logoSec ?? 2.8) * FPS); // cierre de 2,5 a 3 s con el logo oficial
   scenes.push({kind: 'logo', idx: 0, from: cursor - 6, dur: logo + 6, end: cursor + logo});
   cursor += logo;
   return {scenes, total: cursor, logoFrom: cursor - logo - 6};

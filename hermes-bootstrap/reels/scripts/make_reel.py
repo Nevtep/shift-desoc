@@ -14,6 +14,7 @@ import argparse, glob, json, os, re, shutil, subprocess, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import narration  # noqa: E402  (voz, tiempos, subtitulos y mezcla)
+import logo_check  # noqa: E402  (el cierre debe mostrar el logo oficial)
 FPS = 30
 BANNED = ['\u2014', '\u2013']  # raya y semirraya: prohibidas por el Brand Kit y por Diseño
 
@@ -65,6 +66,9 @@ def validate(spec, base):
         errs.append('intro.style debe ser auto o uno de: ' + ', '.join(INTRO_STYLES))
     if len(spec.get('intro', {}).get('headline', '')) > 60:
         errs.append('intro.headline supera 60 caracteres')
+    logo_s = spec.get('logoSec', logo_check.DEFAULT_LOGO_S)
+    if not (logo_check.MIN_LOGO_S <= logo_s <= logo_check.MAX_LOGO_S):
+        errs.append(f'logoSec {logo_s}: el cierre con el logo dura entre {logo_check.MIN_LOGO_S} y {logo_check.MAX_LOGO_S} s')
     nar = spec.get('narration')
     if nar is not None:
         if not isinstance(nar, dict) or not nar.get('intro') or not nar.get('outro') or not isinstance(nar.get('steps'), list):
@@ -117,7 +121,7 @@ def validate(spec, base):
         errs.append(f'intro.backdrop no existe: {bd}')
     if illustrative and not spec.get('cardNote') and not spec.get('realData'):
         errs.append('hay tarjetas ilustrativas: definir cardNote (p. ej. "Ejemplo ilustrativo") o realData=true')
-    total = spec.get('intro', {}).get('durationSec', 4.2) + sum(s.get('durationSec', 5.4) for s in steps) + spec.get('outro', {}).get('durationSec', 2.8) + spec.get('logoSec', 3) + 0.5
+    total = spec.get('intro', {}).get('durationSec', 4.2) + sum(s.get('durationSec', 5.4) for s in steps) + spec.get('outro', {}).get('durationSec', 2.8) + spec.get('logoSec', logo_check.DEFAULT_LOGO_S)
     if total > 80:
         errs.append(f'duracion total {total:.1f}s supera 80s')
     return errs, warns, total
@@ -295,6 +299,11 @@ def main():
         os.remove(tmp)
     if bad2:
         die(f'quedan cuadros danados tras reparar: {bad2}')
+    logo_report = logo_check.check_video(final, os.path.join(ROOT, 'public', 'brand', logo_check.LOGO_FILE))
+    json.dump(logo_report, open(os.path.join(out, 'logo_check.json'), 'w'), indent=1)
+    if not logo_report['ok']:
+        print('needs_human:', json.dumps(logo_report), file=sys.stderr)
+        die('needs_human: el video renderizado no termina con el logo oficial de Shift; ver ' + os.path.join(out, 'logo_check.json'))
     os.remove(raw)
 
     cover_t = spec['intro'].get('durationSec', 4.2) + 3.2
@@ -303,7 +312,7 @@ def main():
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', str(round(spec['intro'].get('durationSec', 4.2) * 0.8, 2)), '-i', final, '-frames:v', '1', poster], check=True)
     subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'cms_package.py'), final, os.path.join(out, 'reel_cms.mp4'), poster], check=True)
     pr = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration,size:stream=width,height,pix_fmt', '-of', 'json', final], capture_output=True, text=True).stdout)
-    manifest = {'slug': slug, 'video': final, 'cover': os.path.join(out, 'cover.png'), 'cms_video': os.path.join(out, 'reel_cms.mp4'), 'frames': n2, 'duration_s': float(pr['format']['duration']), 'size_bytes': int(pr['format']['size']), 'width': pr['streams'][0]['width'], 'height': pr['streams'][0]['height'], 'pix_fmt': pr['streams'][0]['pix_fmt'], 'frames_repaired': fixed, 'intro_style': spec['intro']['style'], 'audio': bool(mu), 'music': (mu or {}).get('name'), 'render_seconds': round(time.time() - t0)}
+    manifest = {'logo_check': logo_report, 'slug': slug, 'video': final, 'cover': os.path.join(out, 'cover.png'), 'cms_video': os.path.join(out, 'reel_cms.mp4'), 'frames': n2, 'duration_s': float(pr['format']['duration']), 'size_bytes': int(pr['format']['size']), 'width': pr['streams'][0]['width'], 'height': pr['streams'][0]['height'], 'pix_fmt': pr['streams'][0]['pix_fmt'], 'frames_repaired': fixed, 'intro_style': spec['intro']['style'], 'audio': bool(mu), 'music': (mu or {}).get('name'), 'render_seconds': round(time.time() - t0)}
     json.dump(manifest, open(os.path.join(out, 'manifest.json'), 'w'), indent=2)
     print(json.dumps(manifest, indent=2))
 
