@@ -10,6 +10,7 @@ import { indexerNetwork } from "./src/discovery/indexer-network.js";
 import { validateStartupEnv } from "./src/discovery/startup-env";
 import { parseTrackedTokens } from "./src/economy/tracked-tokens";
 import { withCheckedEmptyAnswers } from "./src/rpc/empty-answers";
+import { withFinalContractAnswers } from "./src/rpc/final-contract-answers";
 import { parseRpcTuning, withGetLogsRangeLimit } from "./src/rpc/get-logs-range-limit";
 
 const { key: network, chainId, rpcUrl } = indexerNetwork();
@@ -73,7 +74,7 @@ export default createConfig({
   networks: {
     [network]: {
       chainId,
-      transport: withCheckedEmptyAnswers(withGetLogsRangeLimit(http(rpcUrl), rpcTuning.maxBlockRange), communityRegistryAddress),
+      transport: withCheckedEmptyAnswers(withGetLogsRangeLimit(withFinalContractAnswers(http(rpcUrl)), rpcTuning.maxBlockRange), communityRegistryAddress),
       maxRequestsPerSecond: rpcTuning.maxRequestsPerSecond,
       pollingInterval: rpcTuning.pollingInterval,
     },

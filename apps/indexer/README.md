@@ -95,6 +95,9 @@ Any community admin can register any contract, and its events can say anything. 
 - An event whose lists do not match, such as `MultiChoiceOptionsCommitted`, is wrong too.
 - Any other failure (the node, a rate limit, the database, a mistake in a handler) stops the indexer, which reads the event
   again when it restarts. `src/rpc/contract-refusal.ts` tells a refusal from a failure of the node.
+- A read that the contract ends (a revert, out of gas) is not asked again: `src/rpc/final-contract-answers.ts` gives it a
+  code that neither viem nor Ponder retries, so a module that burns all its gas costs one request, not about a minute
+  (SHI-361). A rate limit, a timeout, a node that is behind and a 5xx are asked again as before, and are never a refusal.
 
 Each skip logs the error `[indexer] event skipped: it cannot be applied` with the event, contract, transaction, log index,
 block and reason. Set an alert on that text. A skip of one of Shift's own contracts is not
