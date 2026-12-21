@@ -69,6 +69,17 @@ Known validation map:
 
 Agents must choose the narrowest validating command for the surface they change and run it before widening scope.
 
+## Working Rules
+
+- Move the Linear issue to In Progress before starting it, and check first that nobody else has it In Progress or has an open branch or PR for it. Two agents must not build the same issue.
+- Before designing, recover what was already agreed: the Linear issue and its comments, Engram, and the ODD document. When the owner approves a decision, write it in the Linear issue right then.
+- Challenge an idea before building it: weak points, how it could be abused, and what belongs in the core and what is an optional add-on. Implement only after the owner closes the design. Never record your own assumption as a decision.
+- Before writing contracts, agree which module owns each responsibility. Put the behavior in the module that already owns it, not in the nearest one. A new function, dependency or constructor argument outside the agreed split means stop and ask.
+- "Only contract X may call this" is `restricted` plus an AccessManager role granted at deploy, never a stored address compared with `msg.sender`.
+- Code, parameters or documented features that do nothing: ask the owner once, then delete them everywhere. Do not keep them documented as unused.
+- Check a configuration value against the provider's documentation or a test of the exact call before recommending it. If it was not checked, say so.
+- Request at most one Copilot review per PR. When Copilot is not available, run one independent review instead, given the diff and not your conclusions.
+
 ## Safety Rules
 
 - Preserve governance and treasury invariants: staged authority lifecycle, ParamController as policy source, no verifier staking/bonding, TreasuryAdapter guardrails, and separation of commerce disputes from work verification.
