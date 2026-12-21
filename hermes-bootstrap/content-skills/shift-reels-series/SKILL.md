@@ -28,11 +28,11 @@ Seeds, Friday: should democracy end at the workplace door; can we compete less a
 
 ## Creative standard
 
-- Vertical 9:16, 20 to 40 seconds (experimental). Closing screen with the Shift logo is mandatory.
+- Vertical 9:16, 30 to 50 seconds (the video follows the length of the narration, never the other way round). Closing screen with the Shift logo is mandatory.
 - 0-3 s: question or situation that creates curiosity. 3-12 s: everyday, understandable context. 12-25 s: conflict, dilemma or contradiction. Last seconds: open question that invites reflection, comments or sharing.
 - Start with an idea relevant to the viewer. No long institutional intro. Shift appears only when natural; the final logo is enough when explaining the product would interrupt the story.
 - Each reel must stand alone for someone who never heard of Shift, blockchain, Web3 or decentralized communities. Do not use those words in the narration.
-- Narration in natural international neutral Spanish with "tú" (no voseo, no regionalisms such as "plata", "vereda"), legible subtitles, audiovisual rhythm, music with usage rights, one coherent visual story. Not a sequence of static carousel slides.
+- Narration in warm Spanish with natural rioplatense voseo (owner decision 2026-12-21; the Brand Kit "tú" stays for captions, posts and on-screen copy), legible subtitles, audiovisual rhythm, music with usage rights, one coherent visual story. Not a sequence of static carousel slides. Avoid slang that excludes other regions of Latin America (no "plata", no lunfardo).
 - Carlos's visual rules apply in full: the 3 official Brand Kit references, solarpunk editorial look, palette, no decorative bars/lines/dashes, rotating intro style, Shift logo at the end.
 - Never: invented figures, financial promises, absolute claims ("seguro", "justo", "permanente", "sin intermediarios" without scope), fictional testimonials presented as real, LogOS by name.
 - Caption: 2 to 4 sentences that extend the story, then the same open question.
@@ -48,12 +48,22 @@ Before writing: `content.topic.check` for the topic and review the recent posts 
 
 ## Narration (Mycelia voice)
 
-Narrated reels need the voice provider (PR for SHI-363) and the engine flag (PR for SHI-365). Check once per run: `python3 hermes-bootstrap/reels/scripts/make_reel.py --help` lists `--narrate` and `/opt/data/scripts/shift-mycelia-voice.py` exists.
+Narrated reels need the voice provider (PR for SHI-363), the engine flag (PR for SHI-365) and story mode with the logo check (PR for SHI-366). Check once per run: `python3 hermes-bootstrap/reels/scripts/make_reel.py --help` lists `--narrate`, and `hermes-bootstrap/reels/scripts/logo_check.py` exists.
 
-- Available: write `narration` in the spec (one text per step plus intro and outro, neutral Spanish with tú, no voseo) and render with `make_reel.py <spec> --narrate`. The only accepted voice is Mycelia (provider ZONOS3, profile reels_narrative). Scenes and subtitles follow the real audio.
-- Any voice error, a provider other than ZONOS3 or a failed audio check ends as `needs_human` with the exact error from `narration.json`. Never render that reel with another voice, with Piper or silent, and never record narration you did not hear generated.
-- Not available (flag or provider missing): render with subtitles and on-screen text only, and say so in the report. Do not improvise a voice.
-- A narrated reel is not published until the owner approves the first narrated test reel. Until he says so, narrated renders stay `needs_human` after approval in Escarlet.
+- Available: write a story spec (`"story": true`, `"origin": "original"`) with one illustration per scene and a `narration` (intro, one text per scene, outro). Render with `make_reel.py <spec> --narrate`. The only accepted voice is Mycelia (provider ZONOS3, identity C, profile `reels_narrative`, language es). The video follows the voice: never speed the audio up to fit.
+- Voice of the narration (owner, 2026-12-21): warm, close, reflective, hopeful and spontaneous, as if telling something interesting to one person. Spanish with natural rioplatense voseo (te acordás, pasás, mirá). This applies to the narration only: captions, posts and on-screen copy keep the Brand Kit neutral Spanish with tú. Write for the ear: short sentences, commas and `...` where a person would breathe, a real question where the story asks one, no advertising cadence, no list rhythm.
+- Pacing and pauses come from the text (commas, full stops, `...`) and from the profile controls `delivery.tempo`, `delivery.conversational`, `mood.*`. Use only controls the engine exposes; do not invent markup.
+- Any voice error, a provider other than ZONOS3, a failed audio check or a missing logo ends as `needs_human` with the exact error from `narration.json` or `logo_check.json`. Never render that reel with another voice, with Piper or silent, and never reconcile by hand.
+- Not available (flag, provider or story mode missing): render with subtitles and on-screen text only, and say so in the report. Do not improvise a voice.
+- A narrated reel is not published until the owner approves the narrated test reel. Until he says so, narrated renders stay `needs_human` after approval in Escarlet.
+
+## Story design (reels)
+
+- Own script, never a carousel copy: a recognizable everyday situation, a hook in the first 2 seconds (a question or a concrete image, under 16 words), a conflict, a reflection and a memorable close. The series keep their calendar and their own episode memory.
+- One full bleed Brand Kit illustration per scene (6 to 8 scenes for 40 to 50 seconds), same characters across scenes (name their clothes in every prompt), subject in the lower 55 percent, plain sky on top for the subtitles. Image style block and the three official references from `shift-reels-publishing` apply unchanged.
+- Little simultaneous text: only subtitles, one meaning unit at a time. No cards, lists, interfaces, headlines or static plates unless the story needs one.
+- Soft camera, depth and organic crossfades are done by the engine (story mode). Music follows the story, ducks under the voice and fades out over the closing.
+- Closing: the official logo (`imagotipo-h.svg`, vendored in the engine, never redrawn or generated) on cream #F6F0E1 for 2.5 to 3 seconds, with the music fading out. `logo_check.py` verifies it on the rendered video.
 
 ## Profile grid (Carlos)
 
