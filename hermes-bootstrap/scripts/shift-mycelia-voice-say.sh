@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Hermes command TTS provider "mycelia-voice":  shift-mycelia-voice-say.sh {input_path} {output_path}
+# Spanish voice of Mycelia (identity C, profile telegram_conversational). If the voice cannot be produced it falls
+# back to Piper and logs the incident, so a reply never goes without audio because of a voice failure.
+set -uo pipefail
+HERMES_HOME="${HERMES_HOME:-/opt/data}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+usage="usage: shift-mycelia-voice-say.sh <input.txt> <output.wav|ogg|opus|mp3>"
+input="${1:?$usage}"; output="${2:?$usage}"
+
+# The voice gets a fixed budget (lock wait, server start and synthesis together). Hermes kills this command at its own
+# timeout (managed-keys.yaml), so the budget plus the Piper fallback must always fit inside it.
+BUDGET_S="${SHIFT_MYCELIA_VOICE_BUDGET_S:-85}"
+err="$(mktemp "${TMPDIR:-/tmp}/mycelia-voice.XXXXXX")"
+trap 'rm -f "$err"' EXIT
+timeout --kill-after=5 "$BUDGET_S" python3 "$HERE/shift-mycelia-voice.py" say telegram_conversational "$input" "$output" >/dev/null 2>"$err"
+rc=$?
+if [[ $rc -eq 0 ]]; then
+  exit 0
+fi
+[[ $rc -eq 124 || $rc -eq 137 ]] && echo "voice timed out after ${BUDGET_S} s" >>"$err"
+mkdir -p "$HERMES_HOME/voices/state"
+printf '%s provider=say error=%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$(head -c 300 "$err" | tr '\n' ' ')" \
+  >>"$HERMES_HOME/voices/state/incidents.log"
+# the trap removes the error file; Piper runs as a child so the trap still fires
+SHIFT_PIPER_DIR="${SHIFT_PIPER_DIR:-$HERMES_HOME/piper}" bash "$HERE/shift-piper-say.sh" "$input" "$output"

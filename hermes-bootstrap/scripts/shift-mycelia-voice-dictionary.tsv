@@ -1,0 +1,13 @@
+# Pronunciation dictionary for the ZONOS3 voice (identity C). One entry per line: the written term, a TAB, and how it
+# is said, spelled as plain Spanish. ZONOS3 reads ordinary Spanish by itself; only add what was heard mispronounced.
+# This is NOT the Piper dictionary (shift-voice-dictionary.tsv): its respellings and phoneme entries do not apply here.
+# Matching is whole word and case-insensitive; longer terms win.
+CI	ce i
+CD	ce de
+PRs	pi erres
+PR	pi erre
+CLI	ce ele i
+API	ei pi ai
+URL	u erre ele
+SBT	ese be te
+IA	i a

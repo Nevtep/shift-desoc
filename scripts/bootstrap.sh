@@ -272,6 +272,10 @@ install -m 0755 "$BOOTSTRAP"/scripts/shift-*.sh "$HERMES_HOME/scripts/"
 # failing, since voice must never block a boot.
 bash "$BOOTSTRAP/scripts/shift-voice-setup.sh"
 
+# Mycelia voice (identity C on ZONOS3-Mini): provider scripts, profiles, identity assets restored from the backup
+# tarball when missing. Never blocks a boot; Telegram falls back to Piper when the runtime is not there.
+bash "$BOOTSTRAP/scripts/shift-mycelia-voice-setup.sh"
+
 # Initialize Hermes Kanban for durable task/handoff history.
 hermes kanban init || true
 
