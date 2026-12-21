@@ -17,6 +17,7 @@ const net = {
   walletDefault: [false, 0] as [boolean, number],
   timelock: [false, 0] as [boolean, number],
   governor: false,
+  modulesFailed: false,
 };
 const selector = (fn: string) => resolveFunctionSelector(CREDENTIAL_ADMIN_CONFIG.abi, fn);
 const client = {
@@ -39,7 +40,7 @@ vi.mock("wagmi", () => ({
   useWriteContract: () => ({ writeContractAsync: vi.fn() }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
-  useCommunityModules: () => ({
+  useCommunityModules: () => net.modulesFailed ? { isLoading: false, isError: true, modules: null, refetch: vi.fn() } : ({
     isLoading: false,
     modules: {
       accessManager: AM,
@@ -57,11 +58,24 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 const run = () => renderHook(() => useModuleAdmin(1, CREDENTIAL_ADMIN_CONFIG), { wrapper });
 
 beforeEach(() => {
+  net.modulesFailed = false;
   net.wallet = {};
   net.walletDefault = [false, 0];
   net.timelock = [false, 0];
   net.governor = false;
   window.sessionStorage.clear();
+});
+
+describe("useModuleAdmin when the community modules cannot be read (SHI-358)", () => {
+  it("every function stays disabled with the failed read as reason, never as a missing module", async () => {
+    net.modulesFailed = true;
+    net.walletDefault = [true, 0];
+    const { result } = run();
+    await waitFor(() => expect(Object.values(result.current.surfaces).length).toBeGreaterThan(0));
+    for (const surface of Object.values(result.current.surfaces)) expect(surface).toEqual({ kind: "disabled", reason: "modules_unreadable" });
+    net.modulesFailed = false;
+    net.walletDefault = [false, 0];
+  });
 });
 
 describe("useModuleAdmin (multi-function write surface)", () => {

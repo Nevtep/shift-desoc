@@ -14,6 +14,7 @@ import { decideWriteSurface, type WriteSurface } from "../lib/admin/write-surfac
 import type { ActionTargetId } from "../lib/actions/registry";
 import { getWriteSurfaceI18n } from "../lib/i18n-write-surface";
 import { scheduleIndexerRefresh } from "../lib/indexer-refresh";
+import { moduleMissingText } from "../lib/community-module-read";
 
 /** Which community module an admin screen drives, and how its queries refresh after a write. */
 export type ModuleAdminConfig<F extends string> = {
@@ -61,7 +62,10 @@ export function useModuleAdmin<F extends string>(communityId: number, config: Mo
   const publicClient = usePublicClient();
   const queryClient = useQueryClient();
   const { writeContractAsync } = useWriteContract();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
+  // A failed or running read of the modules is never reported as a missing module (SHI-358)
+  const unresolvedReason = modulesRead.isError ? "modules_unreadable" : modulesRead.isLoading ? "checking" : "module_unresolved";
   const target = modules?.[config.moduleKey] as Address | undefined;
   const accessManager = modules?.accessManager;
   const governor = modules?.governor;
@@ -72,7 +76,7 @@ export function useModuleAdmin<F extends string>(communityId: number, config: Mo
   useEffect(() => {
     let cancelled = false;
     if (!connected || !target || !accessManager || !publicClient) {
-      const reason = !connected ? "wallet_disconnected" : "module_unresolved";
+      const reason = !connected ? "wallet_disconnected" : unresolvedReason;
       setSurfaces(Object.fromEntries(config.functions.map((fn) => [fn, { kind: "disabled", reason } satisfies WriteSurface])));
       return;
     }
@@ -105,7 +109,7 @@ export function useModuleAdmin<F extends string>(communityId: number, config: Mo
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected, wallet, target, accessManager, publicClient, governor, timelock]);
+  }, [connected, wallet, target, accessManager, publicClient, governor, timelock, unresolvedReason]);
 
   const authority = useMemo(
     () => Object.fromEntries(config.functions.map((fn) => [fn, toPanelStatus(surfaces[fn] ?? { kind: "disabled", reason: "checking" })])) as Record<F, ValuableActionDirectAuthorityStatus>,
@@ -170,13 +174,14 @@ export function useModuleExecutor<F extends string>(communityId: number, config:
   const publicClient = usePublicClient();
   const { address: account } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const queryClient = useQueryClient();
   const target = modules?.[config.moduleKey] as Address | undefined;
 
   const execute = useCallback(
     async (call: ModuleCall) => {
-      if (!publicClient || !target) throw new Error("This module is not available for this community.");
+      if (!publicClient || !target) throw new Error(moduleMissingText(modulesRead, "This module is not available for this community."));
       const request = { address: target, abi: config.abi, functionName: call.functionName, args: call.args } as never;
       await publicClient.simulateContract({ ...(request as object), account } as never);
       const txHash = await writeContractAsync(request);
@@ -186,7 +191,7 @@ export function useModuleExecutor<F extends string>(communityId: number, config:
       return { txHash };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [publicClient, target, account, writeContractAsync, queryClient, communityId]
+    [publicClient, target, modulesRead, account, writeContractAsync, queryClient, communityId]
   );
 
   return useMemo(() => ({ execute, chainId }), [execute, chainId]);
