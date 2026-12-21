@@ -248,7 +248,7 @@ def main():
     ap.add_argument('--concurrency', type=int, default=4)
     ap.add_argument('--preview', help='lista de cuadros separados por coma; renderiza PNG sueltos')
     ap.add_argument('--validate-only', action='store_true')
-    ap.add_argument('--narrate', action='store_true', help='genera la voz (identidad C, perfil reels_narrative), ajusta escenas y subtitulos al audio real y la mezcla con la musica')
+    ap.add_argument('--narrate', action='store_true', help='genera la voz (identidad C, narrador Qwen3 narrative-D), ajusta escenas y subtitulos al audio real y la mezcla con la musica')
     ap.add_argument('--intro-style', choices=INTRO_STYLES, help='fuerza el estilo de apertura (si no, el de spec.intro.style o rotacion auto)')
     a = ap.parse_args()
 

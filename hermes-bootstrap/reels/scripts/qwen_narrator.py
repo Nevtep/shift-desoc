@@ -144,15 +144,34 @@ def _kill_group(proc):
         pass
 
 
-def _stop_zonos():
-    """The ZONOS3 server is stopped so the two models are never resident together."""
+def _load_voice():
+    """The Telegram voice module, or None when it is not installed (nothing to stop then)."""
     import importlib.util
     path = HERE.parents[1] / "scripts" / "shift-mycelia-voice.py"
     if not path.exists():
+        return None
+    s_ = importlib.util.spec_from_file_location("mycelia_voice", path)
+    m = importlib.util.module_from_spec(s_)
+    s_.loader.exec_module(m)
+    return m
+
+
+def stop_zonos(load=_load_voice, wait_s=120, poll_s=1.0):
+    """Stop the ZONOS3 server so the two models are never resident together, but never while a Telegram reply is
+    being synthesised: wait for the synthesis lock, and refuse to start if it does not end."""
+    voice = load()
+    if voice is None:
         return
-    s = importlib.util.spec_from_file_location("mycelia_voice", path)
-    m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
-    m.stop_server()
+    lock = voice.STATE_DIR / "synthesis.lock"
+    deadline = time.time() + wait_s
+    while voice.synthesis_running(lock):
+        if time.time() >= deadline:
+            raise NarratorError(f"the Telegram voice is still synthesising after {wait_s} s; not stopping it, try again later")
+        time.sleep(poll_s)
+    voice.stop_server()
+
+
+_stop_zonos = stop_zonos
 
 
 def _wav_seconds(path):
@@ -160,7 +179,7 @@ def _wav_seconds(path):
         return w.getnframes() / w.getframerate()
 
 
-def synthesize(text, output, c, command=None, available_mb=available_mb, verify=True, stop_zonos=_stop_zonos):
+def synthesize(text, output, c, command=None, available_mb=available_mb, verify=True, stop_zonos=stop_zonos):
     """Write `output` (wav) with the approved narrative-D voice. Raises NarratorError on any problem; never substitutes."""
     output = Path(output)
     r = c["runner"]
@@ -176,6 +195,8 @@ def synthesize(text, output, c, command=None, available_mb=available_mb, verify=
     try:
         try:
             stop_zonos()
+        except NarratorError:
+            raise
         except Exception as e:                       # a server that will not stop is caught by the memory check below
             _log(c, f"zonos stop failed: {e}")
         free = available_mb()
@@ -189,7 +210,11 @@ def synthesize(text, output, c, command=None, available_mb=available_mb, verify=
         cmd = (command or build_command)(c, tmp_text, tmp_out)
         env = dict(os.environ, HF_HOME=c["environment"]["hf_home"], HF_HUB_OFFLINE="1", TOKENIZERS_PARALLELISM="false")
         log = open(r["log_path"], "ab") if Path(r["log_path"]).parent.exists() else subprocess.DEVNULL
-        proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        finally:
+            if log is not subprocess.DEVNULL:
+                log.close()
         deadline = started + r["timeout_s"]
         while True:
             try:
@@ -218,9 +243,9 @@ def synthesize(text, output, c, command=None, available_mb=available_mb, verify=
     finally:
         if proc is not None and proc.poll() is None:
             _kill_group(proc)
-        for p in (output.with_suffix(".part.wav"),):
-            if p.exists() and not output.exists():
-                p.unlink(missing_ok=True)
+        output.with_suffix(".lines.txt").unlink(missing_ok=True)
+        if not output.exists():
+            output.with_suffix(".part.wav").unlink(missing_ok=True)
         fcntl.flock(fd, fcntl.LOCK_UN); os.close(fd)
 
 

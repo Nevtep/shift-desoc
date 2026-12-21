@@ -134,6 +134,54 @@ class ModelPathTest(unittest.TestCase):
             self.assertTrue(cmd[cmd.index("--model") + 1].endswith("snapshots/abc123"))
 
 
+class ZonosStopTest(unittest.TestCase):
+    """A reel narration never cuts a Telegram reply that is being synthesised."""
+
+    class FakeVoice:
+        def __init__(self, busy_for):
+            self.busy_for, self.stopped, self.STATE_DIR = busy_for, False, Path("/x")
+            self.calls = 0
+
+        def synthesis_running(self, path):
+            self.calls += 1
+            return self.calls <= self.busy_for
+
+        def stop_server(self):
+            self.stopped = True
+
+    def test_the_server_is_stopped_when_no_synthesis_is_running(self):
+        v = self.FakeVoice(0)
+        qn.stop_zonos(lambda: v, wait_s=5, poll_s=0.01)
+        self.assertTrue(v.stopped)
+
+    def test_it_waits_for_a_running_synthesis_before_stopping(self):
+        v = self.FakeVoice(3)
+        qn.stop_zonos(lambda: v, wait_s=5, poll_s=0.01)
+        self.assertTrue(v.stopped)
+        self.assertGreater(v.calls, 3)
+
+    def test_it_never_stops_the_server_if_the_synthesis_does_not_end(self):
+        v = self.FakeVoice(10 ** 6)
+        with self.assertRaises(qn.NarratorError) as e:
+            qn.stop_zonos(lambda: v, wait_s=0.3, poll_s=0.05)
+        self.assertFalse(v.stopped)
+        self.assertIn("voice", str(e.exception))
+
+    def test_without_the_voice_scripts_there_is_nothing_to_stop(self):
+        qn.stop_zonos(lambda: None, wait_s=1, poll_s=0.01)
+
+
+class LeftoversTest(unittest.TestCase):
+    def test_a_failed_run_leaves_no_lines_file_and_no_open_log(self):
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t) / "n.wav"
+            c = cfg(t)
+            with self.assertRaises(qn.NarratorError):
+                qn.synthesize(D_TEXT, out, c, command=fake_cmd("import sys;sys.exit(3)"), available_mb=lambda: 9000, verify=False, stop_zonos=lambda: None)
+            self.assertFalse(out.with_suffix(".lines.txt").exists())
+            self.assertFalse(out.with_suffix(".part.wav").exists())
+
+
 class AssetsTest(unittest.TestCase):
     def test_a_missing_reference_is_an_error_not_a_guess(self):
         with tempfile.TemporaryDirectory() as t:
