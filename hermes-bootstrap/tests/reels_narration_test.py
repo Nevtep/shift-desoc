@@ -330,3 +330,9 @@ class FailureTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NarrationRecordsProfileTest(unittest.TestCase):
+    def test_the_narration_state_records_the_approved_profile(self):
+        src = (Path(__file__).resolve().parent.parent / "reels" / "scripts" / "narration.py").read_text()
+        self.assertIn('provider=result["provider"], profile=PROFILE', src)

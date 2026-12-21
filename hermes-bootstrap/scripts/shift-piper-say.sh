@@ -18,8 +18,11 @@ trap 'rm -f "$tmp"' EXIT
 
 # shift-voice-compose.py applies the pronunciation dictionary, splits the text
 # into clauses and puts a pause after each one; piper itself reads each clause.
+# Piper gets its own time budget so a hung synthesis can never outlast the Hermes TTS timeout: the Mycelia voice script
+# spends at most 85 s + 5 s and Piper 60 s + 5 s after it, which leaves 20 s of margin inside the 180 s of Hermes.
+PIPER_BUDGET_S="${SHIFT_PIPER_BUDGET_S:-60}"
 SHIFT_PIPER_DIR="$PIPER_DIR" SHIFT_PIPER_VOICE="$VOICE" \
-  python3 "$HERE/shift-voice-compose.py" "$input" "$tmp" >/dev/null 2>&1
+  timeout --kill-after=5 "$PIPER_BUDGET_S" python3 "$HERE/shift-voice-compose.py" "$input" "$tmp" >/dev/null 2>&1
 
 case "$output" in
   *.wav) cp "$tmp" "$output" ;;

@@ -260,7 +260,7 @@ def narrate(spec, out_dir, synthesize=default_synthesize, state_path=None, recog
         (out_dir / "timings.json").write_text(json.dumps({"audio_s": audio_s, "scenes": timings, "sentences": sentences},
                                                           ensure_ascii=False, indent=1), encoding="utf-8")
         (out_dir / "subtitles.srt").write_text(to_srt(sentences, offset_s=LEAD_S), encoding="utf-8")
-        payload = dict(base, status="ok", provider=result["provider"], audio_s=audio_s, quality=qc, timing=timing_source)
+        payload = dict(base, status="ok", provider=result["provider"], profile=PROFILE, audio_s=audio_s, quality=qc, timing=timing_source)
     except Exception as error:      # any failure, whatever its type, ends as needs_human and never as a crash or a substitute
         payload = dict(base, status="needs_human", error=str(error))
     _write_state(state_path, payload)

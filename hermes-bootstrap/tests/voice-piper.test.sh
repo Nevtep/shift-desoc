@@ -150,6 +150,25 @@ BOOT="$HERE/../scripts/bootstrap.sh"
 check "bootstrap runs the voice setup" grep -q "shift-voice-setup.sh" "$BOOT"
 check "doctor checks the voice stack"  grep -q "voice-piper" "$HERE/../scripts/doctor.sh"
 
+# 7. Piper has its own time budget: a hung synthesis is killed, and voice + Piper always fit inside the Hermes timeout.
+HANG="$(mktemp -d "${TMPDIR:-/tmp}/piper-hang.XXXXXX")"
+printf '#!/usr/bin/env bash\nsleep 60\n' > "$HANG/python3"; chmod +x "$HANG/python3"
+printf 'hola\n' > "$HANG/in.txt"
+t0=$SECONDS
+PATH="$HANG:$PATH" SHIFT_PIPER_BUDGET_S=1 bash "$SAY" "$HANG/in.txt" "$HANG/out.wav" >/dev/null 2>&1
+rc=$?
+elapsed=$((SECONDS - t0))
+check "a hung Piper is stopped by its own budget (exit non-zero)" test "$rc" -ne 0
+check "and it is stopped within the budget plus the kill grace" test "$elapsed" -le 12
+rm -rf "$HANG"
+check "the default Piper budget is 60 s" grep -q 'SHIFT_PIPER_BUDGET_S:-60' "$SAY"
+SAYM="$HERE/scripts/shift-mycelia-voice-say.sh"
+voice_budget=$(grep -o 'SHIFT_MYCELIA_VOICE_BUDGET_S:-[0-9]*' "$SAYM" | grep -o '[0-9]*$')
+piper_budget=$(grep -o 'SHIFT_PIPER_BUDGET_S:-[0-9]*' "$SAY" | grep -o '[0-9]*$')
+hermes_timeout=$(sed -n '/^    mycelia-voice:/,/^[a-z]/p' "$MANAGED" | grep -o 'timeout: [0-9]*' | head -1 | grep -o '[0-9]*$')
+check "voice budget + Piper budget + both kill graces leave at least 20 s inside the Hermes timeout" \
+  test "$((voice_budget + 5 + piper_budget + 5 + 20))" -le "$hermes_timeout"
+
 echo
 if [[ "$failures" -ne 0 ]]; then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all voice-piper checks passed"
