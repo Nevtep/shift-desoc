@@ -28,13 +28,14 @@ export type WriteSurfaceInput = {
    * The read of the community modules (SHI-358). While it runs or after it failed, the timelock, governor and
    * AccessManager are unknown, so nothing is decided from their absence. Absent: read.
    */
-  modulesRead?: "ready" | "loading" | "failed";
+  modulesRead?: "ready" | "loading" | "failed" | "unavailable";
 };
 
 export type WriteSurfaceReason =
   | "wallet_disconnected"
   | "module_unresolved"
   | "modules_unreadable"
+  | "modules_unavailable"
   | "timelock_without_governor"
   | "delayed_grant"
   | "needs_role"
@@ -61,6 +62,7 @@ export function decideWriteSurface(input: WriteSurfaceInput): WriteSurface {
   if (!input.walletConnected) return disabled("wallet_disconnected");
   // A failed read never enables a write, and is never reported as a missing module.
   if (input.modulesRead === "failed") return disabled("modules_unreadable");
+  if (input.modulesRead === "unavailable") return disabled("modules_unavailable");
   if (input.modulesRead === "loading") return disabled("checking");
   if (!input.moduleResolved) return disabled("module_unresolved");
 

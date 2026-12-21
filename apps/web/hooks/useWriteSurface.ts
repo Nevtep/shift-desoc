@@ -23,6 +23,7 @@ import {
 import { getWriteSurfaceI18n } from "../lib/i18n-write-surface";
 import { useCommunityModules } from "./useCommunityModules";
 import { useCommunityAdminAuthority, useModuleCallAuthority } from "./useModuleCallAuthority";
+import { modulesReadForWrites } from "../lib/community-module-read";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
@@ -70,7 +71,7 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
   const { writeContractAsync } = useWriteContract();
   const modulesQuery = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const { modules } = modulesQuery;
-  const modulesRead = modulesQuery.isError ? "failed" : modulesQuery.isLoading ? "loading" : "ready";
+  const modulesRead = modulesReadForWrites(modulesQuery);
   const retryModules = useCallback(() => modulesQuery.refetch?.(), [modulesQuery.refetch]);
   const clientRef = useRef(publicClient);
   clientRef.current = publicClient;

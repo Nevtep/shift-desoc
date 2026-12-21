@@ -32,3 +32,9 @@ export function moduleReadFallback(read: CommunityModulesRead, address: string |
   if (state === "missing") return missing;
   return <ModuleReadNotice read={read} />;
 }
+
+/** The failed read with its Retry, or the reason it cannot run; nothing while it loads or once it answered. */
+export function ModuleReadProblem({ read }: { read: CommunityModulesRead }) {
+  const state = moduleReadState(read);
+  return state === "failed" || state === "unavailable" ? <ModuleReadNotice read={read} /> : null;
+}

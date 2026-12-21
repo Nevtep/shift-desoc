@@ -6,14 +6,16 @@ import { VerifierRoster } from "./verifier-roster";
 import { useRequiredVerifiers, useVerifierRoster } from "../../hooks/useVerifiers";
 import { useModuleAdmin } from "../../hooks/useModuleAdmin";
 import { VERIFIER_ADMIN_CONFIG } from "../../hooks/useVerifierAdmin";
+import { ModuleReadProblem } from "../ui/module-read-notice";
 
 export function VerifierRosterContainer({ communityId }: { communityId: number }) {
   const { required } = useRequiredVerifiers(communityId);
   const roster = useVerifierRoster(communityId);
-  const { authority, execute, chainId, proposal } = useModuleAdmin(communityId, VERIFIER_ADMIN_CONFIG);
+  const { authority, execute, chainId, proposal, modulesRead } = useModuleAdmin(communityId, VERIFIER_ADMIN_CONFIG);
 
   return (
     <div className="space-y-8">
+      <ModuleReadProblem read={modulesRead} />
       <VerifierRoster communityId={communityId} requiredVerifiers={required} />
       <CommunityFraudReports communityId={communityId} />
       {roster.data ? (

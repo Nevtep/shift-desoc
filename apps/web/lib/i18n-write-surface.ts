@@ -8,6 +8,7 @@ const writeSurface = {
     reasons: {
       wallet_disconnected: "Conectá una wallet",
       module_unresolved: "Este módulo no está disponible para esta comunidad",
+      modules_unavailable: "Los módulos de la comunidad no se pueden leer en esta red; las escrituras no están disponibles",
       modules_unreadable: "No se pudieron leer los módulos de la comunidad desde la red; no se sabe todavía quién puede escribir",
       timelock_without_governor: "Las escrituras pasan por el timelock de la comunidad; no hay un governor registrado",
       delayed_grant: "Permiso con demora: todavía no se admite programar la ejecución",
@@ -37,6 +38,7 @@ const writeSurface = {
     reasons: {
       wallet_disconnected: "Connect a wallet",
       module_unresolved: "This module is not available for this community",
+      modules_unavailable: "The community modules cannot be read on this network; writes are not available",
       modules_unreadable: "The community modules could not be read from the network; who can write is not known yet",
       timelock_without_governor: "Writes go through the community timelock; no governor is registered",
       delayed_grant: "Delayed grant: scheduling is not supported yet",

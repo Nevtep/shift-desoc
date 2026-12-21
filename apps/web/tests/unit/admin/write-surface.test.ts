@@ -26,6 +26,11 @@ describe("decideWriteSurface while the community modules are unknown (SHI-358)",
     expect(decide({ modulesRead: "loading", walletCanCall: "verified" })).toEqual({ kind: "disabled", reason: "checking" });
   });
 
+  it("a read that cannot run is its own reason, never a missing module and never a write", () => {
+    expect(decide({ modulesRead: "unavailable", moduleResolved: false })).toEqual({ kind: "disabled", reason: "modules_unavailable" });
+    expect(decide({ modulesRead: "unavailable", walletCanCall: "verified" })).toEqual({ kind: "disabled", reason: "modules_unavailable" });
+  });
+
   it("read modules keep the decision of today", () => {
     expect(decide({ modulesRead: "ready", moduleResolved: false })).toEqual({ kind: "disabled", reason: "module_unresolved" });
     expect(decide({ modulesRead: "ready", walletCanCall: "verified" })).toEqual({ kind: "direct" });

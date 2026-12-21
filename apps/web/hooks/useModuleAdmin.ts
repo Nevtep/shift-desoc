@@ -14,7 +14,7 @@ import { decideWriteSurface, type WriteSurface } from "../lib/admin/write-surfac
 import type { ActionTargetId } from "../lib/actions/registry";
 import { getWriteSurfaceI18n } from "../lib/i18n-write-surface";
 import { scheduleIndexerRefresh } from "../lib/indexer-refresh";
-import { moduleMissingText } from "../lib/community-module-read";
+import { moduleMissingText, modulesReadForWrites } from "../lib/community-module-read";
 
 /** Which community module an admin screen drives, and how its queries refresh after a write. */
 export type ModuleAdminConfig<F extends string> = {
@@ -65,7 +65,12 @@ export function useModuleAdmin<F extends string>(communityId: number, config: Mo
   const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const { modules } = modulesRead;
   // A failed or running read of the modules is never reported as a missing module (SHI-358)
-  const unresolvedReason = modulesRead.isError ? "modules_unreadable" : modulesRead.isLoading ? "checking" : "module_unresolved";
+  const readState = modulesReadForWrites(modulesRead);
+  const unresolvedReason =
+    readState === "failed" ? "modules_unreadable" : readState === "unavailable" ? "modules_unavailable" : readState === "loading" ? "checking" : "module_unresolved";
+  const findModules = modulesRead.refetch;
+  /** Reads the community modules again, for a Retry after `modules_unreadable`. */
+  const retryModules = useCallback(() => findModules?.(), [findModules]);
   const target = modules?.[config.moduleKey] as Address | undefined;
   const accessManager = modules?.accessManager;
   const governor = modules?.governor;
@@ -162,7 +167,7 @@ export function useModuleAdmin<F extends string>(communityId: number, config: Mo
     [proposalAvailable, communityId, prepare]
   );
 
-  return { surfaces: surfaces as Record<F, WriteSurface>, authority, proposal, execute, chainId };
+  return { surfaces: surfaces as Record<F, WriteSurface>, authority, proposal, execute, chainId, modulesRead, retryModules };
 }
 
 /**
@@ -176,12 +181,17 @@ export function useModuleExecutor<F extends string>(communityId: number, config:
   const { writeContractAsync } = useWriteContract();
   const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const { modules } = modulesRead;
+  // Only the fields the message needs, so `execute` is not rebuilt on every render
+  const unread = useMemo(
+    () => ({ modules, isError: modulesRead.isError, isUnavailable: modulesRead.isUnavailable }),
+    [modules, modulesRead.isError, modulesRead.isUnavailable]
+  );
   const queryClient = useQueryClient();
   const target = modules?.[config.moduleKey] as Address | undefined;
 
   const execute = useCallback(
     async (call: ModuleCall) => {
-      if (!publicClient || !target) throw new Error(moduleMissingText(modulesRead, "This module is not available for this community."));
+      if (!publicClient || !target) throw new Error(moduleMissingText(unread, "This module is not available for this community."));
       const request = { address: target, abi: config.abi, functionName: call.functionName, args: call.args } as never;
       await publicClient.simulateContract({ ...(request as object), account } as never);
       const txHash = await writeContractAsync(request);
@@ -191,7 +201,7 @@ export function useModuleExecutor<F extends string>(communityId: number, config:
       return { txHash };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [publicClient, target, modulesRead, account, writeContractAsync, queryClient, communityId]
+    [publicClient, target, unread, account, writeContractAsync, queryClient, communityId]
   );
 
   return useMemo(() => ({ execute, chainId }), [execute, chainId]);

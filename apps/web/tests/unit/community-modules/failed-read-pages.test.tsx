@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockWagmiHooks, renderWithProviders } from "../utils";
 
 const read = vi.hoisted(() => ({
-  value: { modules: null as Record<string, string> | null, isLoading: false, isFetching: false, isError: true, error: null, refetch: vi.fn() },
+  value: { modules: null as Record<string, string> | null, isLoading: false, isFetching: false, isError: true, isUnavailable: false, error: null, refetch: vi.fn() },
 }));
 vi.mock("../../../hooks/useCommunityModules", async (original) => ({
   ...(await original<object>()),
@@ -41,10 +41,13 @@ const ME = "0x00000000000000000000000000000000000000a1";
 const mr = getModuleReadI18n();
 
 function failing() {
-  read.value = { modules: null, isLoading: false, isFetching: false, isError: true, error: null, refetch: vi.fn() };
+  read.value = { modules: null, isLoading: false, isFetching: false, isError: true, isUnavailable: false, error: null, refetch: vi.fn() };
 }
 function readWithout() {
-  read.value = { modules: {}, isLoading: false, isFetching: false, isError: false, error: null, refetch: vi.fn() };
+  read.value = { modules: {}, isLoading: false, isFetching: false, isError: false, isUnavailable: false, error: null, refetch: vi.fn() };
+}
+function cannotRun() {
+  read.value = { modules: null, isLoading: false, isFetching: false, isError: false, isUnavailable: true, error: null, refetch: vi.fn() };
 }
 
 beforeEach(() => mockWagmiHooks({ connected: true, address: ME }));
@@ -124,5 +127,33 @@ describe("pages while the read of the community modules fails (SHI-358)", () => 
     await waitFor(() => expect(screen.getByTestId("quorum-rule").textContent).not.toBe(getQuorumI18n().loading));
     fireEvent.click(screen.getByRole("button", { name: mr.retry }));
     expect(read.value.refetch).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a read that cannot run ends in its reason (SHI-358 review)", () => {
+    const reason = () => screen.findByText(mr.unavailable);
+    it("community menu", async () => {
+      cannotRun();
+      renderWithProviders(<CommunitySectionNav communityId={1} />);
+      await reason();
+      expect(screen.queryByText(new RegExp(`· ${getI18n().communityNav.loading}`))).toBeNull();
+    });
+    it("economy hub", async () => {
+      cannotRun();
+      renderWithProviders(<EconomyHub communityId={1} />);
+      await reason();
+      expect(screen.queryByText(getEconomyI18n().hub.notDeployed)).toBeNull();
+    });
+    it("verification hub", async () => {
+      cannotRun();
+      renderWithProviders(<VerificationHub communityId={1} />);
+      await reason();
+      expect(screen.queryByText(getI18n().verificationHub.notDeployed)).toBeNull();
+    });
+    it("governance handoff", async () => {
+      cannotRun();
+      renderWithProviders(<HandoffPanel communityId={1} />);
+      await reason();
+      expect(screen.queryByText(getGovernanceHandoffI18n().moduleMissing)).toBeNull();
+    });
   });
 });

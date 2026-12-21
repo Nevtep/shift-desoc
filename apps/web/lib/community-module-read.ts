@@ -36,3 +36,11 @@ export function moduleMissingText(read: CommunityModulesRead, missing: string, l
   if (state === "unavailable") return t.unavailable;
   return state === "loading" ? t.loading : missing;
 }
+
+/** The state of the modules read as the write surface needs it: a read that is not an answer never enables a write. */
+export function modulesReadForWrites(read: CommunityModulesRead & { isLoading?: boolean }): "ready" | "loading" | "failed" | "unavailable" {
+  if (read.modules) return "ready";
+  if (read.isError) return "failed";
+  if (read.isUnavailable) return "unavailable";
+  return read.isLoading ? "loading" : "ready";
+}

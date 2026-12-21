@@ -7,7 +7,7 @@ import { useChainId } from "wagmi";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { ECONOMY_SECTIONS, isSectionDeployed } from "../../lib/economy/sections";
 import { getEconomyI18n } from "../../lib/i18n-economy";
-import { ModuleReadNotice } from "../ui/module-read-notice";
+import { ModuleReadProblem } from "../ui/module-read-notice";
 
 export function EconomyHub({ communityId }: { communityId: number }) {
   const t = getEconomyI18n().hub;
@@ -15,11 +15,11 @@ export function EconomyHub({ communityId }: { communityId: number }) {
   const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const { modules, isLoading } = modulesRead;
   // Without the modules nothing is known: no card says "not deployed" (SHI-358)
-  const unknown = !modules && (isLoading || modulesRead.isError);
+  const unknown = !modules && (isLoading || modulesRead.isError || modulesRead.isUnavailable);
 
   return (
     <>
-      {!modules && modulesRead.isError ? <ModuleReadNotice read={modulesRead} /> : null}
+      <ModuleReadProblem read={modulesRead} />
       <section className="grid gap-4 md:grid-cols-2" aria-label={t.title}>
         {ECONOMY_SECTIONS.map((section) => {
           const deployed = isSectionDeployed(section, modules);

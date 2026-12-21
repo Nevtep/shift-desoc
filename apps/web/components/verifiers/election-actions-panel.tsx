@@ -19,6 +19,7 @@ import { getElectionActionsI18n } from "../../lib/i18n-election-actions";
 import { formatVotes } from "../../lib/voting/voting";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
+import { ModuleReadProblem } from "../ui/module-read-notice";
 
 type DirectAuthorityStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 
@@ -200,5 +201,10 @@ export function ElectionActionsContainer({ communityId, elections }: { community
   const admin = useModuleAdmin(communityId, ELECTION_ADMIN_CONFIG);
   const actions = useModuleExecutor(communityId, ELECTION_ACTION_CONFIG);
   const execute = (call: ElectionCall) => (call.functionName === "createElection" ? admin.execute(call as never) : actions.execute(call as never));
-  return <ElectionActionsPanel elections={elections} wallet={address} authority={admin.authority} chainId={admin.chainId} execute={execute} proposal={admin.proposal} />;
+  return (
+    <>
+      <ModuleReadProblem read={admin.modulesRead} />
+      <ElectionActionsPanel elections={elections} wallet={address} authority={admin.authority} chainId={admin.chainId} execute={execute} proposal={admin.proposal} />
+    </>
+  );
 }

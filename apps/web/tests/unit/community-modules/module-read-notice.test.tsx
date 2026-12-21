@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { moduleReadFallback } from "../../../components/ui/module-read-notice";
+import { ModuleReadProblem, moduleReadFallback } from "../../../components/ui/module-read-notice";
 import { moduleMissingText, moduleReadState } from "../../../lib/community-module-read";
 import { getModuleReadI18n } from "../../../lib/i18n-module-read";
 
@@ -54,5 +54,20 @@ describe("a read that cannot run (SHI-358)", () => {
     expect(screen.getByRole("alert").textContent).toBe(getModuleReadI18n().unavailable);
     expect(screen.queryByText(getModuleReadI18n().loading)).toBeNull();
     expect(getModuleReadI18n("en").unavailable).not.toBe(getModuleReadI18n("es").unavailable);
+  });
+});
+
+describe("ModuleReadProblem (SHI-358 review)", () => {
+  it("shows the failed read with Retry or the unavailable reason, and nothing otherwise", () => {
+    const refetch = vi.fn();
+    const { rerender, container } = render(<ModuleReadProblem read={{ modules: null, isError: true, refetch }} />);
+    fireEvent.click(screen.getByRole("button", { name: t.retry }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+    rerender(<ModuleReadProblem read={{ modules: null, isUnavailable: true }} />);
+    expect(screen.getByRole("alert").textContent).toBe(t.unavailable);
+    rerender(<ModuleReadProblem read={{ modules: {} }} />);
+    expect(container.textContent).toBe("");
+    rerender(<ModuleReadProblem read={{ modules: null }} />);
+    expect(container.textContent).toBe("");
   });
 });

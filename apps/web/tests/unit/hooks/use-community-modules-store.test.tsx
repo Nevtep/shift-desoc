@@ -139,3 +139,65 @@ describe("useCommunityModules shared store (SHI-358)", () => {
     h.unmount();
   });
 });
+
+describe("useCommunityModules shared entry stays bound to its community (SHI-358 review)", () => {
+  it("a subscriber that moves to another community never makes the first entry read that community", async () => {
+    client.readContract.mockRejectedValue(new Error("down"));
+    const a = renderHook(() => useCommunityModules({ communityId: 1001, chainId: 84532 }));
+    const b = renderHook(({ id }) => useCommunityModules({ communityId: id, chainId: 84532 }), { initialProps: { id: 1001 } });
+    await flush();
+    expect(a.result.current.isError).toBe(true);
+    client.readContract.mockImplementation(async (req: { args: [bigint] }) => tuple(req.args[0] === 1001n ? A1 : B1));
+    b.rerender({ id: 1002 });
+    await flush();
+    // the pending new attempt of community 1001 fires, and A presses Retry too
+    await flush(2_000);
+    await act(async () => a.result.current.refetch());
+    await flush();
+    expect(client.readContract.mock.calls.filter((c) => idOf(c) === 1002).length).toBeGreaterThan(0);
+    expect(a.result.current.modules?.accessManager).toBe(A1);
+    expect(b.result.current.modules?.accessManager).toBe(B1);
+    for (const call of client.readContract.mock.calls.slice(1)) {
+      // every read published under 1001 asked for 1001: A never shows 1002's modules
+      if (idOf(call) !== 1002) expect(idOf(call)).toBe(1001);
+    }
+    a.unmount();
+    b.unmount();
+  });
+});
+
+describe("useCommunityModules re-reads a cached entry when a page mounts (SHI-358 review)", () => {
+  it("a module changed on-chain shows on the next page mount without a reload, keeping the old data meanwhile", async () => {
+    client.readContract.mockResolvedValue(tuple(A1));
+    const layout = renderHook(() => useCommunityModules({ communityId: 1101, chainId: 84532 }));
+    await flush();
+    expect(layout.result.current.modules?.accessManager).toBe(A1);
+
+    await flush(60_000);
+    let resolve!: (v: unknown) => void;
+    client.readContract.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    const page = renderHook(() => useCommunityModules({ communityId: 1101, chainId: 84532 }));
+    await flush();
+    // while the new read runs, the current modules stay visible and nothing is "loading"
+    expect(page.result.current.modules?.accessManager).toBe(A1);
+    expect(page.result.current.isLoading).toBe(false);
+    await act(async () => resolve(tuple(B1)));
+    expect(layout.result.current.modules?.accessManager).toBe(B1);
+    expect(page.result.current.modules?.accessManager).toBe(B1);
+    layout.unmount();
+    page.unmount();
+  });
+
+  it("a failed background read keeps the modules it had", async () => {
+    client.readContract.mockResolvedValue(tuple(A1));
+    const layout = renderHook(() => useCommunityModules({ communityId: 1201, chainId: 84532 }));
+    await flush(60_000);
+    client.readContract.mockRejectedValueOnce(new Error("down"));
+    const page = renderHook(() => useCommunityModules({ communityId: 1201, chainId: 84532 }));
+    await flush();
+    expect(page.result.current.modules?.accessManager).toBe(A1);
+    expect(page.result.current.isError).toBe(false);
+    layout.unmount();
+    page.unmount();
+  });
+});

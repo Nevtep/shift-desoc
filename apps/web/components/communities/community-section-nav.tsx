@@ -99,7 +99,7 @@ export function CommunitySectionNav({ communityId }: { communityId: number }) {
   const { modules } = modulesRead;
   const { address, isLoading, isError } = useExtensionModule(communityId, WORK_OFFERS_KEY);
   // A failed read ends the loading items in the error with its Retry (SHI-358)
-  const failed = !modules && Boolean(modulesRead.isError);
+  const failed = !modules && Boolean(modulesRead.isError || modulesRead.isUnavailable);
   const sections = useMemo(
     () => buildCommunityNavigation(communityId, modules, { workOffers: { address, isLoading, isError } }),
     [communityId, modules, address, isLoading, isError]

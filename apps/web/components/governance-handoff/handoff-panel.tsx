@@ -216,7 +216,7 @@ export function HandoffPanel({ communityId }: { communityId: number }) {
   }
 
   if (!wallet) return <p>{t.walletDisconnected}</p>;
-  if (!modules && modulesRead.isError) return <ModuleReadNotice read={modulesRead} />;
+  if (!modules && (modulesRead.isError || modulesRead.isUnavailable)) return <ModuleReadNotice read={modulesRead} />;
   if (!modulesLoading && !modules) return <p role="alert">{t.moduleMissing}</p>;
 
   const stepsToShow = queue.length > 0 ? queue : plannedSteps;

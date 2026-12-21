@@ -7,7 +7,7 @@ import { useChainId } from "wagmi";
 import { useCommunityModules } from "../../hooks/useCommunityModules";
 import { buildCommunityNavigation } from "../../lib/community-overview/navigation";
 import { getI18n } from "../../lib/i18n";
-import { ModuleReadNotice } from "../ui/module-read-notice";
+import { ModuleReadProblem } from "../ui/module-read-notice";
 
 export function VerificationHub({ communityId }: { communityId: number }) {
   const i18n = getI18n();
@@ -21,7 +21,7 @@ export function VerificationHub({ communityId }: { communityId: number }) {
 
   return (
     <>
-      {!modules && modulesRead.isError ? <ModuleReadNotice read={modulesRead} /> : null}
+      <ModuleReadProblem read={modulesRead} />
       <section className="grid gap-4 md:grid-cols-2" aria-label={t.title}>
         {section?.items.map((item) => (
           <article key={item.key} className="card-tight space-y-2" data-testid={`verification-card-${item.key}`}>
