@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import type { Abi, Address } from "viem";
 
 import { CONTRACTS, getContractConfig } from "../lib/contracts";
@@ -92,22 +92,103 @@ function mapModules(raw: unknown): CommunityModules | null {
   };
 }
 
+/** Waits before each automatic new attempt after a failed read: growing, and a limit, so a node that limits requests is not flooded. */
+export const MODULE_READ_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000, 32_000] as const;
+
+type ModulesSnapshot = {
+  modules: CommunityModules | null;
+  /** No answer yet: neither modules nor a failure. */
+  isLoading: boolean;
+  /** A read is running (the first one, an automatic new attempt or a Retry). */
+  isFetching: boolean;
+  /** The last read failed: the modules are unknown, which is not the same as missing. */
+  isError: boolean;
+  error: Error | null;
+};
+
+type Reader = () => Promise<unknown>;
+
+type Entry = {
+  snapshot: ModulesSnapshot;
+  listeners: Set<() => void>;
+  read: Reader;
+  failures: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  running: boolean;
+};
+
+const IDLE: ModulesSnapshot = { modules: null, isLoading: false, isFetching: false, isError: false, error: null };
+const LOADING: ModulesSnapshot = { modules: null, isLoading: true, isFetching: true, isError: false, error: null };
+
+/**
+ * One entry per (chain, registry, community), shared by every component that uses the hook: one read, one
+ * schedule of new attempts, and a Retry from any page reaches all of them. Dropped with its last subscriber.
+ */
+const entries = new Map<string, Entry>();
+
+function publish(entry: Entry, next: Partial<ModulesSnapshot>) {
+  entry.snapshot = { ...entry.snapshot, ...next };
+  entry.listeners.forEach((listener) => listener());
+}
+
+function runRead(key: string, entry: Entry) {
+  if (entry.running) return;
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.timer = null;
+  entry.running = true;
+  publish(entry, { isFetching: true });
+  void entry.read().then(
+    (data) => {
+      entry.running = false;
+      if (entries.get(key) !== entry) return;
+      entry.failures = 0;
+      publish(entry, { modules: mapModules(data), isLoading: false, isFetching: false, isError: false, error: null });
+    },
+    (readError: unknown) => {
+      entry.running = false;
+      if (entries.get(key) !== entry) return;
+      const delay = MODULE_READ_RETRY_DELAYS_MS[entry.failures];
+      entry.failures += 1;
+      if (delay !== undefined) entry.timer = setTimeout(() => runRead(key, entry), delay);
+      publish(entry, {
+        modules: null,
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        error: readError instanceof Error ? readError : new Error(String(readError))
+      });
+    }
+  );
+}
+
+function subscribe(key: string, read: Reader, listener: () => void): () => void {
+  let entry = entries.get(key);
+  if (!entry) {
+    entry = { snapshot: LOADING, listeners: new Set(), read, failures: 0, timer: null, running: false };
+    entries.set(key, entry);
+    runRead(key, entry);
+  }
+  entry.read = read;
+  entry.listeners.add(listener);
+  const subscribed = entry;
+  return () => {
+    subscribed.listeners.delete(listener);
+    if (subscribed.listeners.size > 0) return;
+    if (subscribed.timer) clearTimeout(subscribed.timer);
+    if (entries.get(key) === subscribed) entries.delete(key);
+  };
+}
+
+/** Starts the read again now, with a fresh set of automatic attempts (a Retry button). */
+function retry(key: string) {
+  const entry = entries.get(key);
+  if (!entry) return;
+  entry.failures = 0;
+  runRead(key, entry);
+}
+
 export function useCommunityModules({ communityId, chainId, enabled = true }: HookParams) {
   const publicClient = useCachedPublicClient();
-  // Modules are stored with the (chain, community) they were read for and only
-  // exposed while that still matches. Otherwise, after switching community the
-  // previous community's modules object would stay visible during the new
-  // lookup, and consumers could attach stale on-chain reads to the wrong context.
-  const requestKey = `${chainId ?? "none"}:${communityId ?? "none"}`;
-  const [loaded, setLoaded] = useState<{ key: string; modules: CommunityModules | null }>({ key: "", modules: null });
-  const modules = loaded.key === requestKey ? loaded.modules : null;
-  const [isLoading, setIsLoading] = useState(false);
-  const [isFetching, setIsFetching] = useState(false);
-  const [isError, setIsError] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  /** Looks the modules up again, for a Retry after `isError`. */
-  const refetch = useCallback(() => setAttempt((n) => n + 1), []);
 
   const communityRegistry = useMemo(() => {
     try {
@@ -118,63 +199,36 @@ export function useCommunityModules({ communityId, chainId, enabled = true }: Ho
   }, [chainId]);
 
   const validCommunityId = Number.isFinite(communityId) && (communityId as number) > 0;
+  const canQuery = Boolean(enabled && communityRegistry && validCommunityId && publicClient.raw);
+  // Modules belong to the (chain, community) they were read for: after a switch the previous community's
+  // modules are never exposed while the next lookup runs.
+  const key = canQuery ? `${chainId ?? "none"}:${communityRegistry!.address}:${communityId}` : null;
 
-  useEffect(() => {
-    let cancelled = false;
-    const canQuery = Boolean(enabled && communityRegistry && validCommunityId && publicClient.raw);
+  const readRef = useRef<Reader>(() => Promise.reject(new Error("no reader")));
+  readRef.current = () =>
+    publicClient.readContract(
+      {
+        address: communityRegistry!.address,
+        abi: communityRegistry!.abi,
+        functionName: "getCommunityModules",
+        args: [BigInt(communityId as number)]
+      },
+      20_000
+    );
 
-    if (!canQuery) {
-      setLoaded({ key: requestKey, modules: null });
-      setIsLoading(false);
-      setIsFetching(false);
-      setIsError(false);
-      setError(null);
-      return;
-    }
+  const subscribeKey = useCallback(
+    (listener: () => void) => (key ? subscribe(key, () => readRef.current(), listener) : () => undefined),
+    [key]
+  );
+  const getSnapshot = useCallback(() => (key ? entries.get(key)?.snapshot ?? LOADING : IDLE), [key]);
+  const snapshot = useSyncExternalStore(subscribeKey, getSnapshot, getSnapshot);
 
-    const run = async () => {
-      setIsLoading(true);
-      setIsFetching(true);
-      setIsError(false);
-      setError(null);
+  /** Looks the modules up again, for a Retry after `isError`. */
+  const refetch = useCallback(() => {
+    if (key) retry(key);
+  }, [key]);
 
-      try {
-        const data = await publicClient.readContract({
-          address: communityRegistry!.address,
-          abi: communityRegistry!.abi,
-          functionName: "getCommunityModules",
-          args: [BigInt(communityId as number)]
-        }, 20_000);
-
-        if (cancelled) return;
-        setLoaded({ key: requestKey, modules: mapModules(data) });
-      } catch (readError) {
-        if (cancelled) return;
-        setLoaded({ key: requestKey, modules: null });
-        setIsError(true);
-        setError(readError instanceof Error ? readError : new Error(String(readError)));
-      } finally {
-        if (cancelled) return;
-        setIsLoading(false);
-        setIsFetching(false);
-      }
-    };
-
-    void run();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt, communityId, communityRegistry, enabled, publicClient, requestKey, validCommunityId]);
-
-  return {
-    modules,
-    isLoading,
-    isFetching,
-    isError,
-    error,
-    refetch
-  };
+  return { ...snapshot, refetch };
 }
 
 export const COMMUNITY_MODULE_ABIS = {

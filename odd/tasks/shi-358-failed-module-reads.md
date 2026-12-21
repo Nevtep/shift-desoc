@@ -1,0 +1,48 @@
+# SHI-358 — failed module reads in the Manager
+
+Objective: a failed read of the community modules is repeated on its own, is told apart from a missing module, and never enables a write.
+Branch: `fix/SHI-358/failed-module-reads` (from `origin/ia/develop` 038573e3). Delivery: one PR. Test runner: `cd apps/web && npx vitest run`, `npx tsc --noEmit -p .`.
+
+## Specs
+
+- S1 — Scope 1: "`useCommunityModules` repeats a failed read on its own, with growing waits and a limit, so that it does not flood a node that is limiting requests."
+  Acceptance 1: "The node fails and then recovers: each page works again without a reload."
+- S2 — Scope 2: "The two Retry buttons of work offers use the `refetch` that SHI-354 added."
+- S3 — Scope 3: "\"The read failed\" and \"the module is not deployed\" are different states, with different texts in EN and ES. The first one offers Retry."
+  Acceptance 2: "No page says that a module is not deployed while the read is failing."
+  Acceptance 4: "A community that really lacks a module shows the same text as today."
+- S4 — Scope 4: "A state of loading ends: in the data, in a reason, or in an error with Retry." (community menu, voting power, the quorum rule, the appeal panel)
+- S5 — Acceptance 3: "A failed read never enables a write." (shared write surface: "Writes disabled with no real reason in most other pages.")
+
+## Tasks
+
+- T1 (S1) inline — shared per-(chain, community) store in `useCommunityModules`: one read for all subscribers, automatic retry with growing waits and a limit, `refetch` restarts it. Status: pending.
+- T2 (S3, S5) inline — `moduleReadState` helper, `ModuleReadFallback` component and EN/ES texts; write surface gets a "modules unreadable" reason with Retry. Status: pending.
+- T3 (S3, S4) inline — pages listed in the issue end in data, the real missing text, or a read error with Retry. Status: pending.
+- T4 (S2) inline — work-offer Retry buttons repeat the module read. Status: pending.
+
+## Log
+
+- L1 (issue SHI-358, verbatim): Title: After one failed read, Manager pages stay stuck or say that a module is not deployed
+
+  Problem: Almost every page of the Manager first asks the chain for the module addresses of the community (`apps/web/hooks/useCommunityModules.ts`). If that read fails once, nothing repeats it: the page stays stuck until the user leaves it or reloads, even when the node works again.
+  Found by reading the code, not reproduced in a browser:
+  * False text: disputes, housing, projects, members, the economy hub and others say that the community does not have the module, when only the read failed.
+  * Loading forever: the community menu, voting power, the quorum rule and the appeal panel.
+  * Retry that does nothing: publish a work offer, and the detail of a work offer.
+  * Writes disabled with no real reason in most other pages.
+
+  Scope:
+  1. `useCommunityModules` repeats a failed read on its own, with growing waits and a limit, so that it does not flood a node that is limiting requests.
+  2. The two Retry buttons of work offers use the `refetch` that SHI-354 added.
+  3. "The read failed" and "the module is not deployed" are different states, with different texts in EN and ES. The first one offers Retry.
+  4. A state of loading ends: in the data, in a reason, or in an error with Retry.
+
+  Acceptance criteria:
+  1. The node fails and then recovers: each page works again without a reload.
+  2. No page says that a module is not deployed while the read is failing.
+  3. A failed read never enables a write.
+  4. A community that really lacks a module shows the same text as today.
+
+  Risk: Shared web hook, used by about 50 places. No contract or indexer change.
+- L2 (2026-12-20) Design: each of ~67 hook instances held its own state, so a Retry in one panel never reached the write surface or the menu. The hook now subscribes to one module-level entry per (chain, community, registry): one read, one backoff schedule, one Retry for every subscriber; the entry is dropped when the last subscriber unmounts. The error shows after the first failure (no endless spinner) while retries continue in the background.
