@@ -21,7 +21,7 @@ export function usePublishContext(communityId: number, moduleAddress: Address | 
   const chainId = useChainId();
   const { address: account } = useAccount();
   const client = usePublicClient();
-  const { modules, isError: modulesError } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules, isError: modulesError, refetch: findModules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const adapter = address(modules?.treasuryAdapter);
   const membership = useIsMember(address(modules?.credentialManager), account);
   const query = useQuery({
@@ -35,7 +35,8 @@ export function usePublishContext(communityId: number, moduleAddress: Address | 
     context: query.data,
     isError: modulesError || query.isError || Boolean(modules && !adapter),
     isMember: membership.isMember,
-    refetch: query.refetch,
+    // Without the modules there is nothing to read: look for them again, and the query follows
+    refetch: () => (modules ? void query.refetch() : findModules?.()),
   };
 }
 
