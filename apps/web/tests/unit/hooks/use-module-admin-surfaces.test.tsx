@@ -17,6 +17,9 @@ const net = {
   walletDefault: [false, 0] as [boolean, number],
   timelock: [false, 0] as [boolean, number],
   governor: false,
+  modulesFailed: false,
+  modulesUnavailable: false,
+  modulesRefetch: vi.fn(),
 };
 const selector = (fn: string) => resolveFunctionSelector(CREDENTIAL_ADMIN_CONFIG.abi, fn);
 const client = {
@@ -39,7 +42,7 @@ vi.mock("wagmi", () => ({
   useWriteContract: () => ({ writeContractAsync: vi.fn() }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
-  useCommunityModules: () => ({
+  useCommunityModules: () => net.modulesUnavailable ? { isLoading: false, isError: false, isUnavailable: true, modules: null, refetch: net.modulesRefetch } : net.modulesFailed ? { isLoading: false, isError: true, modules: null, refetch: net.modulesRefetch } : ({
     isLoading: false,
     modules: {
       accessManager: AM,
@@ -57,11 +60,34 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 const run = () => renderHook(() => useModuleAdmin(1, CREDENTIAL_ADMIN_CONFIG), { wrapper });
 
 beforeEach(() => {
+  net.modulesFailed = false;
+  net.modulesUnavailable = false;
+  net.modulesRefetch.mockReset();
   net.wallet = {};
   net.walletDefault = [false, 0];
   net.timelock = [false, 0];
   net.governor = false;
   window.sessionStorage.clear();
+});
+
+describe("useModuleAdmin when the community modules cannot be read (SHI-358)", () => {
+  it("every function stays disabled with the failed read as reason, never as a missing module", async () => {
+    net.modulesFailed = true;
+    net.walletDefault = [true, 0];
+    const { result } = run();
+    await waitFor(() => expect(Object.values(result.current.surfaces).length).toBeGreaterThan(0));
+    for (const surface of Object.values(result.current.surfaces)) expect(surface).toEqual({ kind: "disabled", reason: "modules_unreadable" });
+    result.current.retryModules();
+    expect(net.modulesRefetch).toHaveBeenCalledTimes(1);
+    expect(result.current.modulesRead.isError).toBe(true);
+  });
+
+  it("a read that cannot run is its own reason, not a missing module", async () => {
+    net.modulesUnavailable = true;
+    const { result } = run();
+    await waitFor(() => expect(Object.values(result.current.surfaces).length).toBeGreaterThan(0));
+    for (const surface of Object.values(result.current.surfaces)) expect(surface).toEqual({ kind: "disabled", reason: "modules_unavailable" });
+  });
 });
 
 describe("useModuleAdmin (multi-function write surface)", () => {

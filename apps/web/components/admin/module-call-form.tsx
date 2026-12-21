@@ -141,6 +141,11 @@ export function ModuleCallForm(props: Props) {
       <p id={`${uid}-authority`} className="text-xs text-muted-foreground" data-testid={`authority-${functionName}`}>
         {statusText}
       </p>
+      {surface.kind === "disabled" && surface.reason === "modules_unreadable" ? (
+        <Button variant="secondary" onClick={writer.retryModules}>
+          {ws.retryModules}
+        </Button>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         {fields.map((field) => (
           <label key={field.name} className="space-y-1 text-sm">

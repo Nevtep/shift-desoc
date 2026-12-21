@@ -14,13 +14,15 @@ import { MEMBER_COURSE_ID, shortAddress } from "../../lib/members/members";
 import { ModuleCallForm } from "../admin/module-call-form";
 import { MembershipBadge } from "./membership-badge";
 import { TxButton } from "./tx-button";
+import { moduleReadFallback } from "../ui/module-read-notice";
 
 export function MembersPanel({ communityId }: { communityId: number }) {
   const t = getMembersI18n();
   const profileLabel = getReputationI18n().profile.memberProfileLink;
   const chainId = useChainId();
   const account = useAccount();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const credentialManager = modules?.credentialManager;
   const { isMember } = useIsMember(credentialManager, account.address);
   const active = useMembers(communityId, "member");
@@ -52,7 +54,7 @@ export function MembersPanel({ communityId }: { communityId: number }) {
         </Link>
       </div>
 
-      {!credentialManager ? <p role="alert">{t.moduleMissing}</p> : null}
+      {moduleReadFallback(modulesRead, credentialManager, <p role="alert">{t.moduleMissing}</p>)}
 
       {credentialManager && account.status === "connected" && isMember === false ? (
         <section className="card-tight flex flex-wrap items-center gap-3">

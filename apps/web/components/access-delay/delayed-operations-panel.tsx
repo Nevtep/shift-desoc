@@ -14,6 +14,7 @@ import { describeChainEventsFailure } from "../../lib/i18n-chain-events";
 import { describeWriteFailure } from "../../lib/i18n-write-surface";
 import { shortAddress } from "../../lib/members/members";
 import { Button } from "../ui/button";
+import { moduleReadFallback } from "../ui/module-read-notice";
 
 type Notice = { kind: "ok" | "error" | "info"; text: string };
 
@@ -27,7 +28,8 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
   const account = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const accessManager = modules?.accessManager;
   const wallet = account.address as `0x${string}` | undefined;
 
@@ -140,7 +142,8 @@ export function DelayedOperationsPanel({ communityId }: { communityId: number })
   }
 
   if (!wallet) return <p>{t.walletDisconnected}</p>;
-  if (!accessManager) return <p role="alert">{t.moduleMissing}</p>;
+  const fallback = moduleReadFallback(modulesRead, accessManager, <p role="alert">{t.moduleMissing}</p>);
+  if (fallback) return <>{fallback}</>;
 
   const now = BigInt(Math.floor(Date.now() / 1000));
 

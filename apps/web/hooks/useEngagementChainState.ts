@@ -22,8 +22,10 @@ const pollUntilJury = (parsed: { resolved: boolean; jurors: string[] } | null) =
 /** Reads `Engagements.getEngagement` from the community's Engagements module. */
 export function useEngagementChainState({ communityId, engagementId, enabled, engagements, waitForJury = false }: Params) {
   const chainId = useChainId();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled });
+  const { modules, isError: modulesFailed, refetch: findModules } = useCommunityModules({ communityId, chainId, enabled });
   const address = engagements ?? modules?.engagementsManager;
+  // Without the address there is nothing to read: the failed read of the modules is the error (SHI-358)
+  const unread = enabled && !address && Boolean(modulesFailed);
 
   const query = useReadContract({
     address,
@@ -37,14 +39,16 @@ export function useEngagementChainState({ communityId, engagementId, enabled, en
   });
 
   const chain: ChainEngagement | null = useMemo(() => parseChainEngagement(query.data), [query.data]);
-  return { chain, isLoading: query.isLoading, isError: query.isError, refetch: query.refetch };
+  const refetch = async () => (unread ? findModules?.() : void (await query.refetch()));
+  return { chain, isLoading: query.isLoading, isError: unread || query.isError, refetch };
 }
 
 /** Reads `Engagements.getAppeal`, again every few seconds until its panel is assigned. */
 export function useAppealChainState({ communityId, appealId, enabled }: { communityId: number; appealId: number; enabled: boolean }) {
   const chainId = useChainId();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled });
+  const { modules, isError: modulesFailed, refetch: findModules } = useCommunityModules({ communityId, chainId, enabled });
   const address = modules?.engagementsManager;
+  const unread = enabled && !address && Boolean(modulesFailed);
 
   const query = useReadContract({
     address,
@@ -55,5 +59,6 @@ export function useAppealChainState({ communityId, appealId, enabled }: { commun
   });
 
   const chain: ChainAppeal | null = useMemo(() => parseChainAppeal(query.data), [query.data]);
-  return { chain, isLoading: query.isLoading, isError: query.isError, refetch: query.refetch };
+  const refetch = async () => (unread ? findModules?.() : void (await query.refetch()));
+  return { chain, isLoading: query.isLoading, isError: unread || query.isError, refetch };
 }

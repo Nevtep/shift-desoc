@@ -118,7 +118,7 @@ export function useOfferState(communityId: number, moduleAddress: Address, offer
   const { address: account } = useAccount();
   const client = usePublicClient();
   const baseUrl = useApiBaseUrl();
-  const { modules, isError: modulesError } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules, isError: modulesError, refetch: findModules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const query = useQuery({
     queryKey: [...workOfferKeys.chain(communityId), "state", moduleAddress.toLowerCase(), offerId.toString(), account ?? null],
     enabled: Boolean(enabled && client && modules),
@@ -142,7 +142,8 @@ export function useOfferState(communityId: number, moduleAddress: Address, offer
     state: query.data,
     isLoading: enabled && !modulesError && (query.isLoading || !modules),
     isError: modulesError || query.isError,
-    refetch: query.refetch,
+    // Without the modules there is nothing to read: look for them again, and the query follows
+    refetch: () => (modules ? void query.refetch() : findModules?.()),
   };
 }
 

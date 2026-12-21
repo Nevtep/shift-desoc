@@ -23,13 +23,15 @@ import {
   type ProjectStatus,
 } from "../../lib/projects/projects";
 import { ModuleCallForm } from "../admin/module-call-form";
+import { moduleReadFallback } from "../ui/module-read-notice";
 
 const ABI = factoryArtifact.abi as Abi;
 
 export function ProjectsPanel({ communityId }: { communityId: number }) {
   const t = getProjectsI18n();
   const chainId = useChainId();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const factory = modules?.projectFactory as `0x${string}` | undefined;
   const { data } = useProjects(communityId);
   const queryClient = useQueryClient();
@@ -38,7 +40,8 @@ export function ProjectsPanel({ communityId }: { communityId: number }) {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (!factory) return <p>{t.notDeployed}</p>;
+  const fallback = moduleReadFallback(modulesRead, factory, <p>{t.notDeployed}</p>);
+  if (fallback) return <>{fallback}</>;
 
   const surface = statusWriter.surface;
   const statusReason =

@@ -14,6 +14,7 @@ import { formatResolveExpiredError, isResolvableExpired } from "../../lib/engage
 import { EngagementQuery, type EngagementQueryResult } from "../../lib/graphql/queries";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { Button } from "../ui/button";
+import { moduleMissingText } from "../../lib/community-module-read";
 
 type Props = {
   communityId: number;
@@ -43,7 +44,8 @@ export function EngagementResolveExpired({
   const { status: accountStatus, address } = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: true });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: true });
+  const { modules } = modulesRead;
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
@@ -98,7 +100,7 @@ export function EngagementResolveExpired({
   async function handleResolve() {
     setError(null);
     if (!modules?.engagementsManager) {
-      setError(shared.engagementsModuleMissing);
+      setError(moduleMissingText(modulesRead, shared.engagementsModuleMissing));
       return;
     }
     if (!publicClient || !address) {

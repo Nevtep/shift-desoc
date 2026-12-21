@@ -30,6 +30,7 @@ import { ValuableActionSubmitPreview } from "./valuable-action-submit-preview";
 import { describeProposeFailure } from "../../lib/valuable-actions/propose-failure";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { describeWriteSurface, getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
+import { moduleMissingText } from "../../lib/community-module-read";
 
 function extractWriteFailureMessage(error: unknown): string {
   if (error instanceof Error && error.message) {
@@ -86,7 +87,8 @@ export function ValuableActionAdminPanel({
   const t = getEngagementsUiI18n().valuableActions.admin;
   const chainId = useChainId();
   const publicClient = usePublicClient();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const [previewPayload, setPreviewPayload] = useState<ValuableActionFormValue | null>(null);
   const [createdActionId, setCreatedActionId] = useState<number | null>(null);
   const [editGovernanceCta, setEditGovernanceCta] = useState(false);
@@ -161,7 +163,7 @@ export function ValuableActionAdminPanel({
         throw new Error(t.payloadFailed);
       }
       if (!modules?.valuableActionRegistry) {
-        throw new Error(t.registryMissing);
+        throw new Error(moduleMissingText(modulesRead, t.registryMissing));
       }
 
       setIsWriting(true);
@@ -233,7 +235,7 @@ export function ValuableActionAdminPanel({
 
     try {
       if (!modules?.valuableActionRegistry) {
-        throw new Error(t.registryMissing);
+        throw new Error(moduleMissingText(modulesRead, t.registryMissing));
       }
 
       if (action?.isActive) {

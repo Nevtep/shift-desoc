@@ -16,7 +16,7 @@ const ABI = governorArtifact.abi as Abi;
 export function useGovernorQuorum(communityId: number, proposalId?: bigint | null) {
   const chainId = useChainId();
   const publicClient = usePublicClient();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules, isError: modulesFailed, refetch: findModules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
   const governor = modules?.governor as Address | undefined;
   const forProposal = proposalId !== undefined;
   const read = (functionName: string, args: readonly unknown[] = []) =>
@@ -50,5 +50,12 @@ export function useGovernorQuorum(communityId: number, proposalId?: bigint | nul
     },
   });
 
-  return { percent: quorum.data ?? null, isError: quorum.isError || snapshot.isError || proposalId === null };
+  // Without the Governor's address there is nothing to read: Retry looks for the modules again (SHI-358)
+  const unread = modulesFailed && !modules;
+  const refetch = () => {
+    if (unread) return void findModules?.();
+    if (snapshot.isError) void snapshot.refetch();
+    void quorum.refetch();
+  };
+  return { percent: quorum.data ?? null, isError: unread || quorum.isError || snapshot.isError || proposalId === null, refetch };
 }

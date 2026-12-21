@@ -12,6 +12,7 @@ import { getInvestI18n } from "../../lib/i18n-invest";
 import { getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { moduleReadFallback } from "../ui/module-read-notice";
 
 /**
  * Investing in one round (SHI-333): fixed plain-language risk statement, one USDC approval, one invest call into
@@ -67,7 +68,7 @@ export function InvestCard({
         {t.recoveryTarget}: {formatPercent(recoveryTargetBps)}
         {c.round ? ` · ${t.remaining}: ${fmt(c.round.remaining)}` : null}
       </p>
-      {!c.moduleReady ? <p role="alert">{t.moduleMissing}</p> : null}
+      {!c.moduleReady ? moduleReadFallback(c.modulesRead ?? { modules: {} }, undefined, <p role="alert">{t.moduleMissing}</p>) : null}
       {c.readError ? <p role="alert">{t.unavailable}</p> : null}
       {c.moduleReady && !c.ready && !c.readError ? <p role="status">{t.loading}</p> : null}
       {c.ready ? (

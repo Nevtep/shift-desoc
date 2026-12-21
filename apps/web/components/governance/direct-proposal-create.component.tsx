@@ -7,6 +7,7 @@ import { getChromeI18n } from "../../lib/i18n-chrome";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
 import { Button } from "../ui/button";
+import { getModuleReadI18n } from "../../lib/i18n-module-read";
 
 type ComposerMode = "guided" | "expert";
 type ProposalMode = "binary" | "multi_choice";
@@ -22,6 +23,8 @@ type DirectProposalCreateComponentProps = {
   actions: PreparedAction[];
   isSubmitting: boolean;
   errorMessage: string | null;
+  /** Reads the community modules again; given while that read has failed (SHI-358). */
+  onRetryModules?: () => void;
   successMessage: string | null;
   statusMessage: string | null;
   onComposerModeChange: (mode: ComposerMode) => void;
@@ -154,6 +157,11 @@ export function DirectProposalCreateComponent(props: DirectProposalCreateCompone
         {props.statusMessage ? <span className="text-xs text-muted-foreground">{props.statusMessage}</span> : null}
         {props.successMessage ? <span className="text-xs text-emerald-700">{props.successMessage}</span> : null}
         {props.errorMessage ? <span className="text-xs text-destructive">{props.errorMessage}</span> : null}
+        {props.errorMessage && props.onRetryModules ? (
+          <button type="button" className="text-xs underline" onClick={props.onRetryModules}>
+            {getModuleReadI18n().retry}
+          </button>
+        ) : null}
       </div>
     </section>
   );

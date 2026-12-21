@@ -39,6 +39,7 @@ import { getTargetDefinition, listActionTargetIds, type ActionTargetId } from ".
 import { buildModuleAddressMap, validateComposerAllowlist } from "../../lib/governance/direct-proposal-guards";
 import { classifySubmitError, submitDirectProposal } from "../../lib/governance/direct-proposal-submit";
 import { DirectProposalCreateComponent } from "./direct-proposal-create.component";
+import { moduleMissingText } from "../../lib/community-module-read";
 
 type ValuableActionTemplateContext = {
   operation: "create" | "edit" | "activate" | "deactivate";
@@ -64,7 +65,8 @@ export function DirectProposalCreateContainer({
   const { status: accountStatus } = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
 
   const [composerMode, setComposerMode] = useState<"guided" | "expert">("guided");
   const [proposalMode, setProposalMode] = useState<"binary" | "multi_choice">("binary");
@@ -467,7 +469,7 @@ export function DirectProposalCreateContainer({
     }
 
     if (!modules?.governor) {
-      setErrorMessage("Governor module is missing for this community.");
+      setErrorMessage(moduleMissingText(modulesRead, "Governor module is missing for this community."));
       return;
     }
 
@@ -603,6 +605,7 @@ export function DirectProposalCreateContainer({
       actions={actions}
       isSubmitting={isSubmitting || isUploadingMetadata}
       errorMessage={errorMessage}
+      onRetryModules={!modules && modulesRead.isError ? modulesRead.refetch : undefined}
       successMessage={successMessage}
       statusMessage={statusMessage}
       onComposerModeChange={setComposerMode}

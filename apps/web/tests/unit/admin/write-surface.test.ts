@@ -12,6 +12,31 @@ const base: WriteSurfaceInput = {
 };
 const decide = (patch: Partial<WriteSurfaceInput>) => decideWriteSurface({ ...base, ...patch });
 
+describe("decideWriteSurface while the community modules are unknown (SHI-358)", () => {
+  it("a failed read of the modules never enables a write, even for a wallet with the role", () => {
+    expect(decide({ modulesRead: "failed", walletCanCall: "verified", governorPresent: true, executorCanCall: "verified" })).toEqual({
+      kind: "disabled",
+      reason: "modules_unreadable",
+    });
+    expect(decide({ modulesRead: "failed", moduleResolved: false })).toEqual({ kind: "disabled", reason: "modules_unreadable" });
+  });
+
+  it("modules still being read are a check in progress, not a missing module", () => {
+    expect(decide({ modulesRead: "loading", moduleResolved: false })).toEqual({ kind: "disabled", reason: "checking" });
+    expect(decide({ modulesRead: "loading", walletCanCall: "verified" })).toEqual({ kind: "disabled", reason: "checking" });
+  });
+
+  it("a read that cannot run is its own reason, never a missing module and never a write", () => {
+    expect(decide({ modulesRead: "unavailable", moduleResolved: false })).toEqual({ kind: "disabled", reason: "modules_unavailable" });
+    expect(decide({ modulesRead: "unavailable", walletCanCall: "verified" })).toEqual({ kind: "disabled", reason: "modules_unavailable" });
+  });
+
+  it("read modules keep the decision of today", () => {
+    expect(decide({ modulesRead: "ready", moduleResolved: false })).toEqual({ kind: "disabled", reason: "module_unresolved" });
+    expect(decide({ modulesRead: "ready", walletCanCall: "verified" })).toEqual({ kind: "direct" });
+  });
+});
+
 describe("decideWriteSurface (S2 table)", () => {
   it("row 1: a disconnected wallet is disabled", () => {
     expect(decide({ walletConnected: false, walletCanCall: "verified" })).toEqual({ kind: "disabled", reason: "wallet_disconnected" });

@@ -36,6 +36,7 @@ import { communityProposalsPath } from "../../lib/governance/community-scoped-ro
 import { useToast } from "../ui/toaster";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { Button } from "../ui/button";
+import { moduleMissingText } from "../../lib/community-module-read";
 
 export type EngagementDetailProps = {
   engagementId: string;
@@ -261,7 +262,8 @@ function VerifyEngagementForm({
   const chainId = useChainId();
   const { status, address } = useAccount();
   const { writeContractAsync, isPending, error } = useWriteContract();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: true });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: true });
+  const { modules } = modulesRead;
   const engagementsAddress = modules?.engagementsManager;
   const [decision, setDecision] = useState<"approve" | "reject">("approve");
   const [success, setSuccess] = useState<string | null>(null);
@@ -300,7 +302,7 @@ function VerifyEngagementForm({
       return;
     }
     if (!engagementsAddress) {
-      setActionError(shared.engagementsModuleMissing);
+      setActionError(moduleMissingText(modulesRead, shared.engagementsModuleMissing));
       return;
     }
     try {

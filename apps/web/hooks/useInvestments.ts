@@ -67,7 +67,8 @@ export function useInvestRound(communityId: number, cohortId: number | null) {
   const { address, chainId: walletChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const client = usePublicClient();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const registry = modules?.cohortRegistry as `0x${string}` | undefined;
   const [reads, setReads] = useState<InvestReads | null>(null);
   const [readError, setReadError] = useState(false);
@@ -195,6 +196,8 @@ export function useInvestRound(communityId: number, cohortId: number | null) {
     ready: reads !== null,
     readError,
     moduleReady: Boolean(registry),
+    /** The read of the community modules: tells a failed read apart from a missing module (SHI-358). */
+    modulesRead,
     decimals: reads?.decimals ?? null,
     balance: reads?.balance ?? null,
     allowance: reads?.allowance ?? null,

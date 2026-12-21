@@ -8,6 +8,7 @@ import { roleTypeLabel } from "../../lib/positions/positions";
 import { POSITION_ADMIN_CONFIG, usePositionApplications, usePositionTypes, usePositions, usePositionsReadiness } from "../../hooks/usePositions";
 import { useModuleAdmin, useModuleExecutor } from "../../hooks/useModuleAdmin";
 import { getPositionsI18n } from "../../lib/i18n-positions";
+import { ModuleReadProblem } from "../ui/module-read-notice";
 
 export function PositionsContainer({ communityId }: { communityId: number }) {
   const t = getPositionsI18n();
@@ -17,7 +18,7 @@ export function PositionsContainer({ communityId }: { communityId: number }) {
   const applier = useModuleExecutor(communityId, APPLY_CONFIGS.position);
   const applications = usePositionApplications(communityId);
   const { readiness, enabled, isLoading: readinessLoading } = usePositionsReadiness(communityId);
-  const { authority, execute, chainId, proposal } = useModuleAdmin(communityId, POSITION_ADMIN_CONFIG);
+  const { authority, execute, chainId, proposal, modulesRead } = useModuleAdmin(communityId, POSITION_ADMIN_CONFIG);
 
   if (positions.isLoading || types.isLoading || applications.isLoading) return <p className="text-sm text-muted-foreground">{t.loading}</p>;
   if (positions.isError || types.isError || applications.isError) return <p role="alert" className="text-sm text-red-700">{t.indexerError}</p>;
@@ -29,6 +30,7 @@ export function PositionsContainer({ communityId }: { communityId: number }) {
           {readiness.status === "lagging" ? "Indexer is behind the chain head; recent changes may not show yet." : "Indexer status is unavailable."}
         </p>
       ) : null}
+      <ModuleReadProblem read={modulesRead} />
       <PositionsAdminPanel
         types={types.data?.items ?? []}
         applications={applications.data?.items ?? []}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname } from "next/navigation";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useChainId } from "wagmi";
 
 import { useCommunityModules } from "../../hooks/useCommunityModules";
@@ -17,15 +17,19 @@ import {
 } from "../../lib/community-overview/navigation";
 import { communityBasePath } from "../../lib/community-overview/routes";
 import { MembershipBadge } from "../members/membership-badge";
+import { ModuleReadNotice } from "../ui/module-read-notice";
 
 export function CommunitySectionNavView({
   communityId,
   sections,
-  currentPath
+  currentPath,
+  notice
 }: {
   communityId: number;
   sections: CommunityNavSection[];
   currentPath?: string;
+  /** Shown in place of the sections, e.g. a failed read of the community modules. */
+  notice?: ReactNode;
 }) {
   const t = getI18n().communityNav;
   const labels = t.items as Record<string, string>;
@@ -71,6 +75,7 @@ export function CommunitySectionNavView({
         >
           {t.overview}
         </Link>
+        {notice}
         {sections
           .filter((section) => section.visible)
           .map((section) => (
@@ -90,15 +95,23 @@ export function CommunitySectionNavView({
 export function CommunitySectionNav({ communityId }: { communityId: number }) {
   const chainId = useChainId();
   const pathname = usePathname();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const { address, isLoading, isError } = useExtensionModule(communityId, WORK_OFFERS_KEY);
+  // A failed read ends the loading items in the error with its Retry (SHI-358)
+  const failed = !modules && Boolean(modulesRead.isError || modulesRead.isUnavailable);
   const sections = useMemo(
     () => buildCommunityNavigation(communityId, modules, { workOffers: { address, isLoading, isError } }),
     [communityId, modules, address, isLoading, isError]
   );
   return (
     <>
-      <CommunitySectionNavView communityId={communityId} sections={sections} currentPath={pathname ?? undefined} />
+      <CommunitySectionNavView
+        communityId={communityId}
+        sections={failed ? [] : sections}
+        currentPath={pathname ?? undefined}
+        notice={failed ? <ModuleReadNotice read={modulesRead} /> : null}
+      />
       <div className="mx-auto w-full max-w-6xl px-4 pt-2 sm:px-6">
         <MembershipBadge communityId={communityId} />
       </div>
