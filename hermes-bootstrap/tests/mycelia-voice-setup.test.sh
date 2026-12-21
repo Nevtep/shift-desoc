@@ -19,6 +19,7 @@ export SHIFT_MYCELIA_VOICE_SKIP_RUNTIME=1          # no 1.2 GB runtime in tests
 SRC="$WORK/src/v2/zonos-conditioning/C"; mkdir -p "$SRC" "$WORK/src/v1/qwen/ref"
 printf 'master' >"$WORK/src/v1/qwen/ref/C-s11.wav"; printf 'emb' >"$SRC/C_master.embedding.npy"
 (cd "$WORK/src" && find . -type f ! -name MANIFEST.sha256 | sort | xargs sha256sum >MANIFEST.sha256 && tar czf "$WORK/identity.tgz" .)
+(cd "$WORK" && sha256sum identity.tgz >SHA256SUMS)       # the backup directory's checksum file, as in /opt/data/backups/mycelia-voice
 
 check "installs the provider, oral adapter, config and dictionary" bash -c '
   SHIFT_MYCELIA_VOICE_ARCHIVE="'"$WORK"'/identity.tgz" bash "'"$SETUP"'" >/dev/null 2>&1
@@ -43,6 +44,22 @@ check "never overwrites a live identity with an older archive" bash -c '
   mkdir -p "'"$HERMES_HOME"'/voices/mycelia/v2"; echo live >"'"$HERMES_HOME"'/voices/mycelia/v2/live.txt"
   SHIFT_MYCELIA_VOICE_ARCHIVE="'"$WORK"'/identity.tgz" bash "'"$SETUP"'" >/dev/null 2>&1
   grep -q live "'"$HERMES_HOME"'/voices/mycelia/v2/live.txt"'
+
+# backups are verified against SHA256SUMS before anything is extracted
+check "a tampered archive is refused and nothing is extracted" bash -c '
+  rm -rf "'"$HERMES_HOME"'/voices"; cp "'"$WORK"'/identity.tgz" "'"$WORK"'/bad.tgz"; printf x >>"'"$WORK"'/bad.tgz"
+  (cd "'"$WORK"'" && sha256sum identity.tgz | sed "s/identity.tgz/bad.tgz/" >SHA256SUMS.bad)
+  mkdir -p "'"$WORK"'/bad" && cp "'"$WORK"'/bad.tgz" "'"$WORK"'/bad/identity.tgz" && cp "'"$WORK"'/SHA256SUMS" "'"$WORK"'/bad/SHA256SUMS"
+  out=$(SHIFT_MYCELIA_VOICE_ARCHIVE="'"$WORK"'/bad/identity.tgz" bash "'"$SETUP"'" 2>&1); rc=$?
+  [ $rc -eq 0 ] && echo "$out" | grep -qi "checksum" && ! test -e "'"$HERMES_HOME"'/voices/mycelia/v2"'
+check "a backup without a checksum file is refused" bash -c '
+  rm -rf "'"$HERMES_HOME"'/voices"; mkdir -p "'"$WORK"'/nosum" && cp "'"$WORK"'/identity.tgz" "'"$WORK"'/nosum/identity.tgz"
+  out=$(SHIFT_MYCELIA_VOICE_ARCHIVE="'"$WORK"'/nosum/identity.tgz" bash "'"$SETUP"'" 2>&1); rc=$?
+  [ $rc -eq 0 ] && echo "$out" | grep -qi "checksum" && ! test -e "'"$HERMES_HOME"'/voices/mycelia/v2"'
+check "the runtime archive is checksummed too" grep -q "verify_archive \"\$RUNTIME_ARCHIVE\"" "$SETUP"
+check "a good archive restores again after the refusals" bash -c '
+  rm -rf "'"$HERMES_HOME"'/voices"; SHIFT_MYCELIA_VOICE_ARCHIVE="'"$WORK"'/identity.tgz" bash "'"$SETUP"'" >/dev/null 2>&1
+  test -s "'"$HERMES_HOME"'/voices/mycelia/v2/zonos-conditioning/C/C_master.embedding.npy"'
 
 # rollback: switching the managed provider back to piper-es
 check "rollback script points tts.provider back to piper-es" bash -c '

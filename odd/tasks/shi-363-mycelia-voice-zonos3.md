@@ -35,4 +35,7 @@ None blocking. Whether the gateway can send the text before the audio (the base 
 - 2026-12-21 T1-T6 done test-first. 41 Python tests, 8 installer tests, Piper suites unchanged. E2E on the real server: cold 29.6 s (includes server start), warm 17 s of speech in 21 s, 1.7 s reply in 2.4 s, RSS 1.9 GB, concurrent requests serialised, fallback to Piper verified with incident line. STT of the warm sample read the text correctly except "CI" ("centésimo primero"), fixed with the ZONOS3 dictionary.
 - Not done: gateway text-before-audio ordering.
 
+- 2026-12-21 owner decision: Telegram stays ZONOS3 C-Z3 with Piper fallback; reels are narrated by Qwen3 narrative-D (SHI-367). The `reels_*` profiles in `voice/mycelia-voice.json` are kept as recorded history of the ZONOS3 reel experiments and are not used by any channel.
+- 2026-12-21 independent audit: the Hermes timeout (120 s) was shorter than the worst case, so Piper could be skipped. The say script now gives the voice an 85 s budget (`timeout`), uses a private error file, and Hermes allows 180 s (budget plus Piper's 90 s). Restore now verifies identity.tgz and zonos3-runtime.tgz against SHA256SUMS before extracting and refuses without it. `voice-piper.test.sh` now uses a private TMPDIR.
+
 Risk: Medium. Changes `tts.provider` in managed config and adds a boot hook; both fail soft to Piper.

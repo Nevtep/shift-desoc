@@ -29,6 +29,16 @@ install_scripts() {
   install -m 0644 "$HERE/../voice/mycelia-voice.json" "$VOICES/mycelia-voice.json"
 }
 
+# A backup archive is extracted only if its sha256 is listed in the SHA256SUMS next to it and matches.
+verify_archive() {
+  local archive="$1" dir name
+  dir="$(dirname "$archive")"; name="$(basename "$archive")"
+  [[ -f "$dir/SHA256SUMS" ]] || { warn "no SHA256SUMS next to $archive: checksum cannot be verified, not restoring"; return 1; }
+  grep -F " $name" "$dir/SHA256SUMS" >/dev/null 2>&1 || { warn "$name is not listed in $dir/SHA256SUMS: checksum cannot be verified, not restoring"; return 1; }
+  ( cd "$dir" && grep -F " $name" SHA256SUMS | sha256sum -c --quiet >/dev/null 2>&1 ) \
+    || { warn "checksum mismatch for $archive: not restoring"; return 1; }
+}
+
 restore_identity() {
   local dest="$VOICES/mycelia"
   if [[ -d "$dest/v2" ]]; then
@@ -37,6 +47,7 @@ restore_identity() {
     return 0
   fi
   [[ -f "$ARCHIVE" ]] || { warn "identity archive not found at $ARCHIVE; Telegram keeps using Piper"; return 0; }
+  verify_archive "$ARCHIVE" || return 1
   mkdir -p "$dest" && tar xzf "$ARCHIVE" -C "$dest" || { warn "could not extract $ARCHIVE"; return 1; }
   ( cd "$dest" && [[ -f MANIFEST.sha256 ]] && sha256sum -c MANIFEST.sha256 --quiet ) \
     || { warn "restored identity does not match its manifest"; return 1; }
@@ -46,6 +57,7 @@ restore_runtime() {
   [[ -n "${SHIFT_MYCELIA_VOICE_SKIP_RUNTIME:-}" ]] && return 0
   [[ -x "$VOICES/zonos3/servers/ggml/build/zonos3-server" ]] && return 0
   [[ -f "$RUNTIME_ARCHIVE" ]] || { warn "ZONOS3 runtime archive not found at $RUNTIME_ARCHIVE; Telegram keeps using Piper"; return 0; }
+  verify_archive "$RUNTIME_ARCHIVE" || return 1
   mkdir -p "$VOICES/zonos3" && tar xzf "$RUNTIME_ARCHIVE" -C "$VOICES/zonos3" || { warn "could not extract the ZONOS3 runtime"; return 1; }
 }
 

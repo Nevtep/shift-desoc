@@ -5,7 +5,7 @@ One vocal identity for every channel: **identity C**, cloned from the Qwen3-TTS 
 | Profile | Sample | Use | On failure |
 |---|---|---|---|
 | `telegram_conversational` | C-Z3 | Telegram replies, oral adaptation of the text | Piper, incident logged |
-| `reels_narrative` | C-Z4 (alternative C-Z5, `--alternative`) | Reel narration, text as written | Error. The reel goes to `needs_human`; the voice is never replaced |
+| `reels_narrative` | C-Z4 (alternative C-Z5, `--alternative`). Historical: reels now use Qwen3 narrative-D (SHI-367) | Not used by any channel; kept as the record of the ZONOS3 experiments | Error. The reel goes to `needs_human`; the voice is never replaced |
 
 Qwen3 is only the master reference (`v1/qwen/ref/C-s11.wav`, sha256 `5b5f143f...d95e`) and a future alternative. It is not installed as a service (12 GB of RAM).
 

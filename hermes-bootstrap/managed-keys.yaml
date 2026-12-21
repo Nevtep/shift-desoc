@@ -68,8 +68,8 @@ tts:
       command: /opt/data/scripts/shift-mycelia-voice-say.sh {input_path} {output_path}
       output_format: ogg
       voice_compatible: true
-      # idle timeout: first use starts the server (about 12 s) and a long reply takes up to a minute
-      timeout: 120
+      # the say script gives the voice 85 s and Piper 90 s after it; this timeout must always cover both
+      timeout: 180
     piper-es:
       type: command
       # Profiles run with HERMES_HOME=/opt/data/profiles/<name>; pin the one

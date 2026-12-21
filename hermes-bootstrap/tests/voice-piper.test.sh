@@ -11,6 +11,7 @@ SETUP="$HERE/scripts/shift-voice-setup.sh"
 SAY="$HERE/scripts/shift-piper-say.sh"
 MANAGED="$HERE/managed-keys.yaml"
 WORK="$(mktemp -d)"
+export TMPDIR="$WORK/tmp"; mkdir -p "$TMPDIR"          # private: stale files elsewhere must not fail a check
 trap 'rm -rf "$WORK"' EXIT
 failures=0
 pass() { echo "ok   - $1"; }
