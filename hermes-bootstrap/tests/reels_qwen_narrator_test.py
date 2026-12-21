@@ -134,6 +134,29 @@ class ModelPathTest(unittest.TestCase):
             self.assertTrue(cmd[cmd.index("--model") + 1].endswith("snapshots/abc123"))
 
 
+class NoObsoleteVoiceTest(unittest.TestCase):
+    """Reels can never go back to the ZONOS3 reel profiles: no code path of the reels engine selects them."""
+    SCRIPTS = Path(__file__).resolve().parent.parent / "reels" / "scripts"
+
+    def test_no_reels_script_selects_a_zonos_reel_profile_or_provider(self):
+        for f in sorted(self.SCRIPTS.glob("*.py")):
+            text = f.read_text()
+            for bad in ("reels_narrative", "reels_c_z4", "reels_c_z5"):
+                self.assertNotIn(bad, text, f"{f.name} references the retired ZONOS3 reel voice ({bad})")
+            if f.name != "qwen_narrator.py":      # the runner only names the voice script to stop the Telegram server
+                self.assertNotIn("shift-mycelia-voice.py", text, f"{f.name} must not call the Telegram voice")
+
+    def test_the_only_expected_provider_is_qwen3_narrative_d(self):
+        spec = importlib.util.spec_from_file_location("narration_g", self.SCRIPTS / "narration.py")
+        m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        self.assertEqual((m.EXPECTED_PROVIDER, m.PROFILE), ("qwen3", "narrative-D"))
+
+    def test_the_voice_script_does_not_describe_reels_as_a_live_zonos_profile(self):
+        doc = (Path(__file__).resolve().parent.parent / "scripts" / "shift-mycelia-voice.py").read_text().split('"""')[1]
+        self.assertNotIn("sample C-Z4", doc)
+        self.assertIn("historical", doc)
+
+
 class ApprovalRecordTest(unittest.TestCase):
     """The owner's definitive approval is part of the versioned configuration, and recording it changed nothing else."""
     CFG = json.loads((Path(__file__).resolve().parent.parent / "voice" / "narrator-D.json").read_text())
