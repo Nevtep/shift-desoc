@@ -261,5 +261,85 @@ class Track(unittest.TestCase):
         self.assertFalse(an.try_snapshot(s, "p1", "72h", {"bogus": 1}))
 
 
+class AuditFindings(unittest.TestCase):
+    def test_a_transient_error_never_becomes_a_snapshot(self):
+        for status, code in ((429, 4), (500, 2), (0, None), (401, 190), (400, 17)):
+            s = fresh_store()
+            table = dict(Track.TABLE)
+            table["M1/insights"] = (status, {"error": {"message": "slow down", "code": code}})
+            m, _ = meta(table)
+            report = ig.track(m, s, "178414", "2026-12-22T23:00:00+00:00")
+            self.assertEqual(report["recorded"], [], (status, code))
+            self.assertEqual(s["posts"]["p1"]["snapshots"], {}, (status, code))
+            self.assertTrue(report["errors"], (status, code))
+            self.assertIn(("p1", "24h"), an.due_snapshots(s, "2026-12-22T23:00:00+00:00"), "the window stays due")
+
+    def test_a_metric_refusal_is_still_recorded_as_unavailable(self):
+        def answer(params):
+            if "," in params["metric"] or params["metric"] == "saved":
+                return 400, {"error": {"message": "metric not supported", "code": 100}}
+            return {"data": [{"name": params["metric"], "values": [{"value": 1}]}]}
+        s = fresh_store()
+        table = dict(Track.TABLE)
+        table["M1/insights"] = answer
+        m, _ = meta(table)
+        report = ig.track(m, s, "178414", "2026-12-22T23:00:00+00:00")
+        self.assertEqual(report["recorded"], [("p1", "24h")])
+        self.assertIn("saves", s["posts"]["p1"]["snapshots"]["24h"]["unavailable"])
+
+    def test_an_error_midway_through_the_single_metric_fallback_aborts_too(self):
+        def answer(params):
+            if "," in params["metric"]:
+                return 400, {"error": {"message": "metric not supported", "code": 100}}
+            if params["metric"] == "likes":
+                return 429, {"error": {"message": "rate limit", "code": 4}}
+            return {"data": [{"name": params["metric"], "values": [{"value": 1}]}]}
+        m, _ = meta({"M1/insights": answer})
+        with self.assertRaises(ig.MetaError):
+            ig.media_insights(m, "M1", "REELS")
+
+    def test_a_redirect_is_not_followed_so_the_header_cannot_leave_graph(self):
+        import urllib.request
+        handler = ig.NoRedirect()
+        req = urllib.request.Request("https://graph.facebook.com/x", headers={"Authorization": "Bearer t"})
+        self.assertIsNone(handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example/y"))
+
+    def test_the_url_encoded_token_is_redacted_too(self):
+        tok = "EAAGsecretTOKEN123+/="
+        m = ig.Meta(tok)
+        out = m._redact("bad request ?input_token=EAAGsecretTOKEN123%2B%2F%3D and x")
+        self.assertNotIn("EAAGsecretTOKEN123", out)
+        self.assertNotIn("EAAGsecretTOKEN123%2B", out)
+
+    def test_an_export_prefix_in_the_env_file_is_accepted(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".env").write_text('# c\r\nexport META_ACCESS_TOKEN="abc"\r\nMETA_APP_ID=1\r\n')
+            env = ig._env_file(d)
+        self.assertEqual(env["META_ACCESS_TOKEN"], "abc")
+        self.assertEqual(env["META_APP_ID"], "1")
+
+    def test_scopes_come_from_granular_scopes_when_the_scopes_field_is_absent(self):
+        body = debug()
+        del body["data"]["scopes"]
+        body["data"]["granular_scopes"] = [{"scope": s, "target_ids": ["178414"]} for s in FIVE]
+        m, _ = meta({"debug_token": body, "178414": {"id": "178414", "username": "shiftdesoc"}})
+        r = ig.check(m)
+        self.assertEqual(r["missing_scopes"], [])
+        self.assertTrue(r["ok"], r)
+
+    def test_the_30d_window_is_in_the_skill_the_cron_reads(self):
+        text = (wt_root() / "content-skills" / "shift-social-analytics" / "SKILL.md").read_text()
+        self.assertIn("30 d", text)
+        self.assertNotIn("24 h, 72 h and 7 days after", text)
+
+    def test_the_install_steps_guard_a_missing_trailing_newline(self):
+        doc = (wt_root().parent / "docs" / "instagram-meta.md").read_text()
+        self.assertIn("tail -c1", doc)
+
+
+def wt_root():
+    return Path(__file__).resolve().parent.parent
+
+
 if __name__ == "__main__":
     unittest.main()

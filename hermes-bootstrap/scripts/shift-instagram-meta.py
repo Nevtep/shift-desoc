@@ -36,17 +36,36 @@ FEED_METRICS = {"reach": "reach", "views": "views", "likes": "likes", "comments"
 MS_METRICS = {"ig_reels_avg_watch_time"}   # milliseconds in the API, seconds in the store
 
 
+TRANSIENT_CODES = {1, 2, 4, 17, 32, 190, 341, 613}   # unknown, service, rate limits, expired or invalid token
+
+
 class MetaError(RuntimeError):
     def __init__(self, message, code=None, status=None):
         super().__init__(message)
         self.code, self.status = code, status
+
+    @property
+    def refusal(self):
+        """Meta answered that it will not give this metric (HTTP 400 with code 100). Anything else (network, rate limit,
+        server error, token problem) says nothing about the metric and must never be recorded as a missing one."""
+        return self.status == 400 and self.code == 100 and self.code not in TRANSIENT_CODES
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Graph answers directly; following a redirect would carry the Authorization header to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(NoRedirect)
 
 
 def _urllib_transport(method, url, params, headers):
     query = urllib.parse.urlencode(params)
     req = urllib.request.Request(f"{url}?{query}" if query else url, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with _OPENER.open(req, timeout=30) as r:
             return r.status, json.loads(r.read().decode() or "{}")
     except urllib.error.HTTPError as e:
         try:
@@ -64,8 +83,9 @@ class Meta:
     def _redact(self, text):
         for secret in (self._token, self._secret):
             if secret:
-                text = text.replace(secret, "[redacted]")
-        return re.sub(r"(access_token=)[^&\s\"']+", r"\1[redacted]", text)
+                for form in (secret, urllib.parse.quote(secret, safe=""), urllib.parse.quote_plus(secret), urllib.parse.quote(secret)):
+                    text = text.replace(form, "[redacted]")
+        return re.sub(r"((?:access|input)_token=)[^&\s\"']+", r"\1[redacted]", text)
 
     def request(self, method, path, params=None, token=None):
         if method != "GET":
@@ -98,8 +118,10 @@ def check(m):
     report["debug_with"] = how
     report["type"] = d.get("type")
     report["application"] = d.get("application")
-    report["scopes"] = sorted(d.get("scopes", []))
-    report["missing_scopes"] = [s for s in REQUIRED_SCOPES if s not in d.get("scopes", [])]
+    granted = d.get("scopes") or sorted({g.get("scope") for g in d.get("granular_scopes", []) if g.get("scope")})
+    report["scopes"] = sorted(granted)
+    report["missing_scopes"] = [s for s in REQUIRED_SCOPES if s not in granted]
+    report["note"] = "only instagram_basic and instagram_manage_insights are used; the other scopes are reported, not exercised"
     if not d.get("is_valid"):
         problems.append("the token is not valid")
     exp = d.get("expires_at", 0)
@@ -154,13 +176,16 @@ def media_insights(m, media_id, product_type):
     try:
         for item in m.get(f"{media_id}/insights", {"metric": ",".join(wanted)}).get("data", []):
             got[item["name"]] = _value(item)
-    except MetaError:
+    except MetaError as e:
+        if not e.refusal:
+            raise
         for name in wanted:
             try:
                 for item in m.get(f"{media_id}/insights", {"metric": name}).get("data", []):
                     got[item["name"]] = _value(item)
-            except MetaError:
-                continue
+            except MetaError as e2:
+                if not e2.refusal:
+                    raise
     for name, store in wanted.items():
         value = got.get(name)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -212,7 +237,9 @@ def _env_file(home):
         for line in (Path(home) / ".env").read_text().splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
-                values[k.strip()] = v.strip().strip("'\"")
+                k = k.strip()
+                k = k[7:].strip() if k.startswith("export ") else k
+                values[k] = v.strip().strip("'\"")
     except OSError:
         pass
     return values

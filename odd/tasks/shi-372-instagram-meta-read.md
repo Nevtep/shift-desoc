@@ -26,6 +26,7 @@ Publishing, scheduling, replies, any change to the Facebook links, a cron for `t
 2. Install `META_APP_ID` and `META_APP_SECRET` for the stronger check, or keep the token self-inspection?
 
 ## Log
+- 2026-12-21, audit 1 of ba0fbee6: not mergeable. A transient Meta error (429, 5xx, network, expired token) was recorded as a permanently null snapshot and the window locked. Fixed red first (7 red): only an HTTP 400 with code 100 is a metric refusal; anything else aborts that post without writing and the window stays due. Also fixed: redirects are not followed (the Authorization header cannot leave graph.facebook.com), URL-encoded tokens and `input_token=` are redacted, `export` prefix in `.env`, scopes fall back to `granular_scopes`, newline guard in the install step, the analytics skill names the 30 d window. Accepted limits: newest 100 media, exact permalink match, `check` runs before each command, `insights` of a media outside the first 100 uses feed metrics.
 - 2026-12-21: official documentation read (Unified Login, content publishing, insights, refresh); adapter and tests written red first; 3 test mistakes and one real bug found (the store rejects `None`, so `track` passes only returned metrics). Not run against Meta: no token on the server.
 
 Risk: medium. New external credential; read only; fails closed without the variable.

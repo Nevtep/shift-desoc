@@ -4,9 +4,10 @@
 
 ## Install the token (the owner, on the server, never through Telegram or chat)
 
-The token is read from `META_ACCESS_TOKEN` in the Hermes environment file (`/opt/data/.env` inside the container). From your own shell on the server, so the value never reaches a chat, a log or the shell history:
+The token is read from `META_ACCESS_TOKEN` in the Hermes environment file (`/opt/data/.env` inside the container). Run it as the owner of the file (the `hermes` user) or root, from your own shell on the server, so the value never reaches a chat, a log or the shell history:
 
     read -rs -p "Meta token: " T; echo
+    [ -n "$(tail -c1 /opt/data/.env)" ] && echo >> /opt/data/.env   # start on a new line if the file does not end with one
     printf 'META_ACCESS_TOKEN=%s\n' "$T" >> /opt/data/.env
     unset T
     chmod 600 /opt/data/.env
@@ -25,10 +26,12 @@ Expected: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expir
 | --- | --- |
 | `check` | token type, application, effective scopes against the five required, expiry, data-access expiry, the account reached |
 | `media [--limit N]` | recent media: permalink, `media_product_type`, timestamp, caption, `is_shared_to_feed` (null when Meta does not return it) |
-| `insights MEDIA_ID` | the metrics of one media; `null` = Meta did not return it, `0` = a real zero; the names it refused are listed |
+| `insights MEDIA_ID` | the metrics of one media; `null` = Meta refused that metric (HTTP 400, code 100) or did not return it, `0` = a real zero. A rate limit, server error, network failure or token problem is never recorded as a missing metric: `track` reports the error and the window stays due |
 | `track [--now ISO]` | records the due 24 h, 72 h, 7 d and 30 d snapshots in the analytics store, for the posts whose `url` matches an Instagram permalink |
 
 `track` does not run by itself: no cron was added. Posts without an Instagram permalink in the store are reported as `unmatched`, never guessed.
+
+Limits: `track` matches posts to the newest 100 media by exact permalink, so older posts or a different URL form are reported `unmatched` (never guessed). `check` reports the publish, comments and messages scopes but this adapter never uses them.
 
 ## What was verified and what was not
 
