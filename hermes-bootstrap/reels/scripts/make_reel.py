@@ -286,7 +286,7 @@ def main():
     elif narr:
         tmp = os.path.join(out, 'reel_silent.mp4')
         os.replace(final, tmp)
-        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', tmp, '-i', os.path.join(out, 'narration.wav'), '-af', 'adelay=%d:all=1,loudnorm=I=-16:TP=-2:LRA=7' % int(narration.LEAD_S * 1000), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-shortest', '-movflags', '+faststart', final], check=True)
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', tmp, '-i', os.path.join(out, 'narration.wav'), '-af', 'adelay=%d:all=1,loudnorm=I=-16:TP=-2:LRA=7,apad' % int(narration.LEAD_S * 1000), '-t', str(narration._duration(tmp)), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', final], check=True)
         os.remove(tmp)
     elif mu:
         tmp = os.path.join(out, 'reel_silent.mp4')

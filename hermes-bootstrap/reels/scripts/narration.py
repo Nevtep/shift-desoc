@@ -89,19 +89,61 @@ def _ts(seconds):
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+WEAK_END = {"la", "el", "los", "las", "lo", "y", "e", "o", "u", "de", "del", "en", "un", "una", "unos", "unas", "que",
+            "a", "al", "con", "por", "para", "sin", "su", "sus", "se", "me", "te", "mi", "tu", "como", "pero", "si", "ni"}
+MIN_CUE_WORDS = 3
+
+
+def _break_score(words, i, ideal, max_chars):
+    """Cost of cutting after words[i]: far from the ideal length, weak word at the end, no punctuation."""
+    head = " ".join(words[: i + 1])
+    cost = abs(len(head) - ideal) / max(ideal, 1)
+    last = words[i].lower().strip(",.;:!?¿¡")
+    if last in WEAK_END:
+        cost += 2.0
+    if not words[i].endswith((",", ";", ":", ".", "?", "!")):
+        cost += 0.35
+    if len(head) > max_chars:
+        cost += 3.0
+    return cost
+
+
+def _chunks_n(words, n, max_chars):
+    out, rest = [], list(words)
+    for k in range(n - 1, 0, -1):
+        ideal = len(" ".join(rest)) / (k + 1)
+        lo, hi = MIN_CUE_WORDS - 1, len(rest) - MIN_CUE_WORDS - 1
+        if hi < lo:
+            return None
+        cut = min(range(lo, hi + 1), key=lambda i: _break_score(rest, i, ideal, max_chars))
+        out.append(rest[: cut + 1])
+        rest = rest[cut + 1:]
+    out.append(rest)
+    return out
+
+
+def _chunks(words, max_chars):
+    text = " ".join(words)
+    if len(text) <= max_chars or len(words) < MIN_CUE_WORDS * 2:
+        return [words]
+    best = None
+    for n in range(math.ceil(len(text) / max_chars), len(words) // MIN_CUE_WORDS + 1):
+        groups = _chunks_n(words, n, max_chars)
+        if groups is None:
+            break
+        best = groups
+        if all(len(" ".join(g)) <= max_chars for g in groups):
+            return groups
+    return best or [words]
+
+
 def split_cue(sentence, max_chars=42):
-    """Cut a long sentence into readable cues, timed in proportion to their length."""
-    words, lines, cur = sentence["text"].split(), [], ""
-    for w in words:
-        if cur and len(cur) + 1 + len(w) > max_chars:
-            lines.append(cur)
-            cur = w
-        else:
-            cur = f"{cur} {w}".strip()
-    if cur:
-        lines.append(cur)
-    if len(lines) <= 1:
+    """Cut a long sentence into readable cues: balanced, at punctuation when possible, never ending on a weak word."""
+    words = sentence["text"].split()
+    groups = _chunks(words, max_chars)
+    if len(groups) <= 1:
         return [dict(sentence)]
+    lines = [" ".join(g) for g in groups]
     total, span, cursor, cues = sum(_weight(x) for x in lines), sentence["end"] - sentence["start"], sentence["start"], []
     for i, line in enumerate(lines):
         end = sentence["end"] if i == len(lines) - 1 else cursor + span * _weight(line) / total
@@ -123,11 +165,11 @@ def to_srt(sentences, offset_s=0.0, max_chars=42):
 
 def mix_filter(music_lufs=-26.0, duration_s=30.0, voice_lufs=-16.0):
     """Voice first, music ducked under it by side-chain compression, both normalised."""
-    return (f"[1:a]loudnorm=I={voice_lufs}:TP=-2:LRA=7,asplit=2[voice][sc];"
+    return (f"[1:a]loudnorm=I={voice_lufs}:TP=-2:LRA=7,apad=whole_dur={duration_s:.2f},asplit=2[voice][sc];"
             f"[2:a]atrim=duration={duration_s:.2f},asetpts=PTS-STARTPTS,loudnorm=I={music_lufs}:TP=-2:LRA=7,"
             f"afade=t=in:st=0:d=1.2,afade=t=out:st={max(duration_s - 2.5, 0):.2f}:d=2.5[bed];"
             f"[bed][sc]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[ducked];"
-            f"[voice][ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]")
+            f"[voice][ducked]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[a]")
 
 
 def _duration(path):
@@ -142,7 +184,7 @@ def mix(video, voice, music, out, music_start=0.0, lead_s=LEAD_S):
     graph = mix_filter(duration_s=dur).replace("[1:a]", f"[1:a]{delayed},", 1)
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-i", str(voice),
            "-ss", str(music_start), "-i", str(music), "-filter_complex", graph, "-map", "0:v", "-map", "[a]",
-           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", "-movflags", "+faststart", str(out)]
+           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", f"{dur:.3f}", "-movflags", "+faststart", str(out)]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         raise NarrationError(f"mix failed: {r.stderr[-300:]}")
@@ -188,7 +230,7 @@ def default_synthesize(text, out, profile):
         return mod.synthesize(text, out, config, profile)
 
 
-def narrate(spec, out_dir, synthesize=default_synthesize, state_path=None):
+def narrate(spec, out_dir, synthesize=default_synthesize, state_path=None, recognise_words=None):
     """Produce narration.wav, timings.json and subtitles.srt, or mark the reel needs_human. Never a substitute voice."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -205,17 +247,98 @@ def narrate(spec, out_dir, synthesize=default_synthesize, state_path=None):
             wav.unlink(missing_ok=True)
             raise NarrationError("audio quality check failed: " + "; ".join(qc["problems"]))
         audio_s = qc["audio_s"]
-        timings = scene_timings(spec, audio_s)
-        sentences = _sentence_timings(text, audio_s)
+        if recognise_words is None:
+            recognise_words = recognise
+        try:
+            sentences = align_sentences(text, recognise_words(wav), audio_s)
+            timings = scene_timings_from_sentences(spec, sentences, audio_s)
+            timing_source = "recogniser"
+        except NarrationError:
+            raise
+        except Exception as error:                   # the recogniser is missing or crashed: say so, do not guess
+            raise NarrationError(f"timing from the real audio failed: {error}")
         (out_dir / "timings.json").write_text(json.dumps({"audio_s": audio_s, "scenes": timings, "sentences": sentences},
                                                           ensure_ascii=False, indent=1), encoding="utf-8")
         (out_dir / "subtitles.srt").write_text(to_srt(sentences, offset_s=LEAD_S), encoding="utf-8")
-        payload = dict(base, status="ok", provider=result["provider"], audio_s=audio_s, quality=qc)
-    except (NarrationError, OSError, ValueError, KeyError) as error:
+        payload = dict(base, status="ok", provider=result["provider"], audio_s=audio_s, quality=qc, timing=timing_source)
+    except Exception as error:      # any failure, whatever its type, ends as needs_human and never as a crash or a substitute
         payload = dict(base, status="needs_human", error=str(error))
     _write_state(state_path, payload)
     (out_dir / "narration.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
     return payload
+
+
+def _norm(word):
+    word = re.sub(r"[^\w]", "", word.lower())
+    return word.translate(str.maketrans("áéíóúü", "aeiouu"))
+
+
+def _script_sentences(text):
+    return [x.strip() for x in re.findall(r"[^.!?]+[.!?]+|[^.!?]+$", text) if x.strip()]
+
+
+def align_sentences(text, heard, audio_s):
+    """Real timing: match the words the recogniser heard (word, start, end) to the words of the script."""
+    import difflib
+    if not heard:
+        raise NarrationError("nothing was recognised in the narration; cannot time scenes and subtitles")
+    sentences = _script_sentences(text)
+    script_words = [(i, w) for i, s in enumerate(sentences) for w in s.split()]
+    a = [_norm(w) for _, w in script_words]
+    b = [_norm(h[0]) for h in heard]
+    first, last = {}, {}
+    for blk in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        for k in range(blk.size):
+            si = script_words[blk.a + k][0]
+            h = heard[blk.b + k]
+            first[si] = min(first.get(si, h[1]), h[1])
+            last[si] = max(last.get(si, h[2]), h[2])
+    if not first:
+        raise NarrationError("the recognised words do not match the script; cannot align")
+    out, prev_end = [], 0.0
+    for i, sentence in enumerate(sentences):
+        if i in first:
+            start, end = first[i], last[i]
+        else:                                   # a sentence the recogniser lost: place it between its neighbours
+            nxt = next((first[j] for j in range(i + 1, len(sentences)) if j in first), audio_s)
+            start, end = prev_end, max(prev_end, nxt - 0.05)
+        start = max(start, prev_end)
+        end = max(end, start + 0.05)
+        out.append({"text": sentence, "start": round(start, 3), "end": round(end, 3)})
+        prev_end = end
+    return out
+
+
+def scene_timings_from_sentences(spec, sentences, audio_s):
+    """Scene boundaries at the real pauses: each scene covers its own sentences and the pause that follows."""
+    parts = script_parts(spec)
+    counts = [len(_script_sentences(p["text"])) for p in parts]
+    if sum(counts) != len(sentences):
+        raise NarrationError("scene sentences and aligned sentences differ")
+    total = audio_s + LEAD_S + TAIL_S
+    bounds, idx = [0.0], 0
+    for c in counts[:-1]:
+        idx += c
+        gap_start, gap_end = sentences[idx - 1]["end"], sentences[idx]["start"]
+        bounds.append(LEAD_S + (gap_start + gap_end) / 2)
+    bounds.append(total)
+    out = []
+    for p, a, b in zip(parts, bounds, bounds[1:]):
+        out.append({"scene": p["scene"], "start": round(a, 3), "dur": round(b - a, 3)})
+    if total > MAX_TOTAL_S:
+        raise NarrationError(f"reel of {total:.1f} s is over the {MAX_TOTAL_S:.0f} s limit")
+    if min(t["dur"] for t in out) < 1.0:
+        raise NarrationError("a scene would last under one second")
+    return out
+
+
+def recognise(wav_path):
+    """Words with times, from the local faster-whisper model (no external service)."""
+    sys.path.insert(0, "/opt/data/lazy-packages")
+    from faster_whisper import WhisperModel
+    model = WhisperModel("small", device="cpu", compute_type="int8")
+    segments, _ = model.transcribe(str(wav_path), language="es", word_timestamps=True)
+    return [(w.word.strip(), w.start, w.end) for seg in segments for w in (seg.words or [])]
 
 
 def _sentence_timings(text, total_s):
