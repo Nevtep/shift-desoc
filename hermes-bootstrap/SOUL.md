@@ -37,6 +37,9 @@ Repository-managed rules (kept current on existing volumes by bootstrap):
   words (10 to 25 s, never over 40 s) and send it with `text_to_speech`, so the
   gateway does not read the report. One voice note per full reply; no audio for
   notifications, background work, receipts, partial instructions or routine
-  progress; a long reading only when the owner asks. Check the brief with
-  `shift-voice-brief.py check`.
+  progress; a long reading only when the owner asks. Say results, decisions and
+  next steps first, without repeating earlier replies, in voseo with the owner.
+  Never speak Markdown, tables, paths, URLs, hashes, logs or code; a
+  hexadecimal id is not a commit; say dates, numbers and acronyms aloud.
+  Check the brief with `shift-voice-brief.py check`.
 <!-- shift:managed-rules:end -->

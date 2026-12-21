@@ -15,7 +15,7 @@ BUDGET_S="${SHIFT_MYCELIA_VOICE_BUDGET_S:-85}"
 # One voice note per reply, 40 s at most (SHI-376): a reply that needs more gets no audio, not a cut one, and the
 # written reply still goes out. The refusal is not a voice failure, so Piper does not answer either.
 if [[ -z "${SHIFT_VOICE_GUARDED:-}" ]]; then
-  guard_msg="$(timeout --kill-after=1 3 python3 "$HERE/shift-voice-brief.py" guard "$input" 2>&1 >/dev/null)"; grc=$?
+  guard_msg="$(timeout --kill-after=1 3 python3 "$HERE/shift-voice-brief.py" guard "$input" "$output" 2>&1 >/dev/null)"; grc=$?
   if [[ $grc -eq 3 ]]; then  # only the budget refuses; a broken guard must never silence the voice
     mkdir -p "$HERMES_HOME/voices/state"
     printf '%s provider=brief error=%s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$(head -c 300 <<<"$guard_msg" | tr '\n' ' ')" \

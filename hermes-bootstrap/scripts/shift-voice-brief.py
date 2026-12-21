@@ -5,9 +5,10 @@ The written reply may be a full technical report; what is spoken is a short text
 
   check FILE      a spoken text must be readable aloud: no URL, path, hash, Markdown, table or list, and at most
                   MAX_WORDS words (the 40 s ceiling). Over the 65-word target it only warns (over_target).
-  guard FILE      called by the TTS wrappers for every chunk Hermes synthesizes. Chunks of one reply arrive close
-                  together and share one budget of MAX_WORDS words; a reply that needs more gets no audio (exit 3),
-                  never a cut one. A long reading asked for by the owner lifts it (long-read on / off).
+  guard FILE OUT  called by the TTS wrappers for every chunk Hermes synthesizes. The chunks of one reply share the
+                  output base OUT (<base>.chunkNNN.<ext>) and one budget of MAX_WORDS words, however long each takes;
+                  a reply that needs more gets no audio at all (exit 3), never a cut one. A long reading asked for by
+                  the owner lifts it (long-read on / off).
   long-read on|off|status
 
 Exit codes: 0 ok, 1 not a valid spoken brief, 3 refused by the budget.
@@ -23,7 +24,6 @@ from pathlib import Path
 TARGET_WORDS = 65
 MAX_WORDS = int(os.environ.get("SHIFT_VOICE_MAX_WORDS", "108"))  # 40 s at about 2.7 words per second
 WORDS_PER_SECOND = 2.7
-REPLY_GAP_S = int(os.environ.get("SHIFT_VOICE_REPLY_GAP_S", "90"))  # chunks of one reply arrive well inside this
 TOKEN_TTL_S = int(os.environ.get("SHIFT_VOICE_LONG_READ_TTL_S", "900"))
 
 HOME = Path(os.environ.get("HERMES_HOME", "/opt/data"))
@@ -82,36 +82,53 @@ def long_read_active():
         return False
 
 
-def guard(path):
+CHUNK_SUFFIX = re.compile(r"\.chunk\d+(?=\.[^./]+$)")
+REPLY_TTL_S = 3600  # only to forget old replies; time never decides what a reply is
+
+
+def reply_id(output):
+    """Hermes writes the chunks of one reply to <base>.chunkNNN.<ext> (or <base>.<ext> for a single chunk) and gives
+    every reply a new base, so the base without the chunk number and the extension names the reply."""
+    if not output:
+        return None
+    return re.sub(r"\.[^./]+$", "", CHUNK_SUFFIX.sub("", output))
+
+
+def guard(path, output=None):
     words = word_count(read(path))
     if long_read_active():
+        return 0
+    rid = reply_id(output)
+    if rid is None:  # no way to tell the chunks apart: this text alone must fit
+        if words > MAX_WORDS:
+            print(f"no audio: {words} words, the voice note holds {MAX_WORDS} (about 40 s); "
+                  f"the written reply was sent", file=sys.stderr)
+            return 3
         return 0
     STATE.mkdir(parents=True, exist_ok=True)
     with open(STATE / "brief.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         now = time.time()
         try:
-            state = json.loads(BRIEF_STATE.read_text())
-        except (OSError, ValueError):
-            state = {}
-        if now - float(state.get("last", 0)) > REPLY_GAP_S:
-            state = {"window_start": now, "words": 0}
-        total = int(state.get("words", 0)) + words
-        if total > MAX_WORDS:
-            # a refused reply keeps the window so its remaining chunks are refused too
-            state.update(last=now, refused=True)
-            BRIEF_STATE.write_text(json.dumps(state))
-            print(f"no audio: this reply needs {total} words, the voice note holds {MAX_WORDS} "
-                  f"(about 40 s); the written reply was sent", file=sys.stderr)
-            return 3
-        if state.get("refused"):
-            state.update(last=now)
-            BRIEF_STATE.write_text(json.dumps(state))
+            replies = json.loads(BRIEF_STATE.read_text()).get("replies", {})
+        except (OSError, ValueError, AttributeError):
+            replies = {}
+        replies = {k: v for k, v in replies.items() if now - float(v.get("ts", 0)) < REPLY_TTL_S}
+        entry = replies.get(rid, {"words": 0, "refused": False})
+        entry["words"] = int(entry["words"]) + words
+        entry["ts"] = now
+        verdict = 0
+        if entry["refused"]:
             print("no audio: an earlier chunk of this reply was refused", file=sys.stderr)
-            return 3
-        state.update(words=total, last=now, window_start=state.get("window_start", now))
-        BRIEF_STATE.write_text(json.dumps(state))
-    return 0
+            verdict = 3
+        elif entry["words"] > MAX_WORDS:
+            entry["refused"] = True
+            print(f"no audio: this reply needs {entry['words']} words, the voice note holds {MAX_WORDS} "
+                  f"(about 40 s); the whole reply goes without audio and the written reply was sent", file=sys.stderr)
+            verdict = 3
+        replies[rid] = entry
+        BRIEF_STATE.write_text(json.dumps({"replies": replies}))
+    return verdict
 
 
 def long_read(mode):
@@ -133,7 +150,7 @@ def main(argv):
     if len(argv) >= 3 and argv[1] == "check":
         return check(argv[2])
     if len(argv) >= 3 and argv[1] == "guard":
-        return guard(argv[2])
+        return guard(argv[2], argv[3] if len(argv) > 3 else None)
     if len(argv) >= 3 and argv[1] == "long-read":
         return long_read(argv[2])
     print(__doc__, file=sys.stderr)
