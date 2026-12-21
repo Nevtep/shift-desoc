@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "identity": "mycelia-c",
+  "engine": "zonos3-mini",
+  "language": "es",
+  "speaker_mode": "embedding",
+  "assets_dir": "/opt/data/voices/mycelia/v2",
+  "embedding": "zonos-conditioning/C/C_master.embedding.npy",
+  "master_reference": "../v1/qwen/ref/C-s11.wav",
+  "seed": 7,
+  "server": {
+    "host": "127.0.0.1",
+    "port": 1919,
+    "idle_shutdown_s": 900,
+    "start_timeout_s": 120,
+    "request_timeout_s": 90,
+    "threads": 3,
+    "max_rss_mb": 3000
+  },
+  "profiles": {
+    "telegram_conversational": {
+      "sample": "C-Z3",
+      "provider": "zonos3",
+      "fallback": "piper",
+      "controls": {"mood.valence": 2.0, "mood.arousal": 0.8, "delivery.conversational": 2.0, "mood.tempo": 0.3},
+      "oral_adaptation": true,
+      "target_lufs": -18
+    },
+    "reels_narrative": {
+      "sample": "C-Z4",
+      "alternative": "C-Z5",
+      "provider": "zonos3",
+      "fallback": null,
+      "controls": {"mood.valence": 1.0, "mood.arousal": -1.0, "mood.tempo": -0.8, "delivery.conversational": 1.0},
+      "alternative_controls": {"mood.valence": 2.0, "mood.arousal": 0.2, "mood.tempo": -0.3, "delivery.conversational": 1.0},
+      "oral_adaptation": false,
+      "target_lufs": -18
+    }
+  }
+}
