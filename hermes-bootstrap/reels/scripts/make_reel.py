@@ -51,6 +51,35 @@ def pick_intro_style(spec, remember):
     return st
 
 
+def validate_story(spec, base):
+    """Story mode: an original script told with narrated illustrations. No cards, lists or titles."""
+    errs, warns = [], []
+    steps = spec.get('steps', [])
+    if spec.get('origin') != 'original':
+        errs.append("origin debe ser 'original': un reel cuenta su propia historia, no repite un carrusel")
+    if not 2 <= len(steps) <= 7:
+        errs.append('steps debe tener entre 2 y 7 escenas en una historia')
+    nar = spec.get('narration')
+    if not isinstance(nar, dict) or not nar.get('intro') or not nar.get('outro') or not isinstance(nar.get('steps'), list):
+        errs.append('una historia necesita narration con intro, steps y outro')
+    elif len(nar['steps']) != len(steps):
+        errs.append(f"narration.steps tiene {len(nar['steps'])} textos y la historia {len(steps)} escenas: uno por escena")
+    else:
+        first = re.split(r'(?<=[.?!])\s', nar['intro'].strip())[0]
+        if len(first.split()) > 16:
+            warns.append(f'el gancho es largo ({len(first.split())} palabras): debe caer en los primeros 2 segundos')
+    for i, st in enumerate([spec.get('intro', {})] + steps):
+        name = 'intro' if i == 0 else f'steps[{i - 1}]'
+        bd = st.get('backdrop')
+        if not bd:
+            errs.append(f'{name}.backdrop: cada escena necesita su ilustracion')
+        elif not os.path.exists(os.path.join(base, bd)):
+            errs.append(f'{name}.backdrop no existe: {bd}')
+        if st.get('visual') and st['visual'].get('type') not in (None, 'none'):
+            errs.append(f'{name}.visual: una historia no lleva tarjetas ni listas')
+    return errs, warns
+
+
 def validate(spec, base):
     errs, warns = [], []
     for p, s in walk_strings(spec):
@@ -60,7 +89,12 @@ def validate(spec, base):
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,60}', spec.get('slug', '')):
         errs.append('slug debe ser minusculas, numeros y guiones')
     steps = spec.get('steps', [])
-    if not 1 <= len(steps) <= 5:
+    story = bool(spec.get('story'))
+    if story:
+        e2, w2 = validate_story(spec, base)
+        errs += e2
+        warns += w2
+    elif not 1 <= len(steps) <= 5:
         errs.append('steps debe tener entre 1 y 5 pasos')
     if spec.get('intro', {}).get('style', 'auto') not in ('auto',) + INTRO_STYLES:
         errs.append('intro.style debe ser auto o uno de: ' + ', '.join(INTRO_STYLES))
@@ -69,7 +103,7 @@ def validate(spec, base):
     logo_s = spec.get('logoSec', logo_check.DEFAULT_LOGO_S)
     if not (logo_check.MIN_LOGO_S <= logo_s <= logo_check.MAX_LOGO_S):
         errs.append(f'logoSec {logo_s}: el cierre con el logo dura entre {logo_check.MIN_LOGO_S} y {logo_check.MAX_LOGO_S} s')
-    nar = spec.get('narration')
+    nar = None if story else spec.get('narration')
     if nar is not None:
         if not isinstance(nar, dict) or not nar.get('intro') or not nar.get('outro') or not isinstance(nar.get('steps'), list):
             errs.append('narration necesita intro, steps (lista) y outro')
@@ -86,7 +120,7 @@ def validate(spec, base):
         if name != 'auto' and name not in tr:
             errs.append(f'music.track desconocido: {name}')
     illustrative = False
-    for i, st in enumerate(steps):
+    for i, st in enumerate([] if story else steps):
         if len(st.get('title', '')) > 32:
             errs.append(f'steps[{i}].title supera 32 caracteres')
         if len(st.get('body', '')) > 110:
@@ -116,7 +150,7 @@ def validate(spec, base):
         else:
             if not bd:
                 warns.append(f'steps[{i}] sin backdrop')
-    bd = spec.get('intro', {}).get('backdrop')
+    bd = None if story else spec.get('intro', {}).get('backdrop')
     if bd and not os.path.exists(os.path.join(base, bd)):
         errs.append(f'intro.backdrop no existe: {bd}')
     if illustrative and not spec.get('cardNote') and not spec.get('realData'):

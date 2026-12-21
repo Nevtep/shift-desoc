@@ -4,7 +4,8 @@ import {Background, kickAt, Mycelium, SceneBackdrops, SeedPulse, Signal} from '.
 import {IntroLayer, type IntroStyle} from './intro';
 import {EndCard, IntroText, OutroText, StepText, StepVisual, Subtitles} from './scenes';
 import {buildTimeline} from './timeline';
-import {seg} from './lib';
+import {StoryBackdrops} from './story';
+import {seg, C} from './lib';
 import type {Spec} from './types';
 
 export const Reel: React.FC<{spec: Spec; assetBase: string}> = ({spec, assetBase}) => {
@@ -22,6 +23,23 @@ export const Reel: React.FC<{spec: Spec; assetBase: string}> = ({spec, assetBase
     ...spec.steps.map((st, i) => ({src: asset(st.backdrop), from: tl.scenes[1 + i].from, end: tl.scenes[1 + i].end})),
   ];
   const introEnd = tl.scenes[0].end;
+  if (spec.story) {
+    // Historia: solo ilustraciones en movimiento, subtitulos por unidad de sentido y el cierre con el logo.
+    return (
+      <AbsoluteFill>
+        <StoryBackdrops items={backdrops} />
+        {spec.subtitles && spec.subtitles.length ? (
+          <Sequence from={0} durationInFrames={logo.from}>
+            <Subtitles cues={spec.subtitles} />
+          </Sequence>
+        ) : null}
+        <AbsoluteFill style={{backgroundColor: C.logoBg, opacity: tint}} />
+        <Sequence from={logo.from} durationInFrames={logo.dur}>
+          <EndCard />
+        </Sequence>
+      </AbsoluteFill>
+    );
+  }
   const introStyle = ((spec.intro.style && spec.intro.style !== 'auto' ? spec.intro.style : 'seed') as IntroStyle);
   const seed = introStyle === 'seed';
   return (
