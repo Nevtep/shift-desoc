@@ -95,3 +95,6 @@ gas-report.txt
 !.engram/config.json
 .agent-runs/
 .worktrees/
+
+# local render dependency, linked per host; never versioned
+hermes-bootstrap/reels/node_modules

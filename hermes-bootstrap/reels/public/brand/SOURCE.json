@@ -1,0 +1,11 @@
+{
+ "repo": "Nevtep/shift-desoc",
+ "path": "apps/marketing/public",
+ "commit": "d8699e16d405110f6f873b2e08a7c59aab5f2d35",
+ "note": "Official Shift logos copied byte for byte. Never redraw or regenerate them. Preferred: imagotipo-h.svg on cream #F6F0E1.",
+ "sha256": {
+  "imagotipo h b.svg": "c72378787911138b8d7179acd7433ab7e2d6c4a702429082dab9d7bd3edeff20",
+  "imagotipo-h.svg": "84bf49b18838612f239173e0ccae2a8fcfa389c11d7e60746eabebb2942b0cbc",
+  "isotipo b.svg": "12e92f3162c59605a7ed60f2b46371ba61285b781fbafd0e87716973c956f5f1"
+ }
+}

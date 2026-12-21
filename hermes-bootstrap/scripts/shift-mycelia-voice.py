@@ -3,7 +3,8 @@
 
 Profiles are independent (config: hermes-bootstrap/voice/mycelia-voice.json):
   telegram_conversational  sample C-Z3, oral adaptation of the text, Piper fallback with an incident log
-  reels_narrative          sample C-Z4 (alternative C-Z5), text as written, NO fallback: a reel never
+  reels_narrative          historical: the ZONOS3 reel experiments (C-Z4, C-Z5). Reels are narrated by Qwen3 narrative-D
+                           (reels/scripts/qwen_narrator.py); no reels code selects this profile. NO fallback: a reel never
                            gets a different voice, the caller marks it needs_human
 
 The whole text is one inference. The identity comes from the stored ZONOS3 speaker embedding, with

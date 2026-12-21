@@ -1,0 +1,75 @@
+{
+  "id": "narrative-D",
+  "version": 1,
+  "status": "approved",
+  "approved_by": "owner, 2026-12-21, listening to the five round 5 samples",
+  "identity": "C",
+  "engine": "qwen3-tts",
+  "model": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+  "model_revision_note": "weights from the local Hugging Face cache (HF_HOME below); not downloaded at run time",
+  "reference": {
+    "path": "/opt/data/voices/mycelia/v1/qwen/ref/C-s11.wav",
+    "sha256": "5b5f143f43e4ae7ef054f903ce65bbf0096b02df35b3f441c921a29052d8d95e",
+    "ref_text_file": "/opt/data/voices/mycelia/v3/narrative-D/config_REF_TEXT.py",
+    "ref_text_sha256": "db6c558580b12ba885c296b8cecbc25a72e21cb4c12d0e40a002c3001fb52c28",
+    "x_vector_only_mode": false
+  },
+  "generation": {
+    "seed": 7,
+    "temperature": 0.7,
+    "subtalker_temperature": 0.7,
+    "top_p": 0.95,
+    "language": "Spanish",
+    "dtype": "float32",
+    "device": "cpu",
+    "line_format": "one sentence per line, ellipsis kept inside its sentence, one inference"
+  },
+  "post_processing": "none",
+  "approved_sample": {
+    "path": "/opt/data/voices/mycelia/v3/narrative-D/D-Q2.wav",
+    "sha256": "f3a57215ba71b09189fd9e52bb835f040ae895597a3b4053ed8b67fcd95b5666",
+    "script_sha256": "2100f5e5c8d4aebc2a922e6316e8b90187ee3e3044c84d6c715fc6dc720cff75",
+    "gen_s": 305.7,
+    "audio_s": 34.56,
+    "rss_peak_mb": 12402
+  },
+  "environment": {
+    "python": "/opt/data/cache/voice-lab/tts-compare/qwen/.venv/bin/python",
+    "hf_home": "/opt/data/cache/voice-lab/hf",
+    "torch": "2.16.0+cu132",
+    "transformers": "4.57.3",
+    "qwen_tts": "0.1.1"
+  },
+  "runner": {
+    "cpus": "0-2",
+    "threads": 3,
+    "nice": 15,
+    "timeout_s": 900,
+    "lock_wait_s": 30,
+    "min_available_mb": 7000,
+    "max_rss_mb": 13000,
+    "min_free_during_mb": 700,
+    "poll_s": 5,
+    "lock_path": "/opt/data/voices/state/qwen-narrator.lock",
+    "log_path": "/opt/data/voices/state/qwen-narrator.log"
+  },
+  "rules": {
+    "on_failure": "needs_human",
+    "substitute_voice": false,
+    "replace_active_configuration": "only with a new id and the owner's approval"
+  },
+  "approval": {
+    "date": "2026-12-21",
+    "approved_by": "owner (definitive approval after the full reel review)",
+    "scope": "identity, engine, configuration and narrative style, independent of the script",
+    "per_script_approval_required": false,
+    "applies_to": "reels",
+    "note": "Any new Spanish script in international Spanish may use this voice without a new approval. No emotional adjustments, speed changes, new profiles or engine substitutions without the owner's approval."
+  },
+  "telegram": {
+    "engine": "zonos3-mini",
+    "profile": "C-Z3",
+    "fallback": "piper",
+    "note": "A separate implementation of the same identity C for a different need; this file does not configure it (see voice/mycelia-voice.json) and approving D does not change it."
+  }
+}
