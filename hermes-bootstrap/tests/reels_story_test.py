@@ -122,6 +122,10 @@ class StoryRenderingTest(unittest.TestCase):
         self.assertRegex(story_tsx, r"translate\(")   # camera drift
         self.assertIn("parallax", story_tsx.lower())  # depth between the illustration and the light
 
+    def test_the_last_illustration_holds_through_the_closing_line(self):
+        reel = self.src("Reel.tsx").split("spec.story")[1]
+        self.assertIn("outro", reel.split("StoryBackdrops")[0])
+
     def test_subtitles_show_one_meaning_unit_at_a_time_with_a_readable_size(self):
         scenes = self.src("scenes.tsx")
         self.assertIn("export const Subtitles", scenes)

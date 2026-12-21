@@ -24,10 +24,13 @@ export const Reel: React.FC<{spec: Spec; assetBase: string}> = ({spec, assetBase
   ];
   const introEnd = tl.scenes[0].end;
   if (spec.story) {
+    // la ultima ilustracion se sostiene durante la frase de cierre (outro)
+    const outroEnd = tl.scenes[tl.scenes.length - 2].end;
+    const storyItems = backdrops.map((b, i) => (i === backdrops.length - 1 ? {...b, end: outroEnd} : b));
     // Historia: solo ilustraciones en movimiento, subtitulos por unidad de sentido y el cierre con el logo.
     return (
       <AbsoluteFill>
-        <StoryBackdrops items={backdrops} />
+        <StoryBackdrops items={storyItems} />
         {spec.subtitles && spec.subtitles.length ? (
           <Sequence from={0} durationInFrames={logo.from}>
             <Subtitles cues={spec.subtitles} />
