@@ -32,6 +32,7 @@
       "target_lufs": -18
     },
     "reels_narrative": {
+      "status": "historical: reels use voice/narrator-D.json (SHI-367); kept as the record of the ZONOS3 reel experiments",
       "sample": "C-Z4-warm",
       "alternative": "C-Z5",
       "provider": "zonos3",
@@ -54,6 +55,7 @@
       "note": "C-Z4 warmer and about 12 percent slower (3.02 to 2.67 words per second, round 4); only controls the engine exposes."
     },
     "reels_c_z4_reference": {
+      "status": "historical: the approved C-Z4 controls, kept as a reference",
       "sample": "C-Z4",
       "provider": "zonos3",
       "fallback": null,

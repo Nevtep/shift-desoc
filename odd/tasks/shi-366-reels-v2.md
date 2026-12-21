@@ -41,5 +41,6 @@ Telegram voice (C-Z3), the voice identity, publishing, Meta, the old carousel fo
 - Pacing lab (round 4): 9 variants, text coverage 0.96 to 0.99, tempo -0.8 measured at -12 percent.
 - First test reel v1 had no logo at the end; the new check scores it -0.05. The v2 reel scores 0.998.
 - Subtitles moved from the bottom to the plain sky after the first render covered the characters.
+- 2026-12-21 superseded by SHI-367: S4 (`reels_narrative` C-Z4 warm) is replaced by Qwen3 narrative-D, and Qwen3 is now on the render path as an isolated on-demand process. Logo, story mode and subtitles are unchanged.
 
 Risk: medium. It changes the reels engine and one voice profile; no contract, treasury, authority or indexer surface. Publishing is untouched and still needs the owner.

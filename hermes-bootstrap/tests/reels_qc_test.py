@@ -1,0 +1,173 @@
+"""Tests for the reel quality gate (reel_qc.py): text integrity, control transcription, vocal identity, subtitle sync,
+mix, no dead air at the end, official logo. Technical metrics never replace the owner's listening.
+
+    python3 -m unittest hermes-bootstrap/tests/reels_qc_test.py
+"""
+import importlib.util
+import json
+import struct
+import subprocess
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+REELS = Path(__file__).resolve().parent.parent / "reels"
+spec = importlib.util.spec_from_file_location("reel_qc", REELS / "scripts" / "reel_qc.py")
+qc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qc)
+
+TEXT = "¿Alguna vez te quedaste mirando la puerta del vecino? Yo tampoco sabía. Hasta que una tarde, alguien tocó."
+
+
+class TextIntegrityTest(unittest.TestCase):
+    def test_the_heard_words_match_the_script(self):
+        heard = [(w, 0.0, 0.0) for w in "alguna vez te quedaste mirando la puerta del vecino yo tampoco sabía hasta que una tarde alguien tocó".split()]
+        r = qc.check_transcript(TEXT, heard)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["wer"], 0.0)
+
+    def test_a_missing_sentence_fails(self):
+        heard = [(w, 0.0, 0.0) for w in "alguna vez te quedaste mirando la puerta del vecino yo tampoco sabía".split()]
+        r = qc.check_transcript(TEXT, heard)
+        self.assertFalse(r["ok"])
+        self.assertTrue(any("hasta" in m or "tocó" in m for m in r["missing"]), r)
+
+    def test_accents_and_case_do_not_count_as_errors(self):
+        heard = [(w, 0, 0) for w in "ALGUNA VEZ TE QUEDASTE MIRANDO LA PUERTA DEL VECINO YO TAMPOCO SABIA HASTA QUE UNA TARDE ALGUIEN TOCO".split()]
+        self.assertTrue(qc.check_transcript(TEXT, heard)["ok"])
+
+    def test_nothing_heard_fails(self):
+        self.assertFalse(qc.check_transcript(TEXT, [])["ok"])
+
+    def test_the_script_itself_must_be_international_spanish(self):
+        self.assertTrue(qc.check_language("Cuando pasas por la calle, necesitamos ayuda.")["ok"])
+        bad = qc.check_language("Cuando pasás por la cuadra, se necesita una mano.")
+        self.assertFalse(bad["ok"])
+        self.assertTrue(bad["found"])
+
+
+class SubtitleSyncTest(unittest.TestCase):
+    SENT = [{"text": "Uno.", "start": 0.0, "end": 2.0}, {"text": "Dos.", "start": 2.5, "end": 4.0}]
+
+    def srt(self, cues):
+        return "\n".join(f"{i}\n{qc._ts(a)} --> {qc._ts(b)}\n{t}\n" for i, (a, b, t) in enumerate(cues, 1))
+
+    def test_cues_that_follow_the_sentences_pass(self):
+        r = qc.check_subtitles(self.srt([(0.5, 2.4, "Uno."), (3.0, 4.5, "Dos.")]), self.SENT, lead_s=0.5, audio_s=4.0)
+        self.assertTrue(r["ok"], r)
+
+    def test_a_cue_far_from_its_sentence_fails(self):
+        r = qc.check_subtitles(self.srt([(0.5, 2.4, "Uno."), (9.0, 10.5, "Dos.")]), self.SENT, lead_s=0.5, audio_s=4.0)
+        self.assertFalse(r["ok"])
+
+    def test_overlapping_cues_fail(self):
+        r = qc.check_subtitles(self.srt([(0.5, 3.4, "Uno."), (3.0, 4.5, "Dos.")]), self.SENT, lead_s=0.5, audio_s=4.0)
+        self.assertFalse(r["ok"])
+
+    def test_long_lines_fail(self):
+        r = qc.check_subtitles(self.srt([(0.5, 2.4, "x" * 60), (3.0, 4.5, "Dos.")]), self.SENT, lead_s=0.5, audio_s=4.0)
+        self.assertFalse(r["ok"])
+
+
+def tone(path, seconds, rate=48000, amp=6000):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h", int(amp * ((i % 40) - 20) / 20)) for i in range(int(rate * seconds))))
+
+
+class MixAndEndingTest(unittest.TestCase):
+    def video(self, d, audio_filter, dur=12):
+        v, a = Path(d) / "v.mp4", Path(d) / "a.wav"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"anoisesrc=d={dur}:c=pink:a=0.3:r=48000",
+                        "-af", audio_filter, str(a)], check=True)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=white:s=270x480:d={dur}:r=30", "-i", str(a),
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(v)], check=True)
+        return v
+
+    def test_a_music_bed_that_fades_out_to_the_end_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            v = self.video(d, "afade=t=out:st=9:d=3")
+            r = qc.check_mix(v)
+            self.assertTrue(r["ok"], r)
+
+    def test_a_music_bed_cut_dead_before_the_end_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            v = self.video(d, "atrim=duration=8.5,apad=whole_dur=12")
+            r = qc.check_mix(v)
+            self.assertFalse(r["ok"])
+            self.assertTrue(any("silence" in p for p in r["problems"]), r)
+
+    def test_a_clipped_mix_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            v = self.video(d, "volume=40")
+            self.assertFalse(qc.check_mix(v)["ok"])
+
+    def test_no_audio_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            v = Path(d) / "v.mp4"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=white:s=270x480:d=3:r=30",
+                            "-pix_fmt", "yuv420p", "-an", str(v)], check=True)
+            self.assertFalse(qc.check_mix(v)["ok"])
+
+
+class IdentityTest(unittest.TestCase):
+    def test_similarity_above_the_floor_passes(self):
+        r = qc.check_identity(lambda a, b: 0.93, "ref.wav", "n.wav")
+        self.assertTrue(r["ok"]); self.assertEqual(r["similarity"], 0.93)
+
+    def test_similarity_below_the_floor_fails(self):
+        self.assertFalse(qc.check_identity(lambda a, b: 0.70, "ref.wav", "n.wav")["ok"])
+
+    def test_an_unavailable_measure_is_reported_not_passed(self):
+        def boom(a, b):
+            raise RuntimeError("no speechbrain")
+        r = qc.check_identity(boom, "ref.wav", "n.wav")
+        self.assertFalse(r["ok"]); self.assertIn("unavailable", r["problems"][0])
+
+
+class IdentityEnvironmentTest(unittest.TestCase):
+    def test_the_measure_runs_in_its_own_environment_without_inherited_python_paths(self):
+        import os
+        seen = {}
+
+        def fake_run(cmd, **kw):
+            seen["env"] = kw.get("env")
+            class R:
+                stdout = "PAIR a.wav vs b.wav: 0.931"; stderr = ""
+            return R()
+        real = qc.subprocess.run
+        qc.subprocess.run = fake_run
+        os.environ["PYTHONPATH"] = "/opt/data/lazy-packages"
+        try:
+            self.assertEqual(qc.ecapa_similarity("a.wav", "b.wav"), 0.931)
+        finally:
+            qc.subprocess.run = real
+            os.environ.pop("PYTHONPATH", None)
+        self.assertIsNotNone(seen["env"])
+        self.assertNotIn("PYTHONPATH", seen["env"])
+        self.assertNotIn("PYTHONHOME", seen["env"])
+
+
+class NarrationIdentityOfRecordTest(unittest.TestCase):
+    def test_the_narration_must_come_from_narrative_d_and_no_other_voice(self):
+        ok = qc.check_provenance({"status": "ok", "provider": "qwen3", "audio_s": 30.0}, expected_provider="qwen3")
+        self.assertTrue(ok["ok"])
+        for bad in ({"status": "needs_human"}, {"status": "ok", "provider": "piper"}, {"status": "ok", "provider": "zonos3"}, {}):
+            self.assertFalse(qc.check_provenance(bad, expected_provider="qwen3")["ok"], bad)
+
+
+class ReportTest(unittest.TestCase):
+    def test_one_failed_check_fails_the_reel_and_it_asks_for_a_human(self):
+        rep = qc.summarise({"logo": {"ok": True}, "mix": {"ok": False, "problems": ["x"]}})
+        self.assertFalse(rep["ok"]); self.assertEqual(rep["status"], "needs_human"); self.assertIn("mix", rep["failed"])
+
+    def test_all_green_still_says_a_human_must_listen(self):
+        rep = qc.summarise({"logo": {"ok": True}, "mix": {"ok": True}})
+        self.assertTrue(rep["ok"])
+        self.assertTrue(rep["human_review_required"])
+        self.assertIn("naturalness", rep["note"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -61,6 +61,41 @@ def reject_without_logo(final, out, logo_svg):
     return report
 
 
+def quality_gate(out, final, spec, gate=None):
+    """Run reel_qc on a narrated reel. A reel that fails (or whose gate crashes) is renamed to reel.mp4.rejected, like a
+    reel without the logo. A green report never means approved: a person still listens before anything is published."""
+    if gate is None:
+        import reel_qc
+        gate = lambda d, sp: reel_qc.run(d, sp)       # noqa: E731
+    try:
+        report = gate(out, spec)
+    except Exception as e:                            # an unavailable check is a failure, never a pass
+        report = {'ok': False, 'status': 'needs_human', 'failed': ['gate'], 'human_review_required': True,
+                  'checks': {'gate': {'ok': False, 'problems': [f'quality gate could not run: {e}']}}}
+    json.dump(report, open(os.path.join(out, 'qc.json'), 'w'), ensure_ascii=False, indent=1)
+    if not report['ok'] and os.path.exists(final):
+        os.replace(final, final + '.rejected')
+    return report
+
+
+# Public Shift communication is international Spanish of Latin American base: tuteo, no voseo, no local words.
+_REGIONAL = (r"vos|sos|querés|podés|tenés|sabés|pasás|acordás|decís|hacés|venís|contanos|mirá|fijate|acordate|hacé|decí|vení|sentate|"
+             r"cuadra|pibe|pibes|che|laburo|laburar|guita|bondi|quilombo|chabón|boludo|pochoclo|"
+             r"se necesita una mano|ponele|dale|re lindo|copado")
+
+
+def language_errors(nar):
+    """International Spanish for every narration: voseo and regionalisms are refused, whatever the mode."""
+    errs = []
+    parts = [('narration.intro', nar.get('intro', '')), ('narration.outro', nar.get('outro', ''))]
+    parts += [(f'narration.steps[{i}]', t) for i, t in enumerate(nar.get('steps') or [])]
+    for p_, t_ in parts:
+        m = re.search(r'(?<!\w)(' + _REGIONAL + r')(?!\w)', str(t_), re.I)
+        if m:
+            errs.append(f"{p_}: español internacional con tuteo, sin voseo ni regionalismos ({m.group(0)!r}); usa tú y vocabulario universal")
+    return errs
+
+
 def validate_story(spec, base):
     """Story mode: an original script told with narrated illustrations. No cards, lists or titles."""
     errs, warns = [], []
@@ -78,6 +113,8 @@ def validate_story(spec, base):
         first = re.split(r'(?<=[.?!])\s', nar['intro'].strip())[0]
         if len(first.split()) > 16:
             warns.append(f'el gancho es largo ({len(first.split())} palabras): debe caer en los primeros 2 segundos')
+    if isinstance(nar, dict):
+        errs += language_errors(nar)
     for i, st in enumerate([spec.get('intro', {})] + steps):
         name = 'intro' if i == 0 else f'steps[{i - 1}]'
         bd = st.get('backdrop')
@@ -121,9 +158,7 @@ def validate(spec, base):
         elif len(nar['steps']) != len(steps):
             errs.append(f"narration.steps tiene {len(nar['steps'])} textos y el reel {len(steps)} pasos: uno por paso")
         else:
-            for p_, t_ in [('narration.intro', nar['intro']), ('narration.outro', nar['outro'])] + [(f'narration.steps[{i}]', t) for i, t in enumerate(nar['steps'])]:
-                if re.search(r'\b(vos|querés|podés|tenés|sabés|contanos|mirá|fijate|acordate)\b', t_, re.I):
-                    errs.append(f'{p_}: voseo; el Brand Kit pide español neutro con tú ({t_[:40]!r})')
+            errs += language_errors(nar)
     mu = spec.get('music')
     if mu:
         name = mu if isinstance(mu, str) else mu.get('track', 'auto')
@@ -230,7 +265,7 @@ def main():
     ap.add_argument('--concurrency', type=int, default=4)
     ap.add_argument('--preview', help='lista de cuadros separados por coma; renderiza PNG sueltos')
     ap.add_argument('--validate-only', action='store_true')
-    ap.add_argument('--narrate', action='store_true', help='genera la voz (identidad C, perfil reels_narrative), ajusta escenas y subtitulos al audio real y la mezcla con la musica')
+    ap.add_argument('--narrate', action='store_true', help='genera la voz (identidad C, narrador Qwen3 narrative-D), ajusta escenas y subtitulos al audio real y la mezcla con la musica')
     ap.add_argument('--intro-style', choices=INTRO_STYLES, help='fuerza el estilo de apertura (si no, el de spec.intro.style o rotacion auto)')
     a = ap.parse_args()
 
@@ -349,6 +384,12 @@ def main():
         print('needs_human:', json.dumps(logo_report), file=sys.stderr)
         die('needs_human: el video renderizado no termina con el logo oficial de Shift; ver ' + os.path.join(out, 'logo_check.json'))
     os.remove(raw)
+    qc_report = None
+    if narr:
+        qc_report = quality_gate(out, final, spec)
+        if not qc_report['ok']:
+            print('needs_human:', json.dumps({k: qc_report[k] for k in ('status', 'failed')}), file=sys.stderr)
+            die('needs_human: el control de calidad del reel fallo (' + ', '.join(qc_report['failed']) + '); ver ' + os.path.join(out, 'qc.json'))
 
     cover_t = spec['intro'].get('durationSec', 4.2) + 3.2
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', str(cover_t), '-i', final, '-frames:v', '1', os.path.join(out, 'cover.png')], check=True)
@@ -356,7 +397,7 @@ def main():
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', str(round(spec['intro'].get('durationSec', 4.2) * 0.8, 2)), '-i', final, '-frames:v', '1', poster], check=True)
     subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'cms_package.py'), final, os.path.join(out, 'reel_cms.mp4'), poster], check=True)
     pr = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration,size:stream=width,height,pix_fmt', '-of', 'json', final], capture_output=True, text=True).stdout)
-    manifest = {'logo_check': logo_report, 'slug': slug, 'video': final, 'cover': os.path.join(out, 'cover.png'), 'cms_video': os.path.join(out, 'reel_cms.mp4'), 'frames': n2, 'duration_s': float(pr['format']['duration']), 'size_bytes': int(pr['format']['size']), 'width': pr['streams'][0]['width'], 'height': pr['streams'][0]['height'], 'pix_fmt': pr['streams'][0]['pix_fmt'], 'frames_repaired': fixed, 'intro_style': spec['intro']['style'], 'audio': bool(mu), 'music': (mu or {}).get('name'), 'render_seconds': round(time.time() - t0)}
+    manifest = {'logo_check': logo_report, 'qc': None if qc_report is None else {'ok': qc_report['ok'], 'human_review_required': qc_report['human_review_required']}, 'slug': slug, 'video': final, 'cover': os.path.join(out, 'cover.png'), 'cms_video': os.path.join(out, 'reel_cms.mp4'), 'frames': n2, 'duration_s': float(pr['format']['duration']), 'size_bytes': int(pr['format']['size']), 'width': pr['streams'][0]['width'], 'height': pr['streams'][0]['height'], 'pix_fmt': pr['streams'][0]['pix_fmt'], 'frames_repaired': fixed, 'intro_style': spec['intro']['style'], 'audio': bool(mu), 'music': (mu or {}).get('name'), 'render_seconds': round(time.time() - t0)}
     json.dump(manifest, open(os.path.join(out, 'manifest.json'), 'w'), indent=2)
     print(json.dumps(manifest, indent=2))
 

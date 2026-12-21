@@ -97,10 +97,24 @@ class StoryValidationTest(unittest.TestCase):
                                    "a como lo hacemos hoy, pasó algo.")
         self.assertTrue(any("gancho" in w for w in mk.validate(s, _BASE)[1]))
 
-    def test_the_narration_may_use_the_voseo_the_owner_asked_for(self):
+    def test_the_narration_is_international_spanish_with_tuteo(self):
         s = story()
-        s["narration"]["intro"] = "¿Te acordás de la última vez que tocaste el timbre del vecino?"
+        s["narration"]["intro"] = "¿Te acuerdas de la última vez que tocaste el timbre del vecino?"
         self.assertEqual(errors(s), [])
+
+    def test_voseo_is_refused_in_a_story(self):
+        for bad in ("¿Te acordás de la última vez que tocaste el timbre?", "Cuando pasás por la plaza, mirá cómo crece.", "Vos sabés lo que falta."):
+            s = story(); s["narration"]["intro"] = bad
+            self.assertTrue(any("español internacional" in e for e in errors(s)), bad)
+
+    def test_regionalisms_are_refused_in_a_story(self):
+        for bad in ("Y esa noche, en la cuadra, una puerta quedó abierta.", "Los pibes trajeron las ganas.", "Fue un laburo de todos."):
+            s = story(); s["narration"]["outro"] = bad
+            self.assertTrue(any("español internacional" in e for e in errors(s)), bad)
+
+    def test_the_subtitle_text_of_a_story_follows_the_same_rule(self):
+        s = story(); s["narration"]["steps"][0] = "Hacé lo que puedas."
+        self.assertTrue(any("español internacional" in e for e in errors(s)))
 
 
 class StoryRenderingTest(unittest.TestCase):

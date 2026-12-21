@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Narration for Shift reels: voice, scene timing, subtitles and music ducking.
 
-Flow: the spec's `narration` text -> ONE continuous synthesis with the reels_narrative profile (identity C, C-Z4-warm)
--> narration.wav + per-sentence timings -> scene durations that follow the real audio -> subtitles (srt) -> the
+Flow: the spec's `narration` text -> ONE continuous synthesis with the approved narrative-D voice (Qwen3-TTS, identity C,
+run isolated and on demand by qwen_narrator.py) -> narration.wav + per-sentence timings -> scene durations that follow the real audio -> subtitles (srt) -> the
 final mix, with the music ducked under the voice.
 
-If the voice cannot be produced, or it is not the ZONOS3 voice, the reel is marked `needs_human` and nothing is
+If the voice cannot be produced, or it is not the Qwen3 narrative-D voice, the reel is marked `needs_human` and nothing is
 rendered with another voice.
 
 Usage:
@@ -27,8 +27,8 @@ TAIL_S = 0.8            # breathing room after the last one
 MIN_SCENE_S = 2.2
 MAX_TOTAL_S = 80.0      # same ceiling the spec validator enforces
 SCENE_PAUSE_S = 0.35    # pause the voice leaves between scenes
-EXPECTED_PROVIDER = "zonos3"
-PROFILE = "reels_narrative"
+EXPECTED_PROVIDER = "qwen3"
+PROFILE = "narrative-D"
 BANNED_DASHES = ("\u2014", "\u2013")
 
 
@@ -165,7 +165,9 @@ def to_srt(sentences, offset_s=0.0, max_chars=42):
 
 def mix_filter(music_lufs=-26.0, duration_s=30.0, voice_lufs=-16.0, fade_out_s=2.8):
     """Voice first, music ducked under it by side-chain compression, both normalised."""
-    return (f"[1:a]loudnorm=I={voice_lufs}:TP=-2:LRA=7,apad=whole_dur={duration_s:.2f},asplit=2[voice][sc];"
+    # The voice is padded to the full length BEFORE loudnorm and trimmed after it. Padding after loudnorm made the side-chain
+    # branch end early (about 38 s in a 41 s reel) and the music died there instead of fading out with the closing logo.
+    return (f"[1:a]apad=whole_dur={duration_s:.2f},loudnorm=I={voice_lufs}:TP=-2:LRA=7,atrim=duration={duration_s:.2f},asplit=2[voice][sc];"
             f"[2:a]atrim=duration={duration_s:.2f},asetpts=PTS-STARTPTS,loudnorm=I={music_lufs}:TP=-2:LRA=7,"
             f"afade=t=in:st=0:d=1.2,afade=t=out:st={max(duration_s - fade_out_s, 0):.2f}:d={fade_out_s:.2f}[bed];"
             f"[bed][sc]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[ducked];"
@@ -219,15 +221,13 @@ def _write_state(state_path, payload):
 
 
 def default_synthesize(text, out, profile):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    """Isolated, on-demand Qwen3 narration (narrative-D). Raises NarratorError on any problem; never another voice."""
     import importlib.util
-    path = Path(__file__).resolve().parents[2] / "scripts" / "shift-mycelia-voice.py"
-    s = importlib.util.spec_from_file_location("mycelia_voice", path)
+    path = Path(__file__).resolve().parent / "qwen_narrator.py"
+    s = importlib.util.spec_from_file_location("qwen_narrator", path)
     mod = importlib.util.module_from_spec(s)
     s.loader.exec_module(mod)
-    config = mod.load_config()
-    with mod.synthesis_lock(mod.STATE_DIR / "synthesis.lock", timeout=900):
-        return mod.synthesize(text, out, config, profile)
+    return mod.synthesize(text, out, mod.load_config())
 
 
 def narrate(spec, out_dir, synthesize=default_synthesize, state_path=None, recognise_words=None):

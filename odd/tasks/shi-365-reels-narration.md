@@ -33,5 +33,6 @@ T1 version the engine. T2 `narration.py` (timing, srt, mix, QC, narrate). T3 spe
 ## Log
 - T1-T4 test-first: 32 tests. The three example specs still validate.
 - T5 in progress.
+- 2026-12-21 superseded by SHI-367: reels are narrated by Qwen3 narrative-D (approved sample D) instead of ZONOS3 C-Z4. The pipeline described here (one continuous voice, timings from the real audio, ducking, needs_human) is unchanged; only the voice provider moved.
 
 Risk: Medium. Changes the render pipeline used by the reels cron; silent reels are unchanged and narration is opt-in with `--narrate`.
