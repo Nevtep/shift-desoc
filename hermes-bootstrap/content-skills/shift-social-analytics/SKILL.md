@@ -41,3 +41,7 @@ Run `report` for sections 1 to 5, then add the narrative. Judge results in propo
 ## Baseline and experiments
 
 First 30 days are a baseline: no definitive conclusions from small samples. Calendar and brand rules stay fixed. You may experiment progressively with openings, duration, narrative and hours inside the stated goals and note each experiment and its result. Structural changes (days, frequency, series, channels) need the owner's approval.
+
+## Measurement cron (daily 10:00)
+
+A daily cron owns the 24 h, 72 h and 7 d windows; the Sunday report only reads them. It runs `shift-social-analytics.py due`, takes only what Escarlet or an authorized Instagram integration really returns for each due post, and records each with `snapshot --source`. If no source returns a metric, it records nothing and reports `no disponible`; it never estimates. It also records the follower count when a source exposes it.

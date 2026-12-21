@@ -46,6 +46,19 @@ Before writing: `content.topic.check` for the topic and review the recent posts 
 1. **Prepare** (Mon/Wed/Fri 13:00): pick the day's seed, write script and caption, render, upload, approve, then ask Escarlet to schedule 19:00 (see `shift-reels-publishing` section "Publishing reels"). Rendering takes 10 to 30 minutes, so this leaves hours of margin.
 2. **Verify** (Mon/Wed/Fri 19:20): read the real state, record it, report. If it is not published, report the exact blocker; do not duplicate.
 
+## Narration (Mycelia voice)
+
+Narrated reels need the voice provider (PR for SHI-363) and the engine flag (PR for SHI-365). Check once per run: `python3 hermes-bootstrap/reels/scripts/make_reel.py --help` lists `--narrate` and `/opt/data/scripts/shift-mycelia-voice.py` exists.
+
+- Available: write `narration` in the spec (one text per step plus intro and outro, neutral Spanish with tú, no voseo) and render with `make_reel.py <spec> --narrate`. The only accepted voice is Mycelia (provider ZONOS3, profile reels_narrative). Scenes and subtitles follow the real audio.
+- Any voice error, a provider other than ZONOS3 or a failed audio check ends as `needs_human` with the exact error from `narration.json`. Never render that reel with another voice, with Piper or silent, and never record narration you did not hear generated.
+- Not available (flag or provider missing): render with subtitles and on-screen text only, and say so in the report. Do not improvise a voice.
+- A narrated reel is not published until the owner approves the first narrated test reel. Until he says so, narrated renders stay `needs_human` after approval in Escarlet.
+
+## Profile grid (Carlos)
+
+Carlos does not want reels on the profile grid. Before scheduling, the route must expose a confirmed field that publishes with `share_to_feed` false. If it does not (today it is not confirmed), do not schedule: set `needs_human`, keep the reel approved and report that exact reason. When the owner confirms the field, record its name here with the date.
+
 ## Idempotency and states
 
 - One reel per calendar date. Key: `reel:<yyyy-mm-dd>:instagram_reel:<series-slug>`. Image carousels and X use their own keys; a retry of one channel never reuses another's key.

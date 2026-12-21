@@ -18,6 +18,8 @@ CLI (all state in one JSON file, SHIFT_ANALYTICS_STORE, default
   report         [--now ISO]             weekly report text
 """
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import sys
@@ -111,7 +113,17 @@ def due_snapshots(store, now):
     return due
 
 
+def _valid_timestamp(at):
+    try:
+        datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"not an ISO timestamp: {at!r}")
+
+
 def record_followers(store, count, at):
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        raise ValueError(f"follower count must be a non-negative integer, got {count!r}")
+    _valid_timestamp(at)
     store["followers"].append({"at": at, "count": count})
     store["followers"].sort(key=lambda p: p["at"])
     return store
@@ -227,8 +239,29 @@ def main(argv):
     ap.add_argument("--now")
     args = ap.parse_args(argv)
     path = os.environ.get("SHIFT_ANALYTICS_STORE", DEFAULT_STORE)
-    store = load_store(path)
     now = args.now or datetime.now(timezone.utc).isoformat()
+    try:
+        with _store_lock(path):
+            return _run(args, path, now)
+    except ValueError as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return 2
+
+
+@contextlib.contextmanager
+def _store_lock(path):
+    """Two crons writing at once must not lose each other's change."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path + ".lock", "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _run(args, path, now):
+    store = load_store(path)
     if args.cmd == "add-post":
         ok = try_add(store, json.loads(args.json))
         save_store(store, path)

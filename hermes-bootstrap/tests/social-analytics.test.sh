@@ -79,6 +79,27 @@ spec = importlib.util.spec_from_file_location('a', sys.argv[1]); a = importlib.u
 a.load_store(sys.argv[2])
 PY"
 
+# 8. guards and the command line (audit of PR 254)
+check "a negative follower count raises ValueError" bash -c "python3 - '$MOD' <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('a', sys.argv[1]); a = importlib.util.module_from_spec(spec); spec.loader.exec_module(a)
+try:
+    a.record_followers(a.new_store(), -3, '2026-12-20T20:00:00+00:00')
+except ValueError:
+    sys.exit(0)
+sys.exit(1)
+PY"
+CLI="python3 $MOD"
+export SHIFT_ANALYTICS_STORE="$WORK/cli.json"
+rm -f "$SHIFT_ANALYTICS_STORE"
+check "cli: a bad --at is refused" bash -c "! $CLI followers --count 5 --at not-a-date >/dev/null 2>&1"
+check "cli: a negative count is refused" bash -c "! $CLI followers --count -2 --at 2026-12-20T20:00:00+00:00 >/dev/null 2>&1"
+check "cli: add-post then due is empty before 24h" bash -c "$CLI add-post --json '{\"id\":\"c1\",\"format\":\"reel\",\"series\":\"S\",\"published_at\":\"2026-12-21T22:00:00+00:00\"}' >/dev/null && [ \"\$($CLI due --now 2026-12-21T23:00:00+00:00)\" = '[]' ]"
+check "cli: due lists 24h after a day" bash -c "$CLI due --now 2026-12-22T22:30:00+00:00 | grep -q 24h"
+check "cli: report prints no disponible" bash -c "$CLI report --now 2026-12-28T23:00:00+00:00 | grep -q 'no disponible'"
+check "cli: two writers do not lose a post" bash -c "for i in 1 2 3 4 5 6; do $CLI add-post --json \"{\\\"id\\\":\\\"w\$i\\\",\\\"format\\\":\\\"reel\\\",\\\"series\\\":\\\"S\\\",\\\"published_at\\\":\\\"2026-12-21T22:00:00+00:00\\\"}\" >/dev/null & done; wait; python3 -c 'import json;print(len(json.load(open(\"$SHIFT_ANALYTICS_STORE\"))[\"posts\"]))' | grep -q '^7$'"
+unset SHIFT_ANALYTICS_STORE
+
 echo
 if [[ "$failures" -ne 0 ]]; then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all social-analytics checks passed"
