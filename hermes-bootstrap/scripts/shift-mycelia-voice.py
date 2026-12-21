@@ -114,11 +114,11 @@ def start_server(config):
     raise VoiceError(f"ZONOS3 server did not become healthy in {s['start_timeout_s']} s")
 
 
-def should_reap(last_used, now, idle_s, rss_mb, max_rss_mb):
+def should_reap(last_used, now, idle_s, rss_mb, max_rss_mb, busy=False):
     """Why the resident server should stop now: "memory" over the cap, "idle" unused too long, else False."""
     if rss_mb is not None and rss_mb > max_rss_mb:
         return "memory"
-    if now - last_used > idle_s:
+    if not busy and now - last_used > idle_s:
         return "idle"
     return False
 
@@ -142,7 +142,8 @@ def watchdog(config, poll_s=20):
             last = (STATE_DIR / "last-used").stat().st_mtime
         except OSError:
             last = time.time()
-        reason = should_reap(last, time.time(), s["idle_shutdown_s"], _server_rss_mb(), s["max_rss_mb"])
+        reason = should_reap(last, time.time(), s["idle_shutdown_s"], _server_rss_mb(), s["max_rss_mb"],
+                             busy=synthesis_running(STATE_DIR / "synthesis.lock"))
         if reason:
             with open(STATE_DIR / "incidents.log", "a", encoding="utf-8") as f:
                 f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} watchdog stopped zonos3 reason={reason}\n")
@@ -165,6 +166,20 @@ def stop_server():
         pass
     with contextlib.suppress(OSError):
         pid_file.unlink()
+
+
+def synthesis_running(path):
+    """True while some process holds the synthesis lock: a long narration must never be cut as idle."""
+    path = Path(path)
+    if not path.exists():
+        return False
+    with open(path, "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(handle, fcntl.LOCK_UN)
+    return False
 
 
 @contextlib.contextmanager
@@ -241,6 +256,7 @@ def synthesize(text, output, config, profile_name, alternative=False, fallback=N
         if autostart:
             start_server(config)
         body = build_request(spoken, config, profile_name, emb_b64, alternative)
+        _mark_used()
         output.write_bytes(_post(config, body))
         _mark_used()
         return {"provider": "zonos3", "audio_s": _wav_seconds(output), "gen_s": time.time() - started, "text": spoken}
