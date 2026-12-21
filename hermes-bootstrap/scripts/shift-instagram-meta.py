@@ -36,9 +36,6 @@ FEED_METRICS = {"reach": "reach", "views": "views", "likes": "likes", "comments"
 MS_METRICS = {"ig_reels_avg_watch_time"}   # milliseconds in the API, seconds in the store
 
 
-TRANSIENT_CODES = {1, 2, 4, 17, 32, 190, 341, 613}   # unknown, service, rate limits, expired or invalid token
-
-
 class MetaError(RuntimeError):
     def __init__(self, message, code=None, status=None):
         super().__init__(message)
@@ -48,7 +45,7 @@ class MetaError(RuntimeError):
     def refusal(self):
         """Meta answered that it will not give this metric (HTTP 400 with code 100). Anything else (network, rate limit,
         server error, token problem) says nothing about the metric and must never be recorded as a missing one."""
-        return self.status == 400 and self.code == 100 and self.code not in TRANSIENT_CODES
+        return self.status == 400 and self.code == 100
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -186,6 +183,10 @@ def media_insights(m, media_id, product_type):
             except MetaError as e2:
                 if not e2.refusal:
                     raise
+    if not any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in got.values()):
+        # Meta's code 100 also covers media whose data is not ready (up to 48 h), a deleted media or a media from before the
+        # account conversion. With no metric at all there is nothing to record and the window must stay due.
+        raise MetaError("Meta returned no metric for this media (data may not be ready yet); nothing recorded")
     for name, store in wanted.items():
         value = got.get(name)
         if isinstance(value, (int, float)) and not isinstance(value, bool):

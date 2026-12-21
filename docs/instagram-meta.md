@@ -26,7 +26,7 @@ Expected: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expir
 | --- | --- |
 | `check` | token type, application, effective scopes against the five required, expiry, data-access expiry, the account reached |
 | `media [--limit N]` | recent media: permalink, `media_product_type`, timestamp, caption, `is_shared_to_feed` (null when Meta does not return it) |
-| `insights MEDIA_ID` | the metrics of one media; `null` = Meta refused that metric (HTTP 400, code 100) or did not return it, `0` = a real zero. A rate limit, server error, network failure or token problem is never recorded as a missing metric: `track` reports the error and the window stays due |
+| `insights MEDIA_ID` | the metrics of one media; `null` = Meta refused that metric (HTTP 400, code 100) or did not return it, `0` = a real zero. A rate limit, server error, network failure or token problem is never recorded as a missing metric, and neither is a media for which Meta returned no metric at all (data not ready, deleted media, media from before the account conversion): `track` reports the error, exits 1 and the window stays due. A window is recorded only when at least one metric came back |
 | `track [--now ISO]` | records the due 24 h, 72 h, 7 d and 30 d snapshots in the analytics store, for the posts whose `url` matches an Instagram permalink |
 
 `track` does not run by itself: no cron was added. Posts without an Instagram permalink in the store are reported as `unmatched`, never guessed.

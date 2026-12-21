@@ -177,7 +177,7 @@ class Insights(unittest.TestCase):
 
     def test_a_feed_post_asks_for_feed_metrics_not_reel_metrics(self):
         seen = []
-        m, _ = meta({"M2/insights": lambda p: (seen.append(p["metric"]), {"data": []})[1]})
+        m, _ = meta({"M2/insights": lambda p: (seen.append(p["metric"]), {"data": [{"name": "reach", "values": [{"value": 1}]}]})[1]})
         ig.media_insights(m, "M2", "FEED")
         self.assertNotIn("ig_reels_avg_watch_time", seen[0])
 
@@ -339,6 +339,53 @@ class AuditFindings(unittest.TestCase):
 
 def wt_root():
     return Path(__file__).resolve().parent.parent
+
+
+class NothingReturned(unittest.TestCase):
+    def refused_everything(self):
+        err = {"error": {"message": "(#100) Media posted before business account conversion", "code": 100, "error_subcode": 2108006}}
+        table = dict(Track.TABLE)
+        table["M1/insights"] = (400, err)
+        return table
+
+    def test_a_window_where_meta_returned_no_metric_at_all_is_not_recorded(self):
+        s = fresh_store()
+        m, _ = meta(self.refused_everything())
+        report = ig.track(m, s, "178414", "2026-12-22T23:00:00+00:00")
+        self.assertEqual(report["recorded"], [])
+        self.assertTrue(report["errors"])
+        self.assertEqual(s["posts"]["p1"]["snapshots"], {})
+        self.assertIn(("p1", "24h"), an.due_snapshots(s, "2026-12-22T23:00:00+00:00"))
+
+    def test_main_track_exits_1_when_nothing_could_be_recorded_for_a_due_post(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = Path(d) / "store.json"
+            an.save_store(fresh_store(), str(store))
+            env = {"META_ACCESS_TOKEN": TOKEN, "SHIFT_ANALYTICS_STORE": str(store), "HERMES_HOME": d}
+            table = self.refused_everything()
+            table["debug_token"] = debug()
+            table["178414"] = {"id": "178414", "username": "shiftdesoc"}
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = ig.main(["track", "--now", "2026-12-22T23:00:00+00:00"], environ=env, transport=Fake(table))
+            self.assertEqual(rc, 1)
+
+    def test_one_returned_metric_is_enough_to_record_and_the_rest_stay_null(self):
+        def answer(params):
+            if params["metric"] == "views":
+                return {"data": [{"name": "views", "values": [{"value": 4}]}]}
+            return 400, {"error": {"message": "metric not supported", "code": 100}}
+        s = fresh_store()
+        table = dict(Track.TABLE)
+        table["M1/insights"] = answer
+        m, _ = meta(table)
+        report = ig.track(m, s, "178414", "2026-12-22T23:00:00+00:00")
+        self.assertEqual(report["recorded"], [("p1", "24h")])
+        self.assertEqual(s["posts"]["p1"]["snapshots"]["24h"]["metrics"]["views"], 4)
+        self.assertIsNone(s["posts"]["p1"]["snapshots"]["24h"]["metrics"]["reach"])
+
+    def test_the_refusal_rule_has_no_dead_clause(self):
+        self.assertFalse(hasattr(ig, "TRANSIENT_CODES"))
 
 
 if __name__ == "__main__":
