@@ -24,7 +24,7 @@ Each interaction gets one class: question about Shift, technical doubt, objectio
 
 ## Reply drafts
 
-- Human, respectful, specific to the person; neutral Spanish with "tú", no voseo, no template feel.
+- Human, respectful, specific to the person; international Spanish with tuteo (see Language below), no template feel.
 - Answer only what Shift really does (check `shift-protocol-capabilities`). If unsure, say "lo estamos revisando" or leave it for the owner; never promise features.
 - Never financial advice, prices or predictions. Do not name LogOS.
 - Spam: no reply; list it so the owner can hide it.
@@ -40,3 +40,7 @@ Append to `/opt/data/social-state/community/learning.jsonl` one line per useful 
 ## Goal
 
 Build a community interested in new forms of social organization and generate knowledge about the technology. Measure it through `shift-social-analytics`.
+
+## Language
+
+Language (owner decision 2026-12-21, from Carlos's feedback): all public Shift communication is international Spanish of Latin American base, understandable in Latin America and Spain. Tuteo, never voseo. No regional words or idioms. Universal, simple, close vocabulary, warm and natural, never institutional or corporate. Examples: "Necesitamos ayuda", "Cuando pasas por la plaza", "En nuestra calle". This applies to posts, carousels, reels (narration, captions and on-screen text), X, public replies and the marketing site. Internal chat with the team stays rioplatense.

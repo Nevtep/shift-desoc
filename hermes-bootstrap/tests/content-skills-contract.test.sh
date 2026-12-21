@@ -23,6 +23,15 @@ check "bootstrap fails on a skill name present in two roots" grep -q 'present in
 check "bootstrap verifies each content skill is loaded" grep -q 'content-skills/\*/' "$BOOT"
 check "this branch adds no long dashes to content skills" bash -c "! git -C '$ROOT' diff origin/main -U0 -- hermes-bootstrap/content-skills | grep -P '^\+[^+].*(\x{2014}|\x{2013})'"
 
+# International Spanish (owner decision 2026-12-21): public communication uses tuteo and universal words.
+# No content skill may ask for voseo or use local words, and every skill that writes in public declares the rule.
+# The Language rule itself and a "no ..." prohibition may name the forbidden words, so lines that declare or forbid them are skipped.
+check "no content skill asks for voseo or local words" bash -c "! grep -rniP '(?<![\\w])(vos|querés|podés|tenés|sabés|pasás|acordás|mirá|fijate|acordate|cuadra|pibes?|laburo|rioplatense|se necesita una mano)(?![\\w])' '$CONTENT' --include=SKILL.md | grep -viE '^[^:]+:[0-9]+:(Language \\(owner decision|- Narration in warm international Spanish)'"
+for name in shift-content-series shift-reels-series shift-community-management shift-social-content; do
+  check "$name declares international Spanish with tuteo" grep -qi 'international Spanish' "$CONTENT/$name/SKILL.md"
+done
+check "the reels skill keeps the narration rule: tuteo, same as captions" grep -qi 'narration.*tuteo\|tuteo.*narration' "$CONTENT/shift-reels-series/SKILL.md"
+
 echo
 if [[ "$failures" -ne 0 ]]; then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all content-skills checks passed"

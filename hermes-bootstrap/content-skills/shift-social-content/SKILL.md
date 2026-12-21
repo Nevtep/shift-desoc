@@ -109,3 +109,7 @@ create a second post for the same day.
 End with: date, topic, `postId`, `postUrl`, `assetId`s, `publicationId`,
 final state, and anything blocked. Save the topic and outcome to Hermes
 memory so the next runs vary their angle.
+
+## Language
+
+Language (owner decision 2026-12-21, from Carlos's feedback): all public Shift communication is international Spanish of Latin American base, understandable in Latin America and Spain. Tuteo, never voseo. No regional words or idioms. Universal, simple, close vocabulary, warm and natural, never institutional or corporate. Examples: "Necesitamos ayuda", "Cuando pasas por la plaza", "En nuestra calle". This applies to posts, carousels, reels (narration, captions and on-screen text), X, public replies and the marketing site. Internal chat with the team stays rioplatense.

@@ -32,7 +32,7 @@ Seeds, Friday: should democracy end at the workplace door; can we compete less a
 - Beats scale with the length (30 to 50 s): the hook lands in the first 2 to 3 s (a question or a concrete image, under 16 words); then everyday, understandable context; then conflict, dilemma or contradiction; then reflection; the last seconds are an open question or a memorable close that invites reflection, comments or sharing.
 - Start with an idea relevant to the viewer. No long institutional intro. Shift appears only when natural; the final logo is enough when explaining the product would interrupt the story.
 - Each reel must stand alone for someone who never heard of Shift, blockchain, Web3 or decentralized communities. Do not use those words in the narration.
-- Narration in warm Spanish with natural rioplatense voseo (owner decision 2026-12-21; the Brand Kit "tú" stays for captions, posts and on-screen copy), legible subtitles, audiovisual rhythm, music with usage rights, one coherent visual story. Not a sequence of static carousel slides. Avoid slang that excludes other regions of Latin America (no "plata", no lunfardo).
+- Narration in warm international Spanish with tuteo, the same as captions and on-screen copy (see Language below), legible subtitles, audiovisual rhythm, music with usage rights, one coherent visual story. Not a sequence of static carousel slides. No regional words (no "plata", no lunfardo, no "cuadra").
 - Carlos's visual rules apply in full: the 3 official Brand Kit references, solarpunk editorial look, palette, no decorative bars/lines/dashes, rotating intro style, Shift logo at the end.
 - Never: invented figures, financial promises, absolute claims ("seguro", "justo", "permanente", "sin intermediarios" without scope), fictional testimonials presented as real, LogOS by name.
 - Caption: 2 to 4 sentences that extend the story, then the same open question.
@@ -48,12 +48,12 @@ Before writing: `content.topic.check` for the topic and review the recent posts 
 
 ## Narration (Mycelia voice)
 
-Narrated reels need the voice provider (PR for SHI-363), the engine flag (PR for SHI-365) and story mode with the logo check (PR for SHI-366). Check once per run: `python3 hermes-bootstrap/reels/scripts/make_reel.py --help` lists `--narrate`, and `hermes-bootstrap/reels/scripts/logo_check.py` exists.
+Narrated reels need the engine flag (PR for SHI-365), story mode with the logo check (PR for SHI-366) and the Qwen3 narrator (PR for SHI-367). Check once per run: `python3 hermes-bootstrap/reels/scripts/make_reel.py --help` lists `--narrate`, and `hermes-bootstrap/reels/scripts/logo_check.py` exists.
 
-- Available: write a story spec (`"story": true`, `"origin": "original"`) with one illustration per scene and a `narration` (intro, one text per scene, outro). Render with `make_reel.py <spec> --narrate`. The only accepted voice is Mycelia (provider ZONOS3, identity C, profile `reels_narrative`, language es). The video follows the voice: never speed the audio up to fit.
-- Voice of the narration (owner, 2026-12-21): warm, close, reflective, hopeful and spontaneous, as if telling something interesting to one person. Spanish with natural rioplatense voseo (te acordás, pasás, mirá). This applies to the narration only: captions, posts and on-screen copy keep the Brand Kit neutral Spanish with tú. Write for the ear: short sentences, commas and `...` where a person would breathe, a real question where the story asks one, no advertising cadence, no list rhythm.
-- Pacing and pauses come from the text (commas, full stops, `...`) and from the profile controls `delivery.tempo`, `delivery.conversational`, `mood.*`. Use only controls the engine exposes; do not invent markup.
-- Any voice error, a provider other than ZONOS3, a failed audio check or a missing logo ends as `needs_human` with the exact error from `narration.json` or `logo_check.json`. Never render that reel with another voice, with Piper or silent, and never reconcile by hand.
+- Available: write a story spec (`"story": true`, `"origin": "original"`) with one illustration per scene and a `narration` (intro, one text per scene, outro). Render with `make_reel.py <spec> --narrate`. The only accepted voice is Mycelia's reel narrator (Qwen3-TTS, identity C, configuration `narrative-D` v1, the sample the owner approved, language Spanish), run isolated and on demand. The video follows the voice: never speed the audio up to fit.
+- Voice of the narration (owner, 2026-12-21): warm, close, reflective, hopeful and spontaneous, as if telling something interesting to one person. International Spanish with tuteo (te acuerdas, cuando pasas, mira): the narration follows the same language rule as captions, posts and on-screen copy. Write for the ear: short sentences, commas and `...` where a person would breathe, a real question where the story asks one, no advertising cadence, no list rhythm.
+- Pacing and pauses come only from the text (commas, full stops, `...`), one sentence per line as in the approved sample. Never change speed, pitch or pauses of the audio; the video adapts to the narration. A new voice configuration needs its own id and the owner's approval before it replaces `narrative-D`.
+- Any voice error, a provider other than Qwen3 narrative-D, a failed audio check or a missing logo ends as `needs_human` with the exact error from `narration.json` or `logo_check.json`. Never render that reel with another voice, with Piper or silent, and never reconcile by hand.
 - Not available (flag, provider or story mode missing): render with subtitles and on-screen text only, and say so in the report. Do not improvise a voice.
 - A narrated reel is not published until the owner approves the narrated test reel. Until he says so, narrated renders stay `needs_human` after approval in Escarlet.
 
@@ -81,3 +81,16 @@ Carlos does not want reels on the profile grid. Before scheduling, the route mus
 
 - Do not publish the old reels that duplicate carousels, and do not publish or delete the historical draft queue without the owner's authorization.
 - Do not mark publication as solved before the post is seen as published on the account.
+
+## Language
+
+Language (owner decision 2026-12-21, from Carlos's feedback): all public Shift communication is international Spanish of Latin American base, understandable in Latin America and Spain. Tuteo, never voseo. No regional words or idioms. Universal, simple, close vocabulary, warm and natural, never institutional or corporate. Examples: "Necesitamos ayuda", "Cuando pasas por la plaza", "En nuestra calle". This applies to posts, carousels, reels (narration, captions and on-screen text), X, public replies and the marketing site. Internal chat with the team stays rioplatense.
+
+## Creative direction (approved by the owner and Carlos, 2026-12-21)
+
+Reels are small illustrated short films, not animated carousels:
+- Human, everyday, emotionally close stories, independent of the carousels.
+- Solarpunk look from the Brand Kit, with illustrations that tell the story.
+- Cinematic, hopeful music; questions that wake the imagination.
+- A narrative close, then the official Shift logo.
+The approved reference is the reel "Vecinos que florecen" (spec `vecinos-que-florecen`, voice sample D). It shows the level and the direction, not a template: never repeat its story, its characters or its sentences, and vary setting, rhythm and opening.
