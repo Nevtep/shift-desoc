@@ -1,0 +1,41 @@
+{
+  "plan": "shi-377-p1",
+  "base_sha256": {
+    "MEMORY.md": "13e8b9e3dcf277693547f17a13bf6e140ca624e31aae0b4ee2d9a5cabce61c2a",
+    "USER.md": "2993375ba8862791e72105ddeb30fbce76d95a6b2ffe853895d48ab901d48124"
+  },
+  "target_sha256": {
+    "MEMORY.target.md": "227c07d6e121e45292c25e069c1c05ce57556631ceb66d26ea7d912c80c49b11",
+    "USER.target.md": "1c4a6da8a6ce8dffa8933d767971ac1f594f4dcc9dfc4ce816960d51ce9d8f07"
+  },
+  "target_chars": {
+    "MEMORY.target.md": 2194,
+    "USER.target.md": 1297
+  },
+  "limits": {
+    "MEMORY.md": 4000,
+    "USER.md": 1375
+  },
+  "entries": {
+    "MEMORY.md": 5,
+    "USER.md": 3
+  },
+  "supersedes_pending": [
+    "07f2c5ee",
+    "11d2b74c",
+    "282b9e43",
+    "32f84353",
+    "4e281c5a",
+    "609e6c4c",
+    "7800e4cb",
+    "8618985d",
+    "865670e8",
+    "8cab4635",
+    "9fd772e6",
+    "b92fa257",
+    "c688983f",
+    "e792a59b",
+    "f23217fd"
+  ],
+  "plan_id": "2fe52a32d8ea39f8"
+}
