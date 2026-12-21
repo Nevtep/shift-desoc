@@ -61,6 +61,23 @@ def reject_without_logo(final, out, logo_svg):
     return report
 
 
+def quality_gate(out, final, spec, gate=None):
+    """Run reel_qc on a narrated reel. A reel that fails (or whose gate crashes) is renamed to reel.mp4.rejected, like a
+    reel without the logo. A green report never means approved: a person still listens before anything is published."""
+    if gate is None:
+        import reel_qc
+        gate = lambda d, sp: reel_qc.run(d, sp)       # noqa: E731
+    try:
+        report = gate(out, spec)
+    except Exception as e:                            # an unavailable check is a failure, never a pass
+        report = {'ok': False, 'status': 'needs_human', 'failed': ['gate'], 'human_review_required': True,
+                  'checks': {'gate': {'ok': False, 'problems': [f'quality gate could not run: {e}']}}}
+    json.dump(report, open(os.path.join(out, 'qc.json'), 'w'), ensure_ascii=False, indent=1)
+    if not report['ok'] and os.path.exists(final):
+        os.replace(final, final + '.rejected')
+    return report
+
+
 # Public Shift communication is international Spanish of Latin American base: tuteo, no voseo, no local words.
 _REGIONAL = (r"vos|sos|querés|podés|tenés|sabés|pasás|acordás|decís|hacés|venís|contanos|mirá|fijate|acordate|hacé|decí|vení|sentate|"
              r"cuadra|pibe|pibes|che|laburo|laburar|guita|bondi|quilombo|chabón|boludo|pochoclo|"
@@ -367,6 +384,12 @@ def main():
         print('needs_human:', json.dumps(logo_report), file=sys.stderr)
         die('needs_human: el video renderizado no termina con el logo oficial de Shift; ver ' + os.path.join(out, 'logo_check.json'))
     os.remove(raw)
+    qc_report = None
+    if narr:
+        qc_report = quality_gate(out, final, spec)
+        if not qc_report['ok']:
+            print('needs_human:', json.dumps({k: qc_report[k] for k in ('status', 'failed')}), file=sys.stderr)
+            die('needs_human: el control de calidad del reel fallo (' + ', '.join(qc_report['failed']) + '); ver ' + os.path.join(out, 'qc.json'))
 
     cover_t = spec['intro'].get('durationSec', 4.2) + 3.2
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', str(cover_t), '-i', final, '-frames:v', '1', os.path.join(out, 'cover.png')], check=True)
@@ -374,7 +397,7 @@ def main():
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', str(round(spec['intro'].get('durationSec', 4.2) * 0.8, 2)), '-i', final, '-frames:v', '1', poster], check=True)
     subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'cms_package.py'), final, os.path.join(out, 'reel_cms.mp4'), poster], check=True)
     pr = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration,size:stream=width,height,pix_fmt', '-of', 'json', final], capture_output=True, text=True).stdout)
-    manifest = {'logo_check': logo_report, 'slug': slug, 'video': final, 'cover': os.path.join(out, 'cover.png'), 'cms_video': os.path.join(out, 'reel_cms.mp4'), 'frames': n2, 'duration_s': float(pr['format']['duration']), 'size_bytes': int(pr['format']['size']), 'width': pr['streams'][0]['width'], 'height': pr['streams'][0]['height'], 'pix_fmt': pr['streams'][0]['pix_fmt'], 'frames_repaired': fixed, 'intro_style': spec['intro']['style'], 'audio': bool(mu), 'music': (mu or {}).get('name'), 'render_seconds': round(time.time() - t0)}
+    manifest = {'logo_check': logo_report, 'qc': None if qc_report is None else {'ok': qc_report['ok'], 'human_review_required': qc_report['human_review_required']}, 'slug': slug, 'video': final, 'cover': os.path.join(out, 'cover.png'), 'cms_video': os.path.join(out, 'reel_cms.mp4'), 'frames': n2, 'duration_s': float(pr['format']['duration']), 'size_bytes': int(pr['format']['size']), 'width': pr['streams'][0]['width'], 'height': pr['streams'][0]['height'], 'pix_fmt': pr['streams'][0]['pix_fmt'], 'frames_repaired': fixed, 'intro_style': spec['intro']['style'], 'audio': bool(mu), 'music': (mu or {}).get('name'), 'render_seconds': round(time.time() - t0)}
     json.dump(manifest, open(os.path.join(out, 'manifest.json'), 'w'), indent=2)
     print(json.dumps(manifest, indent=2))
 

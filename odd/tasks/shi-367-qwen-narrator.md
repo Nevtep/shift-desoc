@@ -49,4 +49,6 @@ Rollback: revert this PR (reels return to the ZONOS3 path of #259/#260). Nothing
 - 2026-12-21 owner chose D. Real run: reel "Vecinos que florecen" regenerated, voice 37.0 s, generation about 5 min, Qwen3 peak 11.8 GB, available memory never below 3.8 GB, Hermes 743 to 882 MB, command latency median 17 ms (max 44 ms), load 3.0 of 4 CPUs. Model released afterwards (no process left, 12.6 GB free).
 - First attempt failed on purpose-built safety: offline mode blocked a Hugging Face lookup, the reel was `needs_human` with no other voice. Fixed with the local snapshot path (S4).
 
+- 2026-12-21 owner approval of the voice is definitive and independent of the script (recorded in `narrator-D.json` under `approval`); this resolves the open question about the tuteo script. The closing music was cut dead from 38.4 s (the side-chain branch ended early because the voice was padded after loudnorm); fixed by padding before loudnorm, with a test that reproduces it. Added `reel_qc.py` (seven checks) wired into `make_reel.py --narrate`, with tests.
+
 Risk: medium. Runs a heavy model on the host that runs Hermes; contained by lock, pinning, priority, timeout and watchdog, and proven with one real run. No contracts, authority wiring or treasury touched.

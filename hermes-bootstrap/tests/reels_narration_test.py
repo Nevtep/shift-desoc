@@ -202,6 +202,39 @@ class MixTest(unittest.TestCase):
                                                "-of", "json", str(out)], capture_output=True, text=True).stdout)
             return {x["codec_type"]: float(x["duration"]) for x in probe["streams"]}
 
+    def _level(self, path, start, length=0.4):
+        r = subprocess.run(["ffmpeg", "-v", "info", "-ss", str(start), "-t", str(length), "-i", str(path), "-af", "volumedetect",
+                            "-f", "null", "-"], capture_output=True, text=True)
+        m = re.search(r"mean_volume: (-?[\d.]+) dB", r.stderr)
+        return float(m.group(1)) if m else -91.0
+
+    def test_music_fades_out_smoothly_to_the_end_with_a_long_voice(self):
+        """A reel-sized case (voice 36 s of speech-like bursts, video 41 s): the music must still be there until
+        the final fade, never cut dead before the end of the closing logo."""
+        import random
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            video, voice, music, out = d / "v.mp4", d / "voice.wav", d / "music.wav", d / "o.mp4"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=270x480:d=41.2:r=30",
+                            "-pix_fmt", "yuv420p", "-an", str(video)], check=True)
+            rnd = random.Random(7)
+            with wave.open(str(voice), "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+                for _ in range(36):
+                    amp = rnd.choice([2500, 6000, 9000])
+                    w.writeframes(b"".join(struct.pack("<h", int(amp * ((i % 40) - 20) / 20)) for i in range(24000)))
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=220:d=60:r=48000", "-ac", "1",
+                            "-af", "volume=0.3", str(music)], check=True)
+            nar.mix(video, voice, music, out, music_start=0.0, lead_s=0.5)
+            dur = float(json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(out)],
+                                                  capture_output=True, text=True).stdout)["format"]["duration"])
+            body = self._level(out, dur - 4.0)
+            mid_fade = self._level(out, dur - 1.6)
+            tail = self._level(out, dur - 0.5)
+            self.assertGreater(mid_fade, -60.0, f"the music is already gone 1.6 s before the end (body {body}, mid {mid_fade}, tail {tail})")
+            self.assertGreater(mid_fade, tail - 0.5, "the fade-out must go down, not up")
+            self.assertLess(mid_fade, body, "the music must be fading by then")
+
     def test_the_final_screen_is_never_cut_when_the_voice_is_shorter_than_the_video(self):
         got = self._durations(voice_s=6.0, video_s=10.0)
         self.assertAlmostEqual(got["video"], 10.0, delta=0.15)

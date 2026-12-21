@@ -165,7 +165,9 @@ def to_srt(sentences, offset_s=0.0, max_chars=42):
 
 def mix_filter(music_lufs=-26.0, duration_s=30.0, voice_lufs=-16.0, fade_out_s=2.8):
     """Voice first, music ducked under it by side-chain compression, both normalised."""
-    return (f"[1:a]loudnorm=I={voice_lufs}:TP=-2:LRA=7,apad=whole_dur={duration_s:.2f},asplit=2[voice][sc];"
+    # The voice is padded to the full length BEFORE loudnorm and trimmed after it. Padding after loudnorm made the side-chain
+    # branch end early (about 38 s in a 41 s reel) and the music died there instead of fading out with the closing logo.
+    return (f"[1:a]apad=whole_dur={duration_s:.2f},loudnorm=I={voice_lufs}:TP=-2:LRA=7,atrim=duration={duration_s:.2f},asplit=2[voice][sc];"
             f"[2:a]atrim=duration={duration_s:.2f},asetpts=PTS-STARTPTS,loudnorm=I={music_lufs}:TP=-2:LRA=7,"
             f"afade=t=in:st=0:d=1.2,afade=t=out:st={max(duration_s - fade_out_s, 0):.2f}:d={fade_out_s:.2f}[bed];"
             f"[bed][sc]sidechaincompress=threshold=0.04:ratio=8:attack=20:release=500[ducked];"

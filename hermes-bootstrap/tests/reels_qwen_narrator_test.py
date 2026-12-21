@@ -134,6 +134,35 @@ class ModelPathTest(unittest.TestCase):
             self.assertTrue(cmd[cmd.index("--model") + 1].endswith("snapshots/abc123"))
 
 
+class ApprovalRecordTest(unittest.TestCase):
+    """The owner's definitive approval is part of the versioned configuration, and recording it changed nothing else."""
+    CFG = json.loads((Path(__file__).resolve().parent.parent / "voice" / "narrator-D.json").read_text())
+
+    def test_the_approval_covers_the_voice_not_a_particular_script(self):
+        a = self.CFG["approval"]
+        self.assertEqual(a["scope"], "identity, engine, configuration and narrative style, independent of the script")
+        self.assertFalse(a["per_script_approval_required"])
+        self.assertEqual(a["date"], "2026-12-21")
+
+    def test_no_new_profile_adjustment_or_engine_without_approval(self):
+        r = self.CFG["rules"]
+        self.assertIn("owner", r["replace_active_configuration"])
+        self.assertFalse(r["substitute_voice"])
+        self.assertEqual(self.CFG["post_processing"], "none")
+
+    def test_the_generation_parameters_are_exactly_those_of_sample_d(self):
+        g = self.CFG["generation"]
+        self.assertEqual((g["seed"], g["temperature"], g["subtalker_temperature"], g["top_p"], g["language"], g["dtype"]),
+                         (7, 0.7, 0.7, 0.95, "Spanish", "float32"))
+        self.assertEqual(self.CFG["reference"]["sha256"], "5b5f143f43e4ae7ef054f903ce65bbf0096b02df35b3f441c921a29052d8d95e")
+        self.assertEqual(self.CFG["approved_sample"]["sha256"], "f3a57215ba71b09189fd9e52bb835f040ae895597a3b4053ed8b67fcd95b5666")
+
+    def test_telegram_keeps_its_own_configuration(self):
+        self.assertEqual(self.CFG["telegram"]["engine"], "zonos3-mini")
+        self.assertEqual(self.CFG["telegram"]["profile"], "C-Z3")
+        self.assertEqual(self.CFG["telegram"]["fallback"], "piper")
+
+
 class ZonosStopTest(unittest.TestCase):
     """A reel narration never cuts a Telegram reply that is being synthesised."""
 

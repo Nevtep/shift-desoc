@@ -57,5 +57,19 @@
     "on_failure": "needs_human",
     "substitute_voice": false,
     "replace_active_configuration": "only with a new id and the owner's approval"
+  },
+  "approval": {
+    "date": "2026-12-21",
+    "approved_by": "owner (definitive approval after the full reel review)",
+    "scope": "identity, engine, configuration and narrative style, independent of the script",
+    "per_script_approval_required": false,
+    "applies_to": "reels",
+    "note": "Any new Spanish script in international Spanish may use this voice without a new approval. No emotional adjustments, speed changes, new profiles or engine substitutions without the owner's approval."
+  },
+  "telegram": {
+    "engine": "zonos3-mini",
+    "profile": "C-Z3",
+    "fallback": "piper",
+    "note": "A separate implementation of the same identity C for a different need; this file does not configure it (see voice/mycelia-voice.json) and approving D does not change it."
   }
 }

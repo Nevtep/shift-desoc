@@ -100,3 +100,34 @@ class RenderPlanTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QualityGateTest(unittest.TestCase):
+    """make_reel runs the quality gate on every narrated reel; a reel that fails it is not left as a finished one."""
+
+    def run_gate(self, report):
+        import tempfile, os
+        with tempfile.TemporaryDirectory() as d:
+            final = os.path.join(d, "reel.mp4")
+            Path(final).write_bytes(b"x")
+            r = mk.quality_gate(d, final, with_narration(), gate=lambda *a, **k: report)
+            return r, os.path.exists(final), os.path.exists(final + ".rejected"), os.path.exists(os.path.join(d, "qc.json"))
+
+    def test_a_green_report_keeps_the_reel_and_still_asks_for_a_listen(self):
+        r, kept, rejected, wrote = self.run_gate({"ok": True, "status": "ok", "failed": [], "human_review_required": True, "checks": {}})
+        self.assertTrue(r["ok"]); self.assertTrue(kept); self.assertFalse(rejected); self.assertTrue(wrote)
+        self.assertTrue(r["human_review_required"])
+
+    def test_a_failed_report_rejects_the_reel_and_says_why(self):
+        r, kept, rejected, wrote = self.run_gate({"ok": False, "status": "needs_human", "failed": ["mix"], "human_review_required": True,
+                                                  "checks": {"mix": {"ok": False, "problems": ["silence"]}}})
+        self.assertFalse(r["ok"]); self.assertFalse(kept); self.assertTrue(rejected); self.assertTrue(wrote)
+
+    def test_a_gate_that_crashes_is_a_failure_not_a_pass(self):
+        import tempfile, os
+        def boom(*a, **k):
+            raise RuntimeError("no recogniser")
+        with tempfile.TemporaryDirectory() as d:
+            final = os.path.join(d, "reel.mp4"); Path(final).write_bytes(b"x")
+            r = mk.quality_gate(d, final, with_narration(), gate=boom)
+            self.assertFalse(r["ok"]); self.assertTrue(os.path.exists(final + ".rejected"))
