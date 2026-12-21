@@ -7,7 +7,7 @@ metadata:
   version: "1.0"
   hermes:
     tags: ["shift", "content", "instagram", "series", "cron"]
-    related_skills: ["shift-social-content", "shift-reels-publishing", "escarlet-mcp-content"]
+    related_skills: ["shift-social-content", "shift-reels-publishing", "shift-reels-series", "shift-social-analytics", "escarlet-mcp-content"]
 ---
 
 # Shift weekly content series
@@ -48,11 +48,20 @@ The first preview failed because every post was a few loose words ("Paso 1, crea
 | Saturday | Paso a paso | Second chapter of the same series | Assume it exists |
 | Sunday | Soñar fuerte | Values and humanity at its full potential | Not a product claim |
 
+### Special dates (override the calendar for that date only)
+
+| Date | Topic | Notes |
+| --- | --- | --- |
+| 2026-12-25 (Friday) | El trabajo invisible de quienes hacen posible la celebración | Written in the series of the day (Crónicas de 2035); real people and work, no religion or product claims |
+| 2027-01-01 (Friday) | Los propósitos colectivos y aquello que podemos construir juntos | Written in the series of the day (Crónicas de 2035); collective resolutions, no invented figures |
+
+On a special date the series, format and rules stay; only the topic is fixed. These rows are applied before the calendar and before `content.topic.check` (a check against a sibling episode is a false positive, adjust the sibling topic).
+
 If the day's series cannot be written (no source, stop condition), say so in the report. Never fall back to a technical post on a non technical day.
 
 ## Rules for every day
 
-1. Language: Spanish following the Brand Kit voice from `brand.voice.get` (tú and nosotros, international neutral Spanish, no voseo). Short sentences, everyday words. Start with a human or everyday problem, then the mechanism. A reader who never heard "blockchain" must understand the post and see how they could use it in their own life. Technical terms only on Wednesday and in Tuesday's lessons, always explained with an analogy.
+1. Language: international Spanish with tuteo (see the Language rule below), following the Brand Kit voice from `brand.voice.get` (tú and nosotros). Short sentences, everyday words. Start with a human or everyday problem, then the mechanism. A reader who never heard "blockchain" must understand the post and see how they could use it in their own life. Technical terms only on Wednesday and in Tuesday's lessons, always explained with an analogy.
 2. Banned without a concrete scope (Brand Kit): justo, seguro, permanente, automático, sin intermediarios, escalable. Banned always: invented numbers, percentages, savings, returns, user counts, partners, quotes, prices, token value, financial promises, contract addresses, keys, internal URLs. docs/EN and docs/ES contain figures (cost reductions, market size, ROI) and "guaranteed" or "permanent" wording: use the ideas, never copy those figures or words.
 3. Do not write "ejemplo, no cliente" or similar legal sounding disclaimers. Instead the voice is open and inviting ("¿te gustaría organizarte así?", "si lo imaginas, se puede construir"). Never state that a real named community, company or person already uses Shift and never invent a testimonial: the hypothetical or 2035 framing carries it.
 4. Sources: `docs/ES/**` and `docs/EN/**` (Whitepaper, README, Tokenomics, Flows, contracts/, guides/) for what Shift offers and its values; the marketing use cases in `apps/marketing/src/providers/i18n/index.ts` (10 cases: vecinos, AMPA, cooperativa de consumo, huerto urbano, club deportivo, cooperativa de trabajo, open source, colectivo creativo, co-housing, profesionales nómadas) for inspiration. Read only, from /workspace/shift. Wednesday is the exception: topics come from STATUS_REVIEW.md, IMPLEMENTATION_STATUS.md and PRs merged in the last 14 days, as in `shift-social-content`.
@@ -103,3 +112,11 @@ About 37 older posts are `approved` and not published (technical changelog style
 ## Maintenance
 
 Changes to the calendar, series or rules come from the owner or the brand designer (Carlos); record them here with the date.
+
+## Reels are separate (since 2026-12-20)
+
+The daily cycle publishes the Instagram carousel and the X image only. It does NOT make a reel of the day's post. Reels follow their own calendar and scripts in `shift-reels-series` (Mon/Wed/Fri 19:00, separate crons). Ignore every earlier instruction in this skill or in `shift-social-content` that asks for a reel on the daily post. Register each published post in `shift-social-analytics` (`add-post`).
+
+## Language
+
+Language (owner decision 2026-12-21, from Carlos's feedback): all public Shift communication is international Spanish of Latin American base, understandable in Latin America and Spain. Tuteo, never voseo. No regional words or idioms. Universal, simple, close vocabulary, warm and natural, never institutional or corporate. Examples: "Necesitamos ayuda", "Cuando pasas por la plaza", "En nuestra calle". This applies to posts, carousels, reels (narration, captions and on-screen text), X, public replies and the marketing site. Internal chat with the team stays rioplatense.

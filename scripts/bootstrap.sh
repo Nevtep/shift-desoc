@@ -287,9 +287,15 @@ echo "Verifying Hermes workflow skills from repo-managed source..."
 # the runtime expects but main does not have yet (e.g. before a skills PR
 # merges) so a deploy never fails on a skill that lives on another branch.
 loaded="$(COLUMNS=250 hermes skills list --source local --enabled-only 2>/dev/null)"
+declare -A skill_root
 for dir in "$REPO_DIR"/hermes-bootstrap/skills/*/ "$BOOTSTRAP"/content-skills/*/; do
   [[ -f "$dir/SKILL.md" ]] || continue
   skill="$(basename "$dir")"
+  if [[ -n "${skill_root[$skill]:-}" ]]; then
+    echo "ERROR: skill $skill is present in two roots (${skill_root[$skill]} and $dir); keep one" >&2
+    exit 1
+  fi
+  skill_root[$skill]="$dir"
   grep -qw -- "$skill" <<<"$loaded" || { echo "ERROR: Hermes skill present but not loaded: $skill" >&2; exit 1; }
   echo "  ok $skill"
 done

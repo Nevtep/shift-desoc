@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Tests for shift-social-analytics.py: a store of posts and metric snapshots that
+# never invents a number. A missing metric is null ("not available"), a real zero
+# stays zero, snapshots are taken at 24h, 72h and 7d, and the weekly report says
+# "no disponible" instead of filling gaps.
+#
+#   bash hermes-bootstrap/tests/social-analytics.test.sh
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MOD="$HERE/scripts/shift-social-analytics.py"
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+failures=0
+pass() { echo "ok   - $1"; }
+fail() { echo "FAIL - $1" >&2; failures=$((failures + 1)); }
+# pre <SETUP|MULTI> <expr>: run the named setup statements, then evaluate <expr>.
+pre() { local setup="${!1}"; PRE="$setup" py "$2"; }
+check() { local name="$1"; shift; if "$@"; then pass "$name"; else fail "$name"; fi; }
+# py <expr>: run $PRE (statements) and then evaluate <expr> with the module as `a`.
+py() {
+  python3 - "$MOD" "$1" <<'PY'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("a", sys.argv[1])
+a = importlib.util.module_from_spec(spec); spec.loader.exec_module(a)
+scope = {"a": a}
+exec(os.environ.get("PRE", ""), scope)
+sys.exit(0 if eval(sys.argv[2], scope) else 1)
+PY
+}
+check "module exists" test -f "$MOD"
+
+SETUP='s = a.new_store(); a.add_post(s, {"id": "p1", "format": "reel", "series": "El mundo que aceptamos", "topic": "t", "opening": "seed", "duration_sec": 30, "published_at": "2026-12-21T22:00:00+00:00"})'
+
+# 1. posts are idempotent by id
+check "adding the same post twice keeps one" pre SETUP "(a.add_post(s, {'id': 'p1', 'format': 'reel', 'published_at': '2026-12-21T22:00:00+00:00'}), len(s['posts']) == 1)[-1]"
+check "a post needs an id and a publish time" py "(lambda s: (lambda r: r)(not any([a.try_add(s, {'format': 'reel'}), a.try_add(s, {'id': 'x'})])))(a.new_store())"
+
+# 2. snapshots: unknown metrics are null, a real zero is kept
+check "unreported metric is null" pre SETUP "(a.record_snapshot(s, 'p1', '24h', {'reach': 120}, source='insights', taken_at='2026-12-22T22:05:00+00:00'), s['posts']['p1']['snapshots']['24h']['metrics']['likes'] is None)[-1]"
+check "real zero stays zero" pre SETUP "(a.record_snapshot(s, 'p1', '24h', {'reach': 120, 'likes': 0}, source='insights', taken_at='2026-12-22T22:05:00+00:00'), s['posts']['p1']['snapshots']['24h']['metrics']['likes'] == 0)[-1]"
+check "unknown metric names are rejected" pre SETUP "not a.try_snapshot(s, 'p1', '24h', {'vibes': 9})"
+check "negative or non numeric values are rejected" pre SETUP "not a.try_snapshot(s, 'p1', '24h', {'reach': -1}) and not a.try_snapshot(s, 'p1', '24h', {'reach': 'mucho'})"
+check "unknown window is rejected" pre SETUP "not a.try_snapshot(s, 'p1', '48h', {'reach': 1})"
+check "snapshot of an unknown post is rejected" pre SETUP "not a.try_snapshot(s, 'zzz', '24h', {'reach': 1})"
+check "a window is not overwritten by a second snapshot" pre SETUP "(a.record_snapshot(s, 'p1', '24h', {'reach': 120}, source='insights', taken_at='2026-12-22T22:05:00+00:00'), not a.try_snapshot(s, 'p1', '24h', {'reach': 999}))[-1]"
+check "source is recorded" pre SETUP "(a.record_snapshot(s, 'p1', '24h', {'reach': 1}, source='manual', taken_at='2026-12-22T22:05:00+00:00'), s['posts']['p1']['snapshots']['24h']['source'] == 'manual')[-1]"
+
+# 3. which measurements are due
+check "nothing is due before 24h" pre SETUP "a.due_snapshots(s, '2026-12-22T21:00:00+00:00') == []"
+check "24h is due after 24h" pre SETUP "a.due_snapshots(s, '2026-12-22T22:00:01+00:00') == [('p1', '24h')]"
+check "72h and 7d come later" pre SETUP "a.due_snapshots(s, '2026-12-29T23:00:00+00:00') == [('p1', '24h'), ('p1', '72h'), ('p1', '7d')]"
+check "a taken window is not due again" pre SETUP "(a.record_snapshot(s, 'p1', '24h', {'reach': 1}, source='insights', taken_at='2026-12-22T22:05:00+00:00'), a.due_snapshots(s, '2026-12-23T00:00:00+00:00') == [])[-1]"
+
+# 4. weekly summary: averages only over posts that reported the metric
+MULTI='s = a.new_store(); [a.add_post(s, {"id": i, "format": f, "series": sr, "published_at": "2026-12-21T22:00:00+00:00"}) for i, f, sr in [("a", "reel", "S1"), ("b", "reel", "S1"), ("c", "carousel", "S2")]]; a.record_snapshot(s, "a", "7d", {"reach": 100, "likes": 0}, source="insights", taken_at="2026-12-28T22:00:00+00:00"); a.record_snapshot(s, "b", "7d", {"reach": 300}, source="insights", taken_at="2026-12-28T22:00:00+00:00")'
+check "average counts only reporting posts" pre MULTI "a.summarize(s, '2026-12-28T23:00:00+00:00')['by_series']['S1']['reach'] == {'avg': 200.0, 'n': 2}"
+check "a metric nobody reported is not available" pre MULTI "a.summarize(s, '2026-12-28T23:00:00+00:00')['by_series']['S1']['saves'] is None"
+check "zero counts in the average" pre MULTI "a.summarize(s, '2026-12-28T23:00:00+00:00')['by_series']['S1']['likes'] == {'avg': 0.0, 'n': 1}"
+check "baseline flag during the first 30 days" pre MULTI "a.summarize(s, '2026-12-28T23:00:00+00:00')['baseline'] is True"
+check "baseline flag ends after 30 days" pre MULTI "a.summarize(s, '2027-02-10T23:00:00+00:00')['baseline'] is False"
+check "small sample is flagged" pre MULTI "a.summarize(s, '2026-12-28T23:00:00+00:00')['small_sample'] is True"
+check "counts by format" pre MULTI "a.summarize(s, '2026-12-28T23:00:00+00:00')['by_format']['reel']['posts'] == 2"
+
+# 5. followers: a series of points, growth only when there are two
+check "followers growth needs two points" py "(lambda s: (a.record_followers(s, 8, '2026-12-20T20:00:00+00:00'), a.followers_growth(s) is None)[-1])(a.new_store())"
+check "followers growth" py "(lambda s: (a.record_followers(s, 8, '2026-12-20T20:00:00+00:00'), a.record_followers(s, 11, '2026-12-27T20:00:00+00:00'), a.followers_growth(s) == {'from': 8, 'to': 11, 'delta': 3})[-1])(a.new_store())"
+check "followers zero is a real value" py "(lambda s: (a.record_followers(s, 0, '2026-12-20T20:00:00+00:00'), s['followers'][0]['count'] == 0)[-1])(a.new_store())"
+
+# 6. report text never invents
+check "report says no disponible for gaps" pre MULTI "'no disponible' in a.render_report(s, '2026-12-28T23:00:00+00:00')"
+check "report states baseline" pre MULTI "'línea de base' in a.render_report(s, '2026-12-28T23:00:00+00:00')"
+check "empty store still renders" py "('no disponible' in a.render_report(a.new_store(), '2026-12-28T23:00:00+00:00'))"
+
+# 7. persistence: save and load, atomic, tolerant of a missing file
+check "load of a missing file is an empty store" py "a.load_store('$WORK/none.json')['posts'] == {}"
+check "save and load round trip" pre SETUP "(a.save_store(s, '$WORK/s.json'), a.load_store('$WORK/s.json') == s)[-1]"
+check "a corrupt file is not silently replaced" bash -c "echo '{bad' > $WORK/bad.json; ! python3 - '$MOD' '$WORK/bad.json' 2>/dev/null <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('a', sys.argv[1]); a = importlib.util.module_from_spec(spec); spec.loader.exec_module(a)
+a.load_store(sys.argv[2])
+PY"
+
+# 8. guards and the command line (audit of PR 254)
+check "a negative follower count raises ValueError" bash -c "python3 - '$MOD' <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('a', sys.argv[1]); a = importlib.util.module_from_spec(spec); spec.loader.exec_module(a)
+try:
+    a.record_followers(a.new_store(), -3, '2026-12-20T20:00:00+00:00')
+except ValueError:
+    sys.exit(0)
+sys.exit(1)
+PY"
+CLI="python3 $MOD"
+export SHIFT_ANALYTICS_STORE="$WORK/cli.json"
+rm -f "$SHIFT_ANALYTICS_STORE"
+check "cli: a bad --at is refused" bash -c "! $CLI followers --count 5 --at not-a-date >/dev/null 2>&1"
+check "cli: a negative count is refused" bash -c "! $CLI followers --count -2 --at 2026-12-20T20:00:00+00:00 >/dev/null 2>&1"
+check "cli: add-post then due is empty before 24h" bash -c "$CLI add-post --json '{\"id\":\"c1\",\"format\":\"reel\",\"series\":\"S\",\"published_at\":\"2026-12-21T22:00:00+00:00\"}' >/dev/null && [ \"\$($CLI due --now 2026-12-21T23:00:00+00:00)\" = '[]' ]"
+check "cli: due lists 24h after a day" bash -c "$CLI due --now 2026-12-22T22:30:00+00:00 | grep -q 24h"
+check "cli: report prints no disponible" bash -c "$CLI report --now 2026-12-28T23:00:00+00:00 | grep -q 'no disponible'"
+check "cli: two writers do not lose a post" bash -c "for i in 1 2 3 4 5 6; do $CLI add-post --json \"{\\\"id\\\":\\\"w\$i\\\",\\\"format\\\":\\\"reel\\\",\\\"series\\\":\\\"S\\\",\\\"published_at\\\":\\\"2026-12-21T22:00:00+00:00\\\"}\" >/dev/null & done; wait; python3 -c 'import json;print(len(json.load(open(\"$SHIFT_ANALYTICS_STORE\"))[\"posts\"]))' | grep -q '^7$'"
+unset SHIFT_ANALYTICS_STORE
+
+echo
+if [[ "$failures" -ne 0 ]]; then echo "$failures failure(s)" >&2; exit 1; fi
+echo "all social-analytics checks passed"
