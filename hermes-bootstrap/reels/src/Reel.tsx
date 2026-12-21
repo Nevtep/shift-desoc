@@ -4,7 +4,7 @@ import {Background, kickAt, Mycelium, SceneBackdrops, SeedPulse, Signal} from '.
 import {IntroLayer, type IntroStyle} from './intro';
 import {EndCard, IntroText, OutroText, StepText, StepVisual, Subtitles} from './scenes';
 import {buildTimeline} from './timeline';
-import {StoryBackdrops} from './story';
+import {StoryBackdrops, StorySubtitles} from './story';
 import {seg, C} from './lib';
 import type {Spec} from './types';
 
@@ -33,7 +33,7 @@ export const Reel: React.FC<{spec: Spec; assetBase: string}> = ({spec, assetBase
         <StoryBackdrops items={storyItems} />
         {spec.subtitles && spec.subtitles.length ? (
           <Sequence from={0} durationInFrames={logo.from}>
-            <Subtitles cues={spec.subtitles} />
+            <StorySubtitles cues={spec.subtitles} />
           </Sequence>
         ) : null}
         <AbsoluteFill style={{backgroundColor: C.logoBg, opacity: tint}} />

@@ -122,6 +122,15 @@ class StoryRenderingTest(unittest.TestCase):
         self.assertRegex(story_tsx, r"translate\(")   # camera drift
         self.assertIn("parallax", story_tsx.lower())  # depth between the illustration and the light
 
+    def test_story_subtitles_sit_in_the_plain_sky_never_over_the_illustration(self):
+        sub = self.src("story.tsx").split("export const StorySubtitles")[1]
+        self.assertIn("top:", sub)
+        self.assertNotIn("bottom:", sub)
+        top = int(__import__("re").search(r"top: (\d+)", sub).group(1))
+        self.assertGreaterEqual(top, 1920 * 0.11)      # Carlos: never closer than 11 percent to the top
+        self.assertLessEqual(top, 1920 * 0.2)          # inside the plain sky of the illustrations
+        self.assertRegex(sub, r"fontSize: (4[6-9]|5\d)")
+
     def test_the_last_illustration_holds_through_the_closing_line(self):
         reel = self.src("Reel.tsx").split("spec.story")[1]
         self.assertIn("outro", reel.split("StoryBackdrops")[0])

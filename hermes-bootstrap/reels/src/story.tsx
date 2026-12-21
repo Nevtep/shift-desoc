@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame, Easing} from 'remotion';
-import {C} from './lib';
+import {C, SANS} from './lib';
 
 // Modo historia: cada escena es una ilustracion del Brand Kit a pantalla completa. No hay tarjetas, titulos ni listas.
 // La camara se mueve despacio (empuje o retroceso, con una deriva lateral distinta en cada escena) y una capa de luz
@@ -73,3 +73,29 @@ const Parallax: React.FC<{t: number; dir: number}> = ({t, dir}) => (
     />
   </AbsoluteFill>
 );
+
+// Subtitulos de la historia: una unidad de sentido a la vez, arriba, en el cielo liso de la ilustracion (el 20 por
+// ciento superior queda vacio por diseno). Carlos: nunca a menos del 11 por ciento del borde superior.
+export const StorySubtitles: React.FC<{cues: {text: string; start: number; end: number}[]}> = ({cues}) => {
+  const frame = useCurrentFrame();
+  const t = frame / 30;
+  const cue = cues.find((c) => t >= c.start && t < c.end);
+  if (!cue) return null;
+  const k = Math.min(1, (t - cue.start) / 0.18, (cue.end - t) / 0.18);
+  return (
+    <div style={{position: 'absolute', left: 110, width: 860, top: 300, textAlign: 'center', opacity: Math.max(0, k)}}>
+      <span
+        style={{
+          fontFamily: SANS,
+          fontWeight: 600,
+          fontSize: 54,
+          lineHeight: 1.3,
+          color: C.charcoal,
+          textShadow: '0 0 18px rgba(246,240,225,0.95), 0 0 6px rgba(246,240,225,0.9)',
+        }}
+      >
+        {cue.text}
+      </span>
+    </div>
+  );
+};
