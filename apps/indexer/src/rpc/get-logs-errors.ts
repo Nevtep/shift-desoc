@@ -2,10 +2,13 @@
  * What an eth_getLogs failure means (SHI-359), read from its HTTP status and JSON-RPC code. Words are read only where a
  * code means two things, and only in the node's own message: never the URL, which viem puts in its error message.
  *
- * - `transient`: the node is down, slow, behind or rate limiting. Ask again later; never skip what it did not answer.
- * - `limit`: the node refuses that much (a range, a count or a size). Ask for less.
- * - `server`: the node failed on it (500, 502, 504, -32603). Ask again; if it keeps failing, take it for a refusal.
+ * - `limit`: the node refuses that much (a range, a count or a size). Ask for less; the only failure that may skip a block.
+ * - `transient`: the node is down, slow, behind or rate limiting.
+ * - `server`: the node failed on it (500, 502, 504, -32603).
  * - `unknown`: nothing says which.
+ *
+ * Only `limit` changes what is asked. The others are asked again and then stop the indexer (src/discovery/catch-up.ts):
+ * an event is never skipped for a failure that may pass.
  */
 export type GetLogsFailure = "transient" | "limit" | "server" | "unknown";
 
@@ -36,9 +39,10 @@ export const classifyGetLogsError = (error: unknown): GetLogsFailure => {
   const status = (...values: number[]) => statuses.some((one) => values.includes(one));
 
   if (/\bMax range: \d+/.test(said)) return "limit"; // src/rpc/get-logs-range-limit.ts, before the node
-  if (status(429) || code(429) || code(-32007)) return "transient";
+  // A node behind the block, before any reading of size or range: a lagging node is never taken for a limit
+  if (/\bbeyond\b|\bhead\b|\b(block|header)\b.*\bnot found\b|\bunknown block\b/i.test(said)) return "transient";
+  if (status(429) || code(429) || code(-32007) || code(-32001) || code(-32002)) return "transient";
   if (code(-32005)) return RATE.test(said) ? "transient" : "limit"; // Infura: rate limit or too many results
-  if (/\bheader not found\b|\bunknown block\b/i.test(said)) return "transient"; // a node behind the block
   if (status(413) || code(-32602) || code(-32614)) return "limit";
   if (code(-32000) && TOO_MUCH.test(said)) return "limit"; // geth: "query returned more than 10000 results"
   if (status(500, 502, 504) || code(-32603)) return "server";

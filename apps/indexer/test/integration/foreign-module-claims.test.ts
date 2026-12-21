@@ -14,7 +14,6 @@ import {
   unmappedEmitterAlerts,
   verifierEvents,
 } from "../../ponder.schema";
-import { forgetAllFailures } from "../../src/discovery/catch-up-ledger";
 import { ALICE, MODULE, ZERO, createChain } from "../support/chain-events";
 import { createRealStore } from "../support/real-store";
 
@@ -42,7 +41,6 @@ const getStorageAt = vi.fn();
 beforeEach(() => {
   for (const mock of [readContract, getStorageAt]) mock.mockReset();
   vi.stubEnv("INDEXER_CATCH_UP_RETRY_MS", "0"); // no waits between attempts in tests
-  forgetAllFailures();
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
@@ -409,35 +407,35 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
         expect(await store.rows(unmappedEmitterAlerts)).toEqual([]);
       });
 
-      test("a node that keeps failing on a range (-32603) is asked again, then the block is skipped with an alert", async () => {
+      test.each([
+        ["-32603", () => Object.assign(new Error("internal error"), { code: -32603 })],
+        ["HTTP 502", () => Object.assign(new Error("Bad Gateway"), { name: "HttpRequestError", status: 502 })],
+        ["a failure nothing explains", () => Object.assign(new Error("separate filters are not supported"), { code: -32099 })],
+        ["a node behind the block (-32000)", () => Object.assign(new Error("block 123 is beyond the head"), { code: -32000 })],
+      ])("a node that keeps failing (%s) stops the indexer, loudly: the range is not split and nothing is skipped", async (_name, error) => {
         chain.deploy(MODULE, { communityId: 1n });
         await request(chain, 1n, { deliver: false });
-        chain.fail("eth_getLogs", { error: rpc(-32603, "internal error") });
-        await chain.register("requestHub", 1n, MODULE);
-        await request(chain, 2n);
-        expect((await requestsOf()).map(([, id]) => id)).toEqual([2]);
-        const [alert] = await store.rows(unmappedEmitterAlerts);
-        expect(alert!.eventName).toMatch(/^catch-up incomplete: the node refuses the logs of block \d+/);
-      });
-
-      test("a failure that nothing explains stops the indexer; after INDEXER_CATCH_UP_RETRIES restarts it is skipped with an alert", async () => {
-        vi.stubEnv("INDEXER_CATCH_UP_RETRIES", "2");
-        chain.deploy(MODULE, { communityId: 1n });
-        await request(chain, 1n, { deliver: false });
-        chain.fail("eth_getLogs", { error: rpc(-32099, "separate filters are not supported") });
-        await expect(chain.register("requestHub", 1n, MODULE)).rejects.toThrow("separate");
-        for (const attempt of [1, 2]) {
+        chain.fail("eth_getLogs", { error });
+        const failing = chain.register("requestHub", 1n, MODULE);
+        await expect(failing).rejects.toThrow();
+        expect(chain.calls.get("eth_getLogs")).toBe(6); // the same range, asked again 5 times (INDEXER_CATCH_UP_RETRIES)
+        expect(await store.rows(unmappedEmitterAlerts)).toEqual([]);
+        expect(console.error).toHaveBeenCalledWith(
+          "[indexer] catch-up stuck: the indexer stops and reads the registration again; if it keeps failing, change the RPC",
+          expect.objectContaining({ contract: MODULE, moduleKey: "REQUEST_HUB", fromBlock: expect.any(String), toBlock: expect.any(String), failure: expect.any(String) })
+        );
+        // The same after any number of restarts: a stall is visible, a skipped event is not
+        for (const _restart of [1, 2, 3]) {
           const fresh = await createRealStore();
           stores.push(fresh);
-          store = fresh;
-          const restart = chain.restart(fresh);
-          if (attempt === 1) await expect(restart).rejects.toThrow("separate");
-          else await restart;
+          await expect(chain.restart(fresh)).rejects.toThrow();
+          expect(await fresh.rows(unmappedEmitterAlerts)).toEqual([]);
         }
-        await request(chain, 2n);
-        expect((await requestsOf()).map(([, id]) => id)).toEqual([2]);
-        const [alert] = await store.rows(unmappedEmitterAlerts);
-        expect(alert!.eventName).toMatch(/^catch-up incomplete: the node refuses the logs of block \d+/);
+        chain.recover();
+        const fresh = await createRealStore();
+        stores.push(fresh);
+        await chain.restart(fresh);
+        expect((await requestsOf(fresh)).map(([, id]) => id)).toEqual([1]);
       });
 
       test("a restart in the middle reads it all again and gives the same rows as a run without one", async () => {

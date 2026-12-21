@@ -3,7 +3,6 @@ import { decodeEventLog, getAddress, hexToBigInt, toHex, type Hex } from "viem";
 import { asSavedStep, deliverPastEvent, hasHandler } from "../ponder";
 import { classifyGetLogsError } from "../rpc/get-logs-errors";
 import { parseRpcTuning } from "../rpc/get-logs-range-limit";
-import { countFailure, failuresOf, forgetFailures } from "./catch-up-ledger";
 import { abiOfContract } from "./abis";
 import { contractModuleKeyAllowlists } from "./module-key-allowlists";
 import { moduleKeys } from "./module-keys";
@@ -90,8 +89,8 @@ export type CatchUpPlan = {
 /**
  * What the catch-up of a contract may cost. `maxRequests` bounds one catch-up (eth_getLogs and eth_getBlockByNumber,
  * retries included): 5,000 reads the whole block limit at PONDER_RPC_MAX_BLOCK_RANGE 450 (2,880 eth_getLogs) and
- * about 2,000 blocks with logs, about 6 minutes at 15 requests a second. A failure is asked again `retries` times,
- * waiting `retryMs`, then twice as long each time (at most 30 s).
+ * about 2,000 blocks with logs, about 6 minutes at 15 requests a second. A request the node fails is asked again
+ * `retries` times, waiting `retryMs`, then twice as long each time (at most 30 s), before the indexer stops.
  */
 export const catchUpCosts = () => ({
   maxRequests: positiveEnv("INDEXER_CATCH_UP_MAX_REQUESTS", 5_000),
@@ -124,27 +123,24 @@ const REFUSED = Symbol("refused");
  * order (block, then log), as its own saved event. One range of eth_getLogs at a time: it is read, given and dropped
  * before the next one, so a contract with many logs never holds more than one range in memory.
  *
- * - A range the node refuses (`limit`) is split in half down to one block; a block still refused is skipped.
- * - A node down, behind or rate limiting (`transient`) is asked again, then the indexer stops (Ponder reads the event
- *   again): never skipped.
- * - A node that fails on it (`server`) is asked again, then taken for a refusal.
- * - A failure nothing explains stops the indexer; after `retries` such stops of the same catch-up (counted outside
- *   Ponder, src/discovery/catch-up-ledger.ts) it is taken for a refusal.
- * - Past `maxRequests` it stops, with what it gave.
+ * - A range the node refuses as too much (`limit`) is split in half down to one block. A block still refused is the
+ *   only thing ever skipped, with an alert: the node will never give it.
+ * - Any other failure (a node down, behind, rate limiting, failing, or one nothing explains) is asked again, then stops
+ *   the indexer with an error that names the contract, the range and the kind of failure. Ponder reads the event again
+ *   at its next start; a catch-up that keeps failing is a visible stall, for an operator to change the RPC, never a
+ *   silent loss that would make live indexing and a reindex differ.
+ * - Past `maxRequests` it stops, with what it gave, and an alert says so.
  *
  * A stop of the indexer reverts what this catch-up gave (Ponder goes back to its last checkpoint at the next start), so
- * a restart reads it again from the start: the cost of one is bounded by `maxRequests`. Skipped blocks and a stop leave
- * one alert naming the contract.
+ * a restart reads it again from the start: the cost of one is bounded by `maxRequests`.
  */
 export const catchUpPast = async (context: any, plan: CatchUpPlan) => {
   const contracts = contractsOfKey(plan.moduleKey);
   if (contracts.length === 0) return;
   const { maxRequests, retries, retryMs } = catchUpCosts();
-  const key = `${plan.chainId}:${plan.address}:${plan.toBlock}:${plan.toLogIndex}`;
-  const earlierStops = await failuresOf(key);
   let requests = 0;
 
-  const ask = async (method: string, params: unknown[]): Promise<any> => {
+  const ask = async (method: string, params: any[]): Promise<any> => {
     for (let attempt = 0; ; attempt++) {
       if (requests >= maxRequests) throw new OutOfRequests();
       requests += 1;
@@ -153,13 +149,21 @@ export const catchUpPast = async (context: any, plan: CatchUpPlan) => {
       } catch (error) {
         const failure = classifyGetLogsError(error);
         if (failure === "limit") return { [REFUSED]: error };
-        if ((failure === "transient" || failure === "server") && attempt < retries) {
+        if (attempt < retries) {
           await wait(Math.min(retryMs * 2 ** attempt, 30_000));
           continue;
         }
-        if (failure === "server") return { [REFUSED]: error };
-        if (failure === "unknown" && earlierStops >= retries) return { [REFUSED]: error };
-        if (failure === "unknown") await countFailure(key);
+        const [filter] = params;
+        console.error("[indexer] catch-up stuck: the indexer stops and reads the registration again; if it keeps failing, change the RPC", {
+          contract: plan.address,
+          moduleKey: plan.moduleKey,
+          method,
+          fromBlock: String(method === "eth_getLogs" ? hexToBigInt(filter.fromBlock) : hexToBigInt(filter)),
+          toBlock: String(method === "eth_getLogs" ? hexToBigInt(filter.toBlock) : hexToBigInt(filter)),
+          failure,
+          attempts: attempt + 1,
+          reason: (error as Error)?.message,
+        });
         throw error;
       }
     }
@@ -240,7 +244,6 @@ export const catchUpPast = async (context: any, plan: CatchUpPlan) => {
     if (!(error instanceof OutOfRequests)) throw error;
     stopped = true;
   }
-  await forgetFailures(key);
 
   const problems = [
     ...(skipped.length > 0 ? [`the node refuses the logs of block ${skipped.slice(0, 10).join(", ")}${skipped.length > 10 ? ` and ${skipped.length - 10} more` : ""}`] : []),
