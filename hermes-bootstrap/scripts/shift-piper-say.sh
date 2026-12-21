@@ -13,6 +13,11 @@ usage="usage: shift-piper-say.sh <input.txt> <output.wav|ogg|opus|mp3>"
 input="${1:?$usage}"
 output="${2:?$usage}"
 
+# Same one-voice-note budget as the Mycelia voice (SHI-376), unless the voice wrapper already counted this text.
+if [[ -z "${SHIFT_VOICE_GUARDED:-}" ]]; then
+  timeout --kill-after=1 3 python3 "$HERE/shift-voice-brief.py" guard "$input" >/dev/null 2>&1; [[ $? -eq 3 ]] && exit 3  # a hung guard costs 3 s, never the budget
+fi
+
 tmp="$(mktemp --suffix=.wav "${TMPDIR:-/tmp}/shift-piper.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 

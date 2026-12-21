@@ -21,7 +21,7 @@ warn() { echo "WARNING: mycelia voice: $*" >&2; }
 
 install_scripts() {
   mkdir -p "$HERMES_HOME/scripts" "$VOICES/state"
-  for f in shift-mycelia-voice.py shift-voice-oral.py; do install -m 0755 "$HERE/$f" "$HERMES_HOME/scripts/$f" || return 1; done
+  for f in shift-mycelia-voice.py shift-voice-oral.py shift-voice-brief.py; do install -m 0755 "$HERE/$f" "$HERMES_HOME/scripts/$f" || return 1; done
   install -m 0755 "$HERE/shift-mycelia-voice-say.sh" "$HERMES_HOME/scripts/shift-mycelia-voice-say.sh" || return 1
   install -m 0755 "$HERE/shift-mycelia-voice-rollback.sh" "$HERMES_HOME/scripts/shift-mycelia-voice-rollback.sh" || return 1
   install -m 0644 "$HERE/shift-mycelia-voice-dictionary.tsv" "$HERMES_HOME/scripts/shift-mycelia-voice-dictionary.tsv" || return 1
