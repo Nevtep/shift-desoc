@@ -1,4 +1,4 @@
-export const causesOf = (error: any): any[] => {
+const causesOf = (error: any): any[] => {
   const chain: any[] = [];
   for (let cause = error; cause && chain.length < 10; cause = cause.cause) chain.push(cause);
   return chain;
@@ -30,6 +30,12 @@ export const isContractRefusal = (error: unknown): boolean => {
 /**
  * Whether what the node said about a failed call is that the contract ended it (a revert, out of gas...). It reads only
  * the node's own message (viem's `details`) and the data of the error, never viem's message, which holds the URL.
+ *
+ * An HTTP failure (429, 5xx) is never one, whatever its text says: viem puts the status text, or the body, in `details`,
+ * and a failure that may pass must stop the indexer, not skip the event (SHI-361).
  */
-export const isEndedByContract = (error: unknown): boolean =>
-  causesOf(error).some((cause) => ENDED_BY_CONTRACT.test(cause.details ?? "") || isRevertInData(cause));
+export const isEndedByContract = (error: unknown): boolean => {
+  const chain = causesOf(error);
+  if (chain.some((cause) => typeof cause.status === "number")) return false;
+  return chain.some((cause) => ENDED_BY_CONTRACT.test(cause.details ?? "") || isRevertInData(cause));
+};

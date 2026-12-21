@@ -1,7 +1,7 @@
 import { BaseError, type Transport } from "viem";
 import { buildRequest } from "viem/utils";
 
-import { causesOf, isEndedByContract } from "./contract-refusal";
+import { isEndedByContract } from "./contract-refusal";
 
 /** The answer of a contract to eth_call, with the code of a revert (3): neither viem nor Ponder asks again for it. */
 export class ContractAnswerError extends BaseError {
@@ -10,9 +10,6 @@ export class ContractAnswerError extends BaseError {
     super("The contract ended the call", { cause, name: "ContractAnswerError" });
   }
 }
-
-/** What the node said in a JSON-RPC answer. An HTTP failure (429, 5xx) is never one, whatever its body says. */
-const isAnswerOfContract = (error: unknown) => !causesOf(error).some((cause) => typeof cause.status === "number") && isEndedByContract(error);
 
 /**
  * A contract that burns all its gas, or reverts, gives the same answer each time it is asked (SHI-361). Ponder's request
@@ -27,13 +24,14 @@ const isAnswerOfContract = (error: unknown) => !causesOf(error).some((cause) => 
 export function withFinalContractAnswers(transport: Transport): Transport {
   return (options) => {
     const inner = transport(options);
-    const once = transport({ ...options, retryCount: 0 });
     const call = buildRequest(
       async (args: any) => {
         try {
-          return await once.request(args);
+          // Zero retries for this one request, whatever the transport was given: http() prefers its own retryCount to
+          // the one of the client, so http(url, { retryCount: 5 }) would otherwise ask six times.
+          return await inner.request(args, { retryCount: 0 });
         } catch (error) {
-          throw isAnswerOfContract(error) ? new ContractAnswerError(error as Error) : error;
+          throw isEndedByContract(error) ? new ContractAnswerError(error as Error) : error;
         }
       },
       { retryCount: inner.config.retryCount, retryDelay: inner.config.retryDelay }
