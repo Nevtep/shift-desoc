@@ -129,6 +129,28 @@ class NumbersAndDatesTest(unittest.TestCase):
         self.assertIn("pul rrequest", out)
 
 
+class DictionaryFileTest(unittest.TestCase):
+    """The shipped dictionary must cover the initialisms that were mispronounced in the real voice test."""
+
+    def setUp(self):
+        self.entries = oral.load_dictionary(SCRIPTS / "shift-mycelia-voice-dictionary.tsv")
+
+    def test_ci_is_spelled_letter_by_letter(self):
+        out = adapt("Pasó el CI y el CD también.", entries=self.entries)
+        self.assertNotIn("CI", out)
+        self.assertIn("ce i", out)
+
+    def test_piper_respellings_are_not_used_for_zonos(self):
+        # "tésts" and [[ phonemes ]] are Piper-only spellings; ZONOS3 reads plain Spanish
+        raw = (SCRIPTS / "shift-mycelia-voice-dictionary.tsv").read_text(encoding="utf-8")
+        self.assertNotIn("[[", raw)
+        self.assertNotIn("tésts", raw)
+
+    def test_pr_is_spoken(self):
+        out = adapt("Abrí el PR hoy.", entries=self.entries)
+        self.assertNotRegex(out, r"\bPR\b")
+
+
 class StabilityTest(unittest.TestCase):
     def test_plain_text_is_unchanged(self):
         t = "Hola, Tom. ¿Querés que te cuente cómo lo haría?"

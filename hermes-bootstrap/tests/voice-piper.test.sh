@@ -134,7 +134,10 @@ helper_line=$(grep -n "_ensure_target_ready" "$STT_LOG" | head -1 | cut -d: -f1)
 check "helper ran before the import check"     test "$helper_line" -lt "$(grep -n 'import av' "$STT_LOG" | head -1 | cut -d: -f1)"
 
 # 5. Repo-managed config wires Hermes to the installed script.
-check "tts provider is the command provider" grep -q "provider: piper-es" "$MANAGED"
+check "piper-es stays declared as the fallback command provider" grep -q "^    piper-es:" "$MANAGED"
+check "tts provider is the Mycelia voice (ZONOS3, identity C)" grep -q "^  provider: mycelia-voice" "$MANAGED"
+check "mycelia-voice command goes through the installed say script" grep -q "scripts/shift-mycelia-voice-say.sh {input_path} {output_path}" "$MANAGED"
+check "mycelia-voice delivers voice bubbles and has an idle timeout" bash -c "sed -n '/^    mycelia-voice:/,/^[a-z]/p' \"$MANAGED\" | grep -q 'voice_compatible: true'"
 check "command points at installed script"   grep -q 'scripts/shift-piper-say.sh {input_path} {output_path}' "$MANAGED"
 check "command pins the shared Piper dir"    grep -q 'command: SHIFT_PIPER_DIR=/opt/data/piper /opt/data/scripts/shift-piper-say.sh' "$MANAGED"
 check "stt provider is pinned to local"      grep -q "provider: local" "$MANAGED"

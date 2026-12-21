@@ -12,7 +12,7 @@ language=es always explicit. The server starts when needed and stops itself when
 CLI:
   shift-mycelia-voice.py say <profile> <input.txt> <output.wav|ogg>     (Hermes command provider)
   shift-mycelia-voice.py synth <profile> <input.txt> <output.wav> [--alternative] [--timings out.json]
-  shift-mycelia-voice.py health | stop
+  shift-mycelia-voice.py health | stop | watchdog
 """
 import argparse
 import base64
@@ -100,6 +100,9 @@ def start_server(config):
     proc = subprocess.Popen(["bash", "-c", f"ulimit -v {limit_kb}; exec \"$@\"", "_"] + cmd, cwd=root, env=env,
                             stdout=log, stderr=log, start_new_session=True)
     (STATE_DIR / "zonos3-server.pid").write_text(str(proc.pid))
+    _mark_used()
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "watchdog"], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     deadline = time.time() + s["start_timeout_s"]
     while time.time() < deadline:
         if proc.poll() is not None:
@@ -109,6 +112,48 @@ def start_server(config):
         time.sleep(0.5)
     stop_server()
     raise VoiceError(f"ZONOS3 server did not become healthy in {s['start_timeout_s']} s")
+
+
+def should_reap(last_used, now, idle_s, rss_mb, max_rss_mb):
+    """Why the resident server should stop now: "memory" over the cap, "idle" unused too long, else False."""
+    if rss_mb is not None and rss_mb > max_rss_mb:
+        return "memory"
+    if now - last_used > idle_s:
+        return "idle"
+    return False
+
+
+def _server_rss_mb():
+    try:
+        pid = int((STATE_DIR / "zonos3-server.pid").read_text())
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmRSS"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def watchdog(config, poll_s=20):
+    """Detached loop started with the server: frees its memory when idle or over the cap, then exits."""
+    s = config["server"]
+    while (STATE_DIR / "zonos3-server.pid").exists():
+        try:
+            last = (STATE_DIR / "last-used").stat().st_mtime
+        except OSError:
+            last = time.time()
+        reason = should_reap(last, time.time(), s["idle_shutdown_s"], _server_rss_mb(), s["max_rss_mb"])
+        if reason:
+            with open(STATE_DIR / "incidents.log", "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} watchdog stopped zonos3 reason={reason}\n")
+            stop_server()
+            return
+        time.sleep(poll_s)
+
+
+def _mark_used():
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    (STATE_DIR / "last-used").touch()
 
 
 def stop_server():
@@ -183,7 +228,9 @@ def synthesize(text, output, config, profile_name, alternative=False, fallback=N
     spoken = text
     if profile.get("oral_adaptation"):
         oral = _oral()
-        spoken = oral.adapt(text, dictionary if dictionary is not None else oral.load_dictionary())
+        entries = dictionary if dictionary is not None else oral.load_dictionary(
+            os.environ.get("SHIFT_MYCELIA_VOICE_DICTIONARY") or HERE / "shift-mycelia-voice-dictionary.tsv")
+        spoken = oral.adapt(text, entries)
     if not spoken.strip():
         raise VoiceError("nothing to say after oral adaptation")
     output = Path(output)
@@ -195,6 +242,7 @@ def synthesize(text, output, config, profile_name, alternative=False, fallback=N
             start_server(config)
         body = build_request(spoken, config, profile_name, emb_b64, alternative)
         output.write_bytes(_post(config, body))
+        _mark_used()
         return {"provider": "zonos3", "audio_s": _wav_seconds(output), "gen_s": time.time() - started, "text": spoken}
     except (VoiceError, OSError, wave.Error) as error:
         _log_incident(incident_log, profile_name, error)
@@ -250,6 +298,7 @@ def main(argv):
         p.add_argument("--timings")
     sub.add_parser("health")
     sub.add_parser("stop")
+    sub.add_parser("watchdog")
     args = ap.parse_args(argv)
     config = load_config()
     if args.cmd == "health":
@@ -258,6 +307,9 @@ def main(argv):
         return 0 if ok else 1
     if args.cmd == "stop":
         stop_server()
+        return 0
+    if args.cmd == "watchdog":
+        watchdog(config)
         return 0
     text = Path(args.input).read_text(encoding="utf-8")
     out = Path(args.output)

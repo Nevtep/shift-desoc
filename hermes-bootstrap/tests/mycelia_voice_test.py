@@ -178,6 +178,40 @@ class TimingsTest(unittest.TestCase):
         self.assertLess(t[0]["end"] - t[0]["start"], t[1]["end"] - t[1]["start"])
 
 
+class WatchdogTest(unittest.TestCase):
+    def test_idle_server_is_reaped_after_the_limit(self):
+        self.assertFalse(mv.should_reap(last_used=1000.0, now=1500.0, idle_s=900, rss_mb=1900, max_rss_mb=3000))
+        self.assertEqual(mv.should_reap(last_used=1000.0, now=2000.0, idle_s=900, rss_mb=1900, max_rss_mb=3000), "idle")
+
+    def test_server_over_the_memory_cap_is_reaped_even_if_busy(self):
+        self.assertEqual(mv.should_reap(last_used=1990.0, now=2000.0, idle_s=900, rss_mb=3500, max_rss_mb=3000), "memory")
+
+    def test_synthesis_marks_the_server_as_used(self):
+        stub = Stub()
+        self.addCleanup(stub.close)
+        with tempfile.TemporaryDirectory() as d:
+            cfg = json.loads(json.dumps(CONFIG))
+            Path(d, "emb.npy").write_bytes(b"x")
+            cfg["assets_dir"], cfg["embedding"], cfg["server"]["port"] = d, "emb.npy", stub.port
+            mv.STATE_DIR = Path(d) / "state"
+            mv.synthesize("Hola.", Path(d) / "o.wav", cfg, "reels_narrative")
+            self.assertTrue((mv.STATE_DIR / "last-used").exists())
+
+    def test_reap_stops_a_real_process(self):
+        import subprocess, sys, time
+        with tempfile.TemporaryDirectory() as d:
+            mv.STATE_DIR = Path(d)
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+            (Path(d) / "zonos3-server.pid").write_text(str(proc.pid))
+            mv.stop_server()
+            for _ in range(40):
+                if proc.poll() is not None:
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(proc.poll())
+            self.assertFalse((Path(d) / "zonos3-server.pid").exists())
+
+
 class ConcurrencyTest(unittest.TestCase):
     def test_lock_serialises_synthesis(self):
         with tempfile.TemporaryDirectory() as d:
