@@ -170,8 +170,12 @@ end it early and run the rest). Write the title and the body with the
 and `/opt/data/shift/lesson-body.txt`, then save them from those files (bash
 never re-expands the output of `$(cat ...)`). The files are removed as soon as
 they are read, so a skipped `write_file` can never save the previous lesson
-again. The title must start with `Lesson PR#` and a body starting with `-` gets
-a `Lesson:` line in front, so neither can be read as an engram option:
+again. The title must start with `Lesson PR#` and a body starting with `-` gets a
+`Lesson:` line in front, so neither can be read as an engram option. Saving goes
+through `shift-lesson-save.sh`, which is idempotent: a lesson whose exact title is
+already in Engram is reported (`lesson already saved`) and not saved again, so a
+retried run never duplicates it. It removes the two files as soon as it reads
+them, so a skipped `write_file` can never save the previous lesson again.
 
 ```bash
 title="$(cat /opt/data/shift/lesson-title.txt)"   # e.g. Lesson PR#<n>/<SHI-x>: <short title>
@@ -184,13 +188,14 @@ else
   out="$(HOME=/opt/data engram save "$title" "$body" --type decision --project shift-desoc)"  # or bugfix / discovery
   echo "$out"   # expect: Memory saved: #<id> "<title>" (<type>)
   id="$(sed -n 's/^Memory saved: #\([0-9][0-9]*\).*/\1/p' <<<"$out")"
-  if [[ "$id" =~ ^[0-9]+$ ]]; then
-    HOME=/opt/data engram search "$title" --project shift-desoc --limit 5 | grep -q "#$id " && echo "lesson #$id saved"
-  else
-    echo "engram save failed: $out"
-  fi
+  if [[ "$id" =~ ^[0-9]+$ ]]; then HOME=/opt/data engram search "$title" --project shift-desoc --limit 5 | grep -q "#$id " && echo "lesson #$id saved"
+  else echo "engram save failed: $out"; fi
 fi
 ```
+
+That block is the contract `shift-lesson-save.sh` implements. In a run, write the two
+files and call `/opt/data/scripts/shift-lesson-save.sh` (no arguments) instead of
+retyping it; its exit code is the result.
 
 The lesson counts as persisted only when the save printed `Memory saved: #<id>`
 and the search for its title lists that same `#<id>` (an older lesson for the
@@ -222,80 +227,48 @@ clearly missed it).
 
 ## 3. Hand over to the development loop
 
-As the last action, trigger the development loop job so the next feature
-starts while the backlog is fresh:
+Learning does not depend on the loop. After the lessons are saved, run the hand-over
+script, which decides by the state of the job and not by an error message:
 
 ```bash
-source /opt/data/shift/jobs.env   # DEV_LOOP_JOB_ID
-hermes=/opt/hermes/.venv/bin/hermes
-log=/opt/data/shift/dev-loop-trigger.log
-newest() { "$hermes" cron runs "$DEV_LOOP_JOB_ID" --limit 1 2>/dev/null | head -n 1; }
-if out="$("$hermes" cron runs "$DEV_LOOP_JOB_ID" --limit 1 2>/dev/null)"; then
-  before_line="$(head -n 1 <<<"$out")"
-else
-  before_line="hermes cron runs failed"
-fi
-triggered=""
-if [[ "$before_line" != "No cron execution attempts recorded." && ! "$before_line" =~ ^[0-9a-f]+[[:space:]] ]]; then
-  echo "dev loop not triggered: cannot read the cron ledger: $before_line"
-else
-  before="${before_line%% *}"
-  PYTHONUNBUFFERED=1 nohup "$hermes" cron run --accept-hooks "$DEV_LOOP_JOB_ID" >"$log" 2>&1 &
-  pid=$!
-  deadline=$((SECONDS + 60))
-  while (( SECONDS < deadline )); do
-    alive=1; kill -0 "$pid" 2>/dev/null || alive=0
-    read -r eid status _ source _ <<<"$(newest)"
-    if [[ -n "$eid" && "$eid" != "$before" && "$source" == "source=direct" ]]; then
-      [[ "$status" =~ ^(claimed|running|completed)$ ]] && triggered="$eid"
-      break
-    fi
-    (( alive )) || break
-    sleep 1
-  done
-  if [[ -n "$triggered" ]]; then
-    echo "dev loop triggered: execution $triggered"
-  else
-    echo "dev loop not triggered"; cat "$log"
-  fi
-fi
+/opt/data/scripts/shift-dev-loop-handoff.sh
 ```
 
-`hermes` is not on the terminal PATH in every runtime, so always use the
-absolute path. `hermes cron run` runs the job synchronously and prints
-`Triggered job` only after the whole development cycle, and it prints it even
-when nothing ran (for example when the scheduler is already firing the job), so
-that banner proves nothing. Before the agent starts, a manual run records an
-execution of the job with `source=direct` in the cron ledger, which
-`hermes cron runs` lists newest first. The ledger must be readable before the
-trigger (a row, or "No cron execution attempts recorded."), otherwise nothing is
-triggered, so an older run can never count. The trigger is confirmed only when
-an execution newer than that one appears within 60 seconds as `claimed`,
-`running` or `completed`. The run keeps going in the
-background after that. This relies on the dev-loop job delivering to a platform
-the gateway sends to directly (Telegram or local today): a job delivering to a
-relay-fronted platform is forwarded to the gateway and runs as
-`source=builtin`, so it would never be confirmed and the PR would be reported
-instead of acknowledged. Otherwise report the output and do not acknowledge: the
-next watcher run retries, and the loop's lock keeps a second trigger harmless.
+- `DEV_LOOP=skipped_paused`: the loop job is paused or disabled on purpose. Nothing
+  is triggered, `hermes` is not called, the line is logged in
+  `/opt/data/shift/dev-loop-handoff.log` and the exit code is 0. `skipped_paused`
+  is not an error and not a failure: continue to step 4, never resume the loop to
+  make the hand-over work, and report it as skipped, not as a problem.
+- `DEV_LOOP=triggered`: the job was active and a new `source=direct` execution was
+  confirmed within 60 seconds (`claimed`, `running` or `completed`). The ledger must
+  be readable before the trigger, so an older run can never count, and the
+  `Triggered job` banner of `hermes cron run` proves nothing.
+- `DEV_LOOP=failed` (non-zero exit): the job is missing, the ledger is unreadable or
+  the trigger was not confirmed. That is a real failure: do not acknowledge, the next
+  run retries. A job delivering to a relay-fronted platform runs as `source=builtin`
+  and is never confirmed; report it instead of acknowledging.
 
-The loop has its own preflight (open-PR limit, auth, lock), so triggering it
-is always safe; it will stop by itself when it must wait.
+The loop has its own preflight (open-PR limit, auth, lock), so triggering it when it
+is active is always safe.
 
 ## 4. Acknowledge
 
-Only after steps 1-3 succeeded for a PR (lessons saved and found in Engram,
-dev loop trigger confirmed by its new execution), acknowledge it so the watcher stops
+Only after steps 1-3 succeeded for a PR (lessons saved and found in Engram; the
+hand-over `triggered` or `skipped_paused`), acknowledge it so the watcher stops
 handing it over:
 
 ```bash
 /opt/data/scripts/shift-merge-ack.sh <pr-number> [<pr-number>...]
 ```
 
-If any step failed, do not acknowledge that PR: it will be retried.
+`shift-merge-ack.sh` itself refuses a PR whose lesson is not in Engram, and when
+Engram cannot be read, through `shift-lesson-check.sh` (exit 1 no lesson, exit 2
+unreadable), so a failed save can never be acknowledged by mistake. Real errors of
+learning, sync or persistence keep the PR pending: it will be retried. Do not
+remove, edit or discard pending entries by hand.
 
 ## Report
 
 List per PR: lessons persisted (Engram ids), rejected findings,
-human fixes found, Linear state, and whether the dev loop was triggered. Keep
+human fixes found, Linear state, and whether the dev loop was triggered or skipped_paused. Keep
 it short; it is delivered to Telegram.
