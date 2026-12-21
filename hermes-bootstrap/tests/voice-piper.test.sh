@@ -155,8 +155,8 @@ HANG="$(mktemp -d "${TMPDIR:-/tmp}/piper-hang.XXXXXX")"
 printf '#!/usr/bin/env bash\nsleep 60\n' > "$HANG/python3"; chmod +x "$HANG/python3"
 printf 'hola\n' > "$HANG/in.txt"
 t0=$SECONDS
-PATH="$HANG:$PATH" SHIFT_PIPER_BUDGET_S=1 bash "$SAY" "$HANG/in.txt" "$HANG/out.wav" >/dev/null 2>&1
-rc=$?
+rc=0
+PATH="$HANG:$PATH" SHIFT_PIPER_BUDGET_S=1 bash "$SAY" "$HANG/in.txt" "$HANG/out.wav" >/dev/null 2>&1 || rc=$?
 elapsed=$((SECONDS - t0))
 check "a hung Piper is stopped by its own budget (exit non-zero)" test "$rc" -ne 0
 check "and it is stopped within the budget plus the kill grace" test "$elapsed" -le 12
