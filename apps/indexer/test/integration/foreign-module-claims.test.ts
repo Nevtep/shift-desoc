@@ -326,18 +326,18 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       vi.unstubAllEnvs();
     });
 
-    test("the default limit is three days of Base (129,600 blocks)", async () => {
+    test("the default limit is three days of Base (1,296,000 blocks)", async () => {
       const NEXT = "0x00000000000000000000000000000000000000ab";
       chain.deploy(MODULE, { communityId: 1n });
       await request(chain, 1n, { deliver: false });
-      chain.mine(129_500);
+      chain.mine(1_295_900);
       await chain.register("requestHub", 1n, MODULE); // within three days: read
       chain.deploy(NEXT, { communityId: 1n });
       await request(chain, 2n, { emitter: NEXT, deliver: false });
-      chain.mine(129_700);
+      chain.mine(1_296_100);
       await chain.register("requestHub", 1n, NEXT, MODULE); // past them: not read
       expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
-      expect(await store.rows(unmappedEmitterAlerts)).toContainEqual(expect.objectContaining({ emitterAddress: NEXT, eventName: "catch-up skipped: more than 129600 blocks" }));
+      expect(await store.rows(unmappedEmitterAlerts)).toContainEqual(expect.objectContaining({ emitterAddress: NEXT, eventName: "catch-up skipped: more than 1296000 blocks" }));
     });
 
     test("a contract that proves nothing (first community keeps it) is not caught up", async () => {

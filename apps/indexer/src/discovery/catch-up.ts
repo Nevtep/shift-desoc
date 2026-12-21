@@ -24,12 +24,12 @@ const positiveEnv = (name: string, fallback: number) => {
 
 /**
  * A contract that got its code more than this many blocks before its registration is not read: it counts from its
- * registration and an alert says so. Three days of Base (a block every 2 s): a deploy registers its modules minutes
+ * registration and an alert says so. Three days of Base (a block every 0.2 s, config/networks.json): a deploy registers its modules minutes
  * after it deploys them, a wizard left open for a weekend still fits, and the catch-up of a contract costs at most
- * 129,600 / PONDER_RPC_MAX_BLOCK_RANGE requests (13 at 10,000, 288 at 450), so a decoy cannot make it expensive.
+ * 1,296,000 / PONDER_RPC_MAX_BLOCK_RANGE requests (130 at 10,000, 2,880 at 450), so a decoy cannot make it unbounded.
  * Logs are not counted: a stranger who calls a module of a community to fill its past must not erase it.
  */
-export const catchUpMaxBlocks = () => BigInt(positiveEnv("INDEXER_CATCH_UP_MAX_BLOCKS", 129_600));
+export const catchUpMaxBlocks = () => BigInt(positiveEnv("INDEXER_CATCH_UP_MAX_BLOCKS", 1_296_000));
 
 export const catchUpFromBlock = (): bigint => BigInt(positiveEnv("COMMUNITY_REGISTRY_START_BLOCK", 0));
 

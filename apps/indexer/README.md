@@ -20,7 +20,7 @@ Ponder-based indexer for Shift contracts writing to Postgres and exposing GraphQ
 - `COMMUNITY_REGISTRY_START_BLOCK`: replay/backfill start block for registry lifecycle events. Use the deploy block of the
   registry. An earlier block only costs time: the catch-up of a new module searches its code from this block, and below
   the registry every module counts as without code (`src/rpc/empty-answers.ts` refuses empty answers there).
-- `INDEXER_CATCH_UP_MAX_BLOCKS` (default 129,600, three days of Base): the catch-up reads a contract only when it got its
+- `INDEXER_CATCH_UP_MAX_BLOCKS` (default 1,296,000, three days of Base at a block every 0.2 s): the catch-up reads a contract only when it got its
   code at most this many blocks before its registration. Otherwise it reads nothing, the contract counts from its
   registration, and an `unmapped_emitter_alerts` row (`catch-up skipped: ...`) says so. Logs are not counted: a stranger
   who fills the past of a module with events must not erase it.
