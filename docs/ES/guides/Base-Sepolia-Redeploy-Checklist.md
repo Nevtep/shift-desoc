@@ -107,7 +107,7 @@ El comando único `pnpm deploy:base-sepolia` ejecuta los cuatro scripts seguidos
 rm deployments/base_sepolia.json deployments/latest.json
 ```
 
-(Alternativa: conserva los archivos y exporta `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` para el paso 3.1. Entonces `startBlock` conserva el valor viejo, más bajo, y el indexador reprocesa más bloques de los necesarios.)
+(Alternativa: conserva los archivos y exporta `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` para el paso 3.1. Entonces `startBlock` conserva el valor viejo, más bajo: usa como `START_BLOCK` y como `COMMUNITY_REGISTRY_START_BLOCK` del indexador el bloque del registro nuevo (el de su transacción de despliegue). El valor viejo no rompe nada, pero el indexador reprocesa más bloques de los necesarios.)
 
 **3.1 Infra compartida** (9 transacciones, unos 13,6 M de gas)
 
@@ -167,7 +167,7 @@ Las direcciones son datos públicos de la cadena; ningún archivo contiene clave
 
 ## 5. Indexador y Manager
 
-**Indexador (variables del servicio en Railway, solo nombres):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (el nuevo `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (el `START_BLOCK` del paso 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, `TREASURY_TRACKED_TOKENS` (la dirección de USDC en Base Sepolia; sin ella no se registran las transferencias directas de USDC al Safe) y las variables opcionales de ajuste `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`.
+**Indexador (variables del servicio en Railway, solo nombres):** `PONDER_NETWORK` (`base_sepolia`), `COMMUNITY_REGISTRY_ADDRESS` (el nuevo `communityRegistry`), `COMMUNITY_REGISTRY_START_BLOCK` (el `START_BLOCK` del paso 3.1), `COMMUNITY_REGISTRY_CHAIN_ID` (`84532`), `RPC_BASE_SEPOLIA`, `DATABASE_URL`, `TREASURY_TRACKED_TOKENS` (la dirección de USDC en Base Sepolia; sin ella no se registran las transferencias directas de USDC al Safe) y las variables opcionales de ajuste `PONDER_RPC_MAX_BLOCK_RANGE`, `PONDER_MAX_REQUESTS_PER_SECOND`, `PONDER_POLLING_INTERVAL_MS`, `PONDER_HISTORICAL_MIN_BLOCK_RANGE`. La lectura de lo anterior de un módulo recién registrado (catch-up) también tiene límites opcionales, con valores por defecto adecuados para Base Sepolia: `INDEXER_CATCH_UP_MAX_BLOCKS` (1.296.000), `INDEXER_CATCH_UP_MAX_REQUESTS` (5.000), `INDEXER_CATCH_UP_RETRIES` (5), `INDEXER_CATCH_UP_RETRY_MS` (1.000); ver `apps/indexer/README.md`. Si el log del indexador repite `[indexer] catch-up stuck`, el RPC sigue fallando en un catch-up: cambia `RPC_BASE_SEPOLIA`.
 
 1. Define las tres variables del registro y vuelve a desplegar el servicio. Agrega `/config/**` a sus rutas vigiladas en Railway: el indexador lee de ahí la lista de redes y, sin eso, un cambio solo en esa carpeta no lo reconstruye.
 2. Al arrancar, `apps/indexer/scripts/prepare-start.js` compara `COMMUNITY_REGISTRY_START_BLOCK` con el valor guardado en la base de datos. Si cambió, borra los metadatos de la app de Ponder para que la indexación reinicie desde el nuevo bloque; las filas de la comunidad vieja no se borran, pero pertenecen a un registro inaccesible. Para un modelo de lectura limpio, apunta `DATABASE_URL` a una base vacía.

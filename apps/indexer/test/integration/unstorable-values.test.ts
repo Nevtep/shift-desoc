@@ -54,18 +54,36 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
   const send: typeof chain.send = (...event) => chain.send(...event);
   const register: typeof chain.register = (...module) => chain.register(...module);
 
-  const request = (over: Record<string, unknown> = {}, raw = false) =>
-    send("RequestHub:RequestCreated", { requestId: 1n, communityId: 1n, author: ALICE, title: "t", cid: "ipfs://a", tags: [], ...over }, { raw });
+  // A contract counts once its community registers it (SHI-359): one contract for each module these tests use
+  const HUB = "0x00000000000000000000000000000000000000a2";
+  const CREDENTIALS = "0x00000000000000000000000000000000000000a3";
+  const DRAFTS = "0x00000000000000000000000000000000000000a4";
+  let registered: Set<string>;
+  beforeEach(() => {
+    registered = new Set();
+  });
+  const registered_ = async (name: string, emitter: string) => {
+    if (registered.has(name)) return;
+    registered.add(name);
+    await register(name, 1n, emitter);
+  };
 
-  const issueCredential = () =>
-    send("CredentialManager:CredentialIssued", { appId: 1n, tokenId: 1n, applicant: ALICE, courseId: BYTES32, communityId: 1n });
+  const request = async (over: Record<string, unknown> = {}, raw = false) => {
+    await registered_("requestHub", HUB);
+    return send("RequestHub:RequestCreated", { requestId: 1n, communityId: 1n, author: ALICE, title: "t", cid: "ipfs://a", tags: [], ...over }, { raw, emitter: HUB });
+  };
+
+  const issueCredential = async () => {
+    await registered_("credentialManager", CREDENTIALS);
+    return send("CredentialManager:CredentialIssued", { appId: 1n, tokenId: 1n, applicant: ALICE, courseId: BYTES32, communityId: 1n }, { emitter: CREDENTIALS });
+  };
   const revokeCredential = (reason: string) =>
     send("CredentialManager:CredentialRevoked", {
       tokenId: 1n,
       courseId: BYTES32,
       applicant: ALICE,
       metadata: encodeAbiParameters([{ type: "bytes32" }, { type: "bytes" }], [BYTES32, stringToHex(reason)]),
-    });
+    }, { emitter: CREDENTIALS });
 
   describe("null character", () => {
     test("in a text and in a list of texts", async () => {
@@ -112,7 +130,8 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
 
     test("in a text read from a contract", async () => {
       readContract.mockResolvedValue([1n, 1n, ALICE, [], { targets: ["a\u0000b"], values: [1n], calldatas: ["\u0000"] }]);
-      await send("DraftsManager:DraftCreated", { draftId: 1n, communityId: 1n, requestId: 1n, author: ALICE, actionsHash: BYTES32, versionCID: "ipfs://v" });
+      await registered_("draftsManager", DRAFTS);
+      await send("DraftsManager:DraftCreated", { draftId: 1n, communityId: 1n, requestId: 1n, author: ALICE, actionsHash: BYTES32, versionCID: "ipfs://v" }, { emitter: DRAFTS });
       expect(await store.rows(drafts)).toEqual([expect.objectContaining({ targets: ["ab"], calldatas: [""] })]);
     });
   });
@@ -146,7 +165,7 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
     test("invalid UTF-8 and unpaired surrogates reach the handler as the replacement character", async () => {
       // 0xff never appears in UTF-8; ed a0 80 is the surrogate U+D800
       await request({ title: "0x", cid: "0x61ff62" }, true);
-      await send("RequestHub:CommentPosted", { requestId: 1n, commentId: 1n, author: ALICE, cid: "0x61eda08062", parentCommentId: 0n }, { raw: true });
+      await send("RequestHub:CommentPosted", { requestId: 1n, commentId: 1n, author: ALICE, cid: "0x61eda08062", parentCommentId: 0n }, { raw: true, emitter: HUB });
       expect(await store.rows(requests)).toEqual([expect.objectContaining({ cid: "a\ufffdb" })]);
       expect(await store.rows(comments)).toEqual([expect.objectContaining({ cid: "a\ufffd\ufffd\ufffdb" })]);
     });

@@ -205,8 +205,9 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       await request(1n, { communityId: LAST + 1n });
       await chain.send("TreasuryPolicyGuard:TreasuryUnpaused", { communityId: LAST + 1n, by: ALICE });
       expect(await store.rows(requests)).toEqual([]);
-      expect(logged).toHaveBeenCalledTimes(1); // no row can have that key, so the guard is unknown and leaves the usual alert
-      expect(await store.rows(unmappedEmitterAlerts)).toHaveLength(1);
+      // Nobody registered either contract: both leave the usual alert, and the community they name is never read (SHI-359)
+      expect(logged).not.toHaveBeenCalled();
+      expect(await store.rows(unmappedEmitterAlerts)).toHaveLength(2);
     });
   });
 
@@ -274,7 +275,7 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       await request(6n, { communityId: 3n, emitter: HOSTILE });
       await untouched();
       expect((await requestsOf()).slice(1)).toEqual([
-        [3, 5, "ipfs://t"], // nobody registered it and community 3 has no module: it is believed until then
+        [2, 5, "ipfs://t"], // what it said before its registration is read at the registration, for its own community (SHI-359)
         [2, 6, "ipfs://t"],
       ]);
     });

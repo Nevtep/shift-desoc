@@ -1,5 +1,5 @@
 import { emitterMappingActive, emitterMappingWindows } from "../../ponder.schema";
-import { claimWindowId, openWindowId, openWindowsOfRole, windowsOfEmitter } from "./windows";
+import { openWindowId, pendingWindowId, pendingWindowsOf, windowsOfEmitter } from "./windows";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
@@ -16,6 +16,12 @@ type WindowInput = {
   logIndex: number;
   txHash: string;
   timestamp: Date;
+  /** Where the window starts when it is not the registration: the block where the contract got its code (catch-up). */
+  startBlock?: bigint;
+  /** The id of the window when it is not this event's: a registration proven later keeps the id of its registration. */
+  windowId?: string;
+  /** How the registration counts (src/discovery/module-proof.ts). */
+  proof?: "proven" | "kept" | "pending";
 };
 
 const newWindow = (id: string, chainId: number, input: WindowInput) => ({
@@ -24,12 +30,13 @@ const newWindow = (id: string, chainId: number, input: WindowInput) => ({
   emitterAddress: input.newAddress.toLowerCase(),
   communityId: input.communityId,
   moduleKey: input.moduleKey,
-  activeFromBlock: input.blockNumber,
-  activeFromLogIndex: input.logIndex,
+  activeFromBlock: input.startBlock ?? input.blockNumber,
+  activeFromLogIndex: input.startBlock == null ? input.logIndex : 0,
   activeToBlock: null,
   activeToLogIndex: null,
   discoveredAt: input.timestamp,
   closedAt: null,
+  proof: input.proof ?? null,
 });
 
 /** The registry gave a role of a community to a contract. Changes only windows of that role in that community. */
@@ -39,12 +46,13 @@ export const applyModuleAddressUpdate = async ({ db, network: { chainId } }: DbC
   const newAddress = input.newAddress.toLowerCase();
 
   const ofOldAddress = oldAddress === ZERO_ADDRESS ? [] : await windowsOfEmitter(db, oldAddress, input.blockNumber);
-  const ownWindow = openWindowId(chainId, input.txHash, input.logIndex); // open already when the event is indexed again
+  const ownWindow = input.windowId ?? openWindowId(chainId, input.txHash, input.logIndex); // open already when the event is indexed again
   const replaced = ofOldAddress.filter(
     (window) => window.id !== ownWindow && window.activeToBlock == null && window.communityId === communityId && window.moduleKey === moduleKey
   );
-  const claims = await openWindowsOfRole(db, "claim", communityId, moduleKey); // the registry has answered
-  for (const id of new Set([...replaced, ...claims].map((window) => window.id))) {
+  // A registration of the role that still waited for its proof is replaced as well
+  const pending = (await pendingWindowsOf(db, communityId)).filter((window) => window.moduleKey === moduleKey);
+  for (const id of new Set([...replaced, ...pending].map((window) => window.id))) {
     await db.update(emitterMappingWindows, { id }).set({
       activeToBlock: input.blockNumber,
       activeToLogIndex: Math.max(input.logIndex - 1, 0),
@@ -74,6 +82,6 @@ export const applyModuleAddressUpdate = async ({ db, network: { chainId } }: DbC
   await db.insert(emitterMappingActive).values({ emitterAddress: newAddress, ...values }).onConflictDoUpdate(values);
 };
 
-/** A contract spoke for a community before the registry named it. Its next events may not say the community. */
-export const recordClaim = ({ db, network: { chainId } }: DbContext, input: WindowInput) =>
-  db.insert(emitterMappingWindows).values(newWindow(claimWindowId(chainId, input.txHash, input.logIndex), chainId, input)).onConflictDoNothing();
+/** The registry gave a role to a contract that nothing proves yet to be of that community. It resolves nothing. */
+export const recordPending = ({ db, network: { chainId } }: DbContext, input: WindowInput) =>
+  db.insert(emitterMappingWindows).values(newWindow(pendingWindowId(chainId, input.txHash, input.logIndex), chainId, input)).onConflictDoNothing();

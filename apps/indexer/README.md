@@ -17,7 +17,20 @@ Ponder-based indexer for Shift contracts writing to Postgres and exposing GraphQ
 ## Required Discovery Environment
 
 - `COMMUNITY_REGISTRY_ADDRESS`: on-chain CommunityRegistry address used as discovery root.
-- `COMMUNITY_REGISTRY_START_BLOCK`: replay/backfill start block for registry lifecycle events.
+- `COMMUNITY_REGISTRY_START_BLOCK`: replay/backfill start block for registry lifecycle events. Use the deploy block of the
+  registry. An earlier block only costs time: the catch-up of a new module searches its code from this block, and below
+  the registry every module counts as without code (`src/rpc/empty-answers.ts` refuses empty answers there).
+- `INDEXER_CATCH_UP_MAX_BLOCKS` (default 1,296,000, three days of Base at a block every 0.2 s): the catch-up reads a contract only when it got its
+  code at most this many blocks before its registration. Otherwise it reads nothing, the contract counts from its
+  registration, and an `unmapped_emitter_alerts` row (`catch-up skipped: ...`) says so. Logs are not counted: a stranger
+  who fills the past of a module with events must not erase it.
+- `INDEXER_CATCH_UP_MAX_REQUESTS` (default 5,000): the most RPC requests one catch-up makes (`eth_getLogs` and
+  `eth_getBlockByNumber`, retries included). Past it, what was read is kept, and an alert names the contract and the last
+  block it reached. 5,000 covers the whole block limit at `PONDER_RPC_MAX_BLOCK_RANGE` 450 (2,880 ranges) and about
+  2,000 blocks with logs: about 6 minutes at 15 requests a second.
+- `INDEXER_CATCH_UP_RETRIES` (default 5) and `INDEXER_CATCH_UP_RETRY_MS` (default 1,000): how many times a request of
+  the catch-up that the node fails is asked again, waiting 1 s, then twice as long each time (at most 30 s), before the
+  indexer stops and reads the registration again at its next start.
 - `PONDER_NETWORK`: a network name of `config/networks.json`. Unset, it is `base_sepolia`; an unknown name stops the start. Each indexer reads one network, so give each network its own database.
 - The RPC variable of that network, also named in `config/networks.json` (`RPC_BASE_SEPOLIA`, `RPC_ARBITRUM_SEPOLIA`...). Without it, the public endpoint is used. The start stops when the RPC answers for another chain, or does not answer.
 
@@ -112,11 +125,67 @@ Known gaps:
 
 - A draft with options has empty actions: `DraftCreated` carries only the hash of the options, and `getDraft` does not give
   them. They arrive in `multiChoiceBundles` of the proposal when the draft is escalated.
-- A new module that emits events before its registration loses them in a reindex if they do not name their community, or if
-  the community already has a module in that role. They leave an unmapped-emitter alert.
+- The registration of a governor whose `token()` reverts, of the timelock or of a module without `communityId()` (older
+  deployments) proves nothing: every community that registers it keeps it (`proof` `kept`), from its registration on (no
+  catch-up), and an event goes to the community it names, else to the first registration.
+- `unmapped_emitter_alerts` can differ between a reindex and live indexing: a reindex reports the early events it ignores.
+- `INDEXER_CATCH_UP_MAX_REQUESTS` counts requests, not logs: a proven contract with very many logs can hold its
+  registration event for a long time, bounded by that number (about 6 minutes at the default and 15 requests a second).
+- A stranger who calls the public functions of a community's module in many blocks before its registration can use up
+  that number: the rest of that community's events from before the registration are then not read, and the alert says
+  where the catch-up stopped.
+- A catch-up the node keeps failing (down, behind, rate limiting, server errors, failures nothing explains) stops the
+  indexer at every start, with `[indexer] catch-up stuck` in the log naming the contract, the blocks and the kind of
+  failure. Change the RPC (`RPC_BASE_SEPOLIA`...) to go on. It is a visible stall on purpose: skipping would make live
+  indexing and a reindex differ without anyone knowing.
 
-A contract belongs to the first community that registers it. The community that an event names is believed only if that
-community registered the contract, or if nobody did and the community has no module in that role yet.
+### Who a contract belongs to (SHI-359)
+
+Any community admin can register any contract, so a registration counts only when the contract proves that it is of that
+community, read at the block of the registration (`src/discovery/module-proof.ts`):
+
+- `communityId()` (25 modules): the registration counts if it names the same community, and is ignored if it names
+  another one. ParamController is shared by every community and always counts.
+- ShiftGovernor: the membership token of its `token()` says the community.
+- ShiftAccessManager: state that only its admin can write. It restricts a function of a module in the registry record of
+  the community to a role (`getTargetFunctionRole` is not ADMIN; the functions are `WIRED_FUNCTIONS`, from the access
+  matrix), and that module says the community and names it as `authority()`. A decoy module of another community cannot
+  get that. The deploy wires the roles after the registration, so the registration waits as `pending:` and is checked
+  again at every later registration of the community and at every `TargetFunctionRoleUpdated` of the AccessManager; it
+  counts from the event that proves it.
+- Safe: its guard is a TreasuryPolicyGuard of the community whose `safe()` is that Safe. Until it has its guard (the
+  wizard registers the Safe first) the registration waits as `pending:` and is checked again at the Safe's
+  `ChangedGuard` and at the `GuardSet` of the community's TreasuryAdapter, so a stranger who registers it first gets
+  nothing.
+- InvestorApproval and JuryRandomness are not registry modules: they count only when a module of the community announces
+  them, and those modules prove their community.
+- A read that the contract refuses is its answer; any other failure stops the indexer, which reads the event again.
+- A contract that proved its community (`proof` `proven` in `emitter_mapping_windows`) is never taken by another one: a
+  registration of it by another community is ignored. One that proves nothing gives no right over it (the ParamController
+  is shared). A registration that is ignored, refused or pending still ends the previous
+  contract of that role, as the registry says.
+
+Events of a contract before its registration are never believed. When a contract that proved its community (not one
+that is only kept) counts for the first time, in any community and role, its logs from the block where it got its code
+(searched from `COMMUNITY_REGISTRY_START_BLOCK`) up to the registration are read and given to the handlers of that role,
+each at its own block (`src/discovery/catch-up.ts`). Live indexing never receives them and a reindex ignores them, so
+both give the same rows. A contract that counted before is never read again: its logs were indexed then. The ParamController
+is read once, at its first registration; the Safe is left out (its registration reads its state). `eth_getLogs` is asked
+in ranges below `PONDER_RPC_MAX_BLOCK_RANGE`, one range at a time: each range is read, given to the handlers and dropped
+before the next, with one `eth_getBlockByNumber` per block with logs of that range. A failure is read from its HTTP
+status and JSON-RPC code (`src/rpc/get-logs-errors.ts`), never from the URL:
+
+- Refused as too much (`Max range: N`, -32005 too many results, -32602, -32614, -32000 "more than N results", HTTP 413):
+  the range is split in half down to one block. A block still refused is skipped: the only thing ever skipped.
+- Anything else: rate limited, behind or down (HTTP 429 and 503, -32005 with a rate meaning, -32001, -32002, -32007,
+  a -32000 about the head or a block not found, read before any size or range, timeouts, no answer), a failure of the
+  node (HTTP 500, 502, 504, -32603) or one nothing explains. It is asked again `INDEXER_CATCH_UP_RETRIES` times, then the
+  indexer stops with `[indexer] catch-up stuck` and reads the event again at its next start. Never skipped, never split.
+
+Skipped blocks, and a stop at `INDEXER_CATCH_UP_MAX_REQUESTS`, leave one alert (`catch-up incomplete: ...`) naming the
+contract. A stop of the indexer in the middle of a catch-up does not resume where it was: at the next start Ponder takes
+its tables back to its last checkpoint, which is before the registration, so the catch-up is read again from its start.
+Its cost is bounded by `INDEXER_CATCH_UP_MAX_REQUESTS`.
 
 ## Compatibility Checks
 

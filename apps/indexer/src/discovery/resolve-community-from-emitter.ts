@@ -1,5 +1,5 @@
 import { isOtherModule } from "./shared-events";
-import { isClaim, isOpenAt, windowsOfEmitter } from "./windows";
+import { isOpenAt, windowsOfEmitter } from "./windows";
 
 export type ResolveCommunityInput = {
   db: any;
@@ -16,13 +16,11 @@ export type ResolvedCommunity = {
 };
 
 /**
- * The community a contract speaks for. Any community admin can register any contract, also one that already serves
- * another community: the first to register it keeps it.
+ * The community a contract speaks for. A registration counts only when the contract proves it is of that community
+ * (src/discovery/module-proof.ts); a contract that cannot prove it stays with the first community that registers it.
  */
 export const resolveCommunityFromEmitter = async (input: ResolveCommunityInput): Promise<ResolvedCommunity | null> => {
-  const open = (await windowsOfEmitter(input.db, input.emitterAddress, input.blockNumber)).filter((window) => isOpenAt(window, input.blockNumber));
-  const registered = open.filter((window) => !isClaim(window));
-  const windows = registered.length > 0 ? registered : open;
+  const windows = (await windowsOfEmitter(input.db, input.emitterAddress, input.blockNumber)).filter((window) => isOpenAt(window, input.blockNumber));
 
   const expected = input.expectedModuleKeys ?? [];
   const inRole = expected.length > 0 ? windows.filter((window) => expected.includes(window.moduleKey)) : windows;
