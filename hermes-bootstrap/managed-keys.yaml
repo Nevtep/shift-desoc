@@ -68,7 +68,7 @@ tts:
       command: /opt/data/scripts/shift-mycelia-voice-say.sh {input_path} {output_path}
       output_format: ogg
       voice_compatible: true
-      # the say script gives the voice 85 s and Piper 90 s after it; this timeout must always cover both
+      # the say script gives the voice 85 s (+5) and Piper 60 s (+5) after it: 155 s, 25 s of margin inside this timeout
       timeout: 180
     piper-es:
       type: command

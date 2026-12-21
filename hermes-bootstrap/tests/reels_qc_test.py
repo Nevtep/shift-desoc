@@ -151,13 +151,17 @@ class IdentityEnvironmentTest(unittest.TestCase):
 
 class NarrationIdentityOfRecordTest(unittest.TestCase):
     def test_the_narration_must_come_from_narrative_d_and_no_other_voice(self):
-        ok = qc.check_provenance({"status": "ok", "provider": "qwen3", "audio_s": 30.0}, expected_provider="qwen3")
-        self.assertTrue(ok["ok"])
-        for bad in ({"status": "needs_human"}, {"status": "ok", "provider": "piper"}, {"status": "ok", "provider": "zonos3"}, {}):
-            self.assertFalse(qc.check_provenance(bad, expected_provider="qwen3")["ok"], bad)
+        good = {"status": "ok", "provider": "qwen3", "profile": "narrative-D", "audio_s": 30.0}
+        ok = qc.check_provenance(good, expected_provider="qwen3", expected_profile="narrative-D")
+        self.assertTrue(ok["ok"], ok)
+        for bad in ({"status": "needs_human"}, {"status": "ok", "provider": "piper", "profile": "narrative-D"},
+                    {"status": "ok", "provider": "zonos3", "profile": "narrative-D"}, {},
+                    {"status": "ok", "provider": "qwen3"},                                        # no profile recorded
+                    {"status": "ok", "provider": "qwen3", "profile": None},
+                    {"status": "ok", "provider": "qwen3", "profile": "narrative-E"},             # another profile
+                    {"status": "ok", "provider": "qwen3", "profile": "reels_narrative"}):
+            self.assertFalse(qc.check_provenance(bad, expected_provider="qwen3", expected_profile="narrative-D")["ok"], bad)
 
-
-class ReportTest(unittest.TestCase):
     def test_one_failed_check_fails_the_reel_and_it_asks_for_a_human(self):
         rep = qc.summarise({"logo": {"ok": True}, "mix": {"ok": False, "problems": ["x"]}})
         self.assertFalse(rep["ok"]); self.assertEqual(rep["status"], "needs_human"); self.assertIn("mix", rep["failed"])

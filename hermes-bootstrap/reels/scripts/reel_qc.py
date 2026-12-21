@@ -203,12 +203,15 @@ def check_identity(measure, reference, wav, floor=IDENTITY_FLOOR):
             "problems": [] if ok else [f"vocal identity {sim:.3f} is under {floor}"]}
 
 
-def check_provenance(state, expected_provider):
+def check_provenance(state, expected_provider, expected_profile):
+    """The narration must come from the approved engine AND the approved configuration, nothing else."""
     if state.get("status") != "ok":
-        return {"ok": False, "problems": [f"the narration is {state.get('status')!r}, not ok"]}
+        return {"ok": False, "problems": [f"narration status is {state.get('status')!r}, not 'ok'"]}
     if state.get("provider") != expected_provider:
         return {"ok": False, "problems": [f"provider {state.get('provider')!r} is not {expected_provider!r}; reels never use another voice"]}
-    return {"ok": True, "problems": [], "provider": state["provider"], "profile": state.get("profile")}
+    if state.get("profile") != expected_profile:
+        return {"ok": False, "problems": [f"profile {state.get('profile')!r} is not {expected_profile!r}; reels use only the approved configuration"]}
+    return {"ok": True, "problems": [], "provider": state["provider"], "profile": state["profile"]}
 
 
 def check_logo(video, logo_dir=None):
@@ -240,7 +243,7 @@ def run(reel_dir, spec, reference=None, measure=ecapa_similarity, recognise_word
     narrator = json.loads((HERE.parents[1] / "voice" / "narrator-D.json").read_text(encoding="utf-8"))
     ref = reference or narrator["reference"]["path"]
     checks = {
-        "provenance": check_provenance(state, narration.EXPECTED_PROVIDER),
+        "provenance": check_provenance(state, narration.EXPECTED_PROVIDER, narration.PROFILE),
         "language": check_language(text),
         "transcript": check_transcript(text, heard),
         "identity": check_identity(measure, ref, wav),

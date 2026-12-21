@@ -9,7 +9,7 @@ usage="usage: shift-mycelia-voice-say.sh <input.txt> <output.wav|ogg|opus|mp3>"
 input="${1:?$usage}"; output="${2:?$usage}"
 
 # The voice gets a fixed budget (lock wait, server start and synthesis together). Hermes kills this command at its own
-# timeout (managed-keys.yaml), so the budget plus the Piper fallback must always fit inside it.
+# timeout (managed-keys.yaml), so the budget plus the Piper fallback (60 s, its own timeout) must always fit inside it.
 BUDGET_S="${SHIFT_MYCELIA_VOICE_BUDGET_S:-85}"
 err="$(mktemp "${TMPDIR:-/tmp}/mycelia-voice.XXXXXX")"
 trap 'rm -f "$err"' EXIT
