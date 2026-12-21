@@ -22,19 +22,50 @@
       "sample": "C-Z3",
       "provider": "zonos3",
       "fallback": "piper",
-      "controls": {"mood.valence": 2.0, "mood.arousal": 0.8, "delivery.conversational": 2.0, "mood.tempo": 0.3},
+      "controls": {
+        "mood.valence": 2.0,
+        "mood.arousal": 0.8,
+        "delivery.conversational": 2.0,
+        "mood.tempo": 0.3
+      },
       "oral_adaptation": true,
       "target_lufs": -18
     },
     "reels_narrative": {
-      "sample": "C-Z4",
+      "sample": "C-Z4-warm",
       "alternative": "C-Z5",
       "provider": "zonos3",
       "fallback": null,
-      "controls": {"mood.valence": 1.0, "mood.arousal": -1.0, "mood.tempo": -0.8, "delivery.conversational": 1.0},
-      "alternative_controls": {"mood.valence": 2.0, "mood.arousal": 0.2, "mood.tempo": -0.3, "delivery.conversational": 1.0},
+      "controls": {
+        "mood.valence": 1.4,
+        "mood.arousal": -1.0,
+        "mood.tempo": -0.8,
+        "delivery.tempo": -0.8,
+        "delivery.conversational": 1.6
+      },
+      "alternative_controls": {
+        "mood.valence": 2.0,
+        "mood.arousal": 0.2,
+        "mood.tempo": -0.3,
+        "delivery.conversational": 1.0
+      },
       "oral_adaptation": false,
-      "target_lufs": -18
+      "target_lufs": -18,
+      "note": "C-Z4 warmer and about 12 percent slower (3.02 to 2.67 words per second, round 4); only controls the engine exposes."
+    },
+    "reels_c_z4_reference": {
+      "sample": "C-Z4",
+      "provider": "zonos3",
+      "fallback": null,
+      "controls": {
+        "mood.valence": 1.0,
+        "mood.arousal": -1.0,
+        "mood.tempo": -0.8,
+        "delivery.conversational": 1.0
+      },
+      "oral_adaptation": false,
+      "target_lufs": -18,
+      "note": "The sample approved on 2026-12-21, kept exactly. Reference for comparisons and rollback of the narration."
     }
   }
 }

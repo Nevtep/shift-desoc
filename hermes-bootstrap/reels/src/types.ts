@@ -12,8 +12,8 @@ export type Visual =
 
 export type Step = {
   badge?: string;
-  title: string;
-  body: string;
+  title?: string;
+  body?: string;
   visual?: Visual;
   backdrop?: string; // relativo al spec, copiado a public/reels/<slug>/
   durationSec?: number;
@@ -21,9 +21,11 @@ export type Step = {
 
 export type Spec = {
   slug: string;
-  intro: {headline: string; sub?: string; backdrop?: string; durationSec?: number; style?: 'auto' | 'seed' | 'sunrise' | 'leaves' | 'hills'};
+  story?: boolean; // historia narrada: ilustraciones a pantalla completa, sin tarjetas ni titulos
+  origin?: 'original'; // el guion es propio, nunca la copia de un carrusel
+  intro: {headline?: string; sub?: string; backdrop?: string; durationSec?: number; style?: 'auto' | 'seed' | 'sunrise' | 'leaves' | 'hills'};
   steps: Step[];
-  outro: {headline: string; sub?: string; durationSec?: number};
+  outro: {headline?: string; sub?: string; durationSec?: number};
   cardNote?: string; // pie de las tarjetas, p. ej. "Ejemplo ilustrativo"
   logoSec?: number;
   // musica opcional: pista de public/music (o 'auto'), ventana y volumen

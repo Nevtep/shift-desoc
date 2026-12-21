@@ -14,6 +14,7 @@ import argparse, glob, json, os, re, shutil, subprocess, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import narration  # noqa: E402  (voz, tiempos, subtitulos y mezcla)
+import logo_check  # noqa: E402  (el cierre debe mostrar el logo oficial)
 FPS = 30
 BANNED = ['\u2014', '\u2013']  # raya y semirraya: prohibidas por el Brand Kit y por Diseño
 
@@ -50,6 +51,45 @@ def pick_intro_style(spec, remember):
     return st
 
 
+def reject_without_logo(final, out, logo_svg):
+    """Check the rendered video for the official logo. A reel without it keeps no `reel.mp4`: it is renamed so
+    nothing downstream can pick it up by mistake."""
+    report = logo_check.check_video(final, logo_svg)
+    json.dump(report, open(os.path.join(out, 'logo_check.json'), 'w'), indent=1)
+    if not report['ok'] and os.path.exists(final):
+        os.replace(final, final + '.rejected')
+    return report
+
+
+def validate_story(spec, base):
+    """Story mode: an original script told with narrated illustrations. No cards, lists or titles."""
+    errs, warns = [], []
+    steps = spec.get('steps', [])
+    if spec.get('origin') != 'original':
+        errs.append("origin debe ser 'original': un reel cuenta su propia historia, no repite un carrusel")
+    if not 2 <= len(steps) <= 7:
+        errs.append('steps debe tener entre 2 y 7 escenas en una historia')
+    nar = spec.get('narration')
+    if not isinstance(nar, dict) or not nar.get('intro') or not nar.get('outro') or not isinstance(nar.get('steps'), list):
+        errs.append('una historia necesita narration con intro, steps y outro')
+    elif len(nar['steps']) != len(steps):
+        errs.append(f"narration.steps tiene {len(nar['steps'])} textos y la historia {len(steps)} escenas: uno por escena")
+    else:
+        first = re.split(r'(?<=[.?!])\s', nar['intro'].strip())[0]
+        if len(first.split()) > 16:
+            warns.append(f'el gancho es largo ({len(first.split())} palabras): debe caer en los primeros 2 segundos')
+    for i, st in enumerate([spec.get('intro', {})] + steps):
+        name = 'intro' if i == 0 else f'steps[{i - 1}]'
+        bd = st.get('backdrop')
+        if not bd:
+            errs.append(f'{name}.backdrop: cada escena necesita su ilustracion')
+        elif not os.path.exists(os.path.join(base, bd)):
+            errs.append(f'{name}.backdrop no existe: {bd}')
+        if st.get('visual') and st['visual'].get('type') not in (None, 'none'):
+            errs.append(f'{name}.visual: una historia no lleva tarjetas ni listas')
+    return errs, warns
+
+
 def validate(spec, base):
     errs, warns = [], []
     for p, s in walk_strings(spec):
@@ -59,13 +99,22 @@ def validate(spec, base):
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,60}', spec.get('slug', '')):
         errs.append('slug debe ser minusculas, numeros y guiones')
     steps = spec.get('steps', [])
-    if not 1 <= len(steps) <= 5:
+    story = bool(spec.get('story'))
+    if story:
+        e2, w2 = validate_story(spec, base)
+        errs += e2
+        warns += w2
+    elif not 1 <= len(steps) <= 5:
         errs.append('steps debe tener entre 1 y 5 pasos')
     if spec.get('intro', {}).get('style', 'auto') not in ('auto',) + INTRO_STYLES:
         errs.append('intro.style debe ser auto o uno de: ' + ', '.join(INTRO_STYLES))
     if len(spec.get('intro', {}).get('headline', '')) > 60:
         errs.append('intro.headline supera 60 caracteres')
-    nar = spec.get('narration')
+    logo_s = spec.get('logoSec', logo_check.DEFAULT_LOGO_S)
+    logo_ok = not isinstance(logo_s, bool) and isinstance(logo_s, (int, float))
+    if isinstance(logo_s, bool) or not isinstance(logo_s, (int, float)) or not (logo_check.MIN_LOGO_S <= logo_s <= logo_check.MAX_LOGO_S):
+        errs.append(f'logoSec {logo_s}: el cierre con el logo dura entre {logo_check.MIN_LOGO_S} y {logo_check.MAX_LOGO_S} s')
+    nar = None if story else spec.get('narration')
     if nar is not None:
         if not isinstance(nar, dict) or not nar.get('intro') or not nar.get('outro') or not isinstance(nar.get('steps'), list):
             errs.append('narration necesita intro, steps (lista) y outro')
@@ -82,7 +131,7 @@ def validate(spec, base):
         if name != 'auto' and name not in tr:
             errs.append(f'music.track desconocido: {name}')
     illustrative = False
-    for i, st in enumerate(steps):
+    for i, st in enumerate([] if story else steps):
         if len(st.get('title', '')) > 32:
             errs.append(f'steps[{i}].title supera 32 caracteres')
         if len(st.get('body', '')) > 110:
@@ -112,12 +161,12 @@ def validate(spec, base):
         else:
             if not bd:
                 warns.append(f'steps[{i}] sin backdrop')
-    bd = spec.get('intro', {}).get('backdrop')
+    bd = None if story else spec.get('intro', {}).get('backdrop')
     if bd and not os.path.exists(os.path.join(base, bd)):
         errs.append(f'intro.backdrop no existe: {bd}')
     if illustrative and not spec.get('cardNote') and not spec.get('realData'):
         errs.append('hay tarjetas ilustrativas: definir cardNote (p. ej. "Ejemplo ilustrativo") o realData=true')
-    total = spec.get('intro', {}).get('durationSec', 4.2) + sum(s.get('durationSec', 5.4) for s in steps) + spec.get('outro', {}).get('durationSec', 2.8) + spec.get('logoSec', 3) + 0.5
+    total = spec.get('intro', {}).get('durationSec', 4.2) + sum(s.get('durationSec', 5.4) for s in steps) + spec.get('outro', {}).get('durationSec', 2.8) + (logo_s if logo_ok else logo_check.DEFAULT_LOGO_S)
     if total > 80:
         errs.append(f'duracion total {total:.1f}s supera 80s')
     return errs, warns, total
@@ -295,6 +344,10 @@ def main():
         os.remove(tmp)
     if bad2:
         die(f'quedan cuadros danados tras reparar: {bad2}')
+    logo_report = reject_without_logo(final, out, os.path.join(ROOT, 'public', 'brand', logo_check.LOGO_FILE))
+    if not logo_report['ok']:
+        print('needs_human:', json.dumps(logo_report), file=sys.stderr)
+        die('needs_human: el video renderizado no termina con el logo oficial de Shift; ver ' + os.path.join(out, 'logo_check.json'))
     os.remove(raw)
 
     cover_t = spec['intro'].get('durationSec', 4.2) + 3.2
@@ -303,7 +356,7 @@ def main():
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', str(round(spec['intro'].get('durationSec', 4.2) * 0.8, 2)), '-i', final, '-frames:v', '1', poster], check=True)
     subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'cms_package.py'), final, os.path.join(out, 'reel_cms.mp4'), poster], check=True)
     pr = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration,size:stream=width,height,pix_fmt', '-of', 'json', final], capture_output=True, text=True).stdout)
-    manifest = {'slug': slug, 'video': final, 'cover': os.path.join(out, 'cover.png'), 'cms_video': os.path.join(out, 'reel_cms.mp4'), 'frames': n2, 'duration_s': float(pr['format']['duration']), 'size_bytes': int(pr['format']['size']), 'width': pr['streams'][0]['width'], 'height': pr['streams'][0]['height'], 'pix_fmt': pr['streams'][0]['pix_fmt'], 'frames_repaired': fixed, 'intro_style': spec['intro']['style'], 'audio': bool(mu), 'music': (mu or {}).get('name'), 'render_seconds': round(time.time() - t0)}
+    manifest = {'logo_check': logo_report, 'slug': slug, 'video': final, 'cover': os.path.join(out, 'cover.png'), 'cms_video': os.path.join(out, 'reel_cms.mp4'), 'frames': n2, 'duration_s': float(pr['format']['duration']), 'size_bytes': int(pr['format']['size']), 'width': pr['streams'][0]['width'], 'height': pr['streams'][0]['height'], 'pix_fmt': pr['streams'][0]['pix_fmt'], 'frames_repaired': fixed, 'intro_style': spec['intro']['style'], 'audio': bool(mu), 'music': (mu or {}).get('name'), 'render_seconds': round(time.time() - t0)}
     json.dump(manifest, open(os.path.join(out, 'manifest.json'), 'w'), indent=2)
     print(json.dumps(manifest, indent=2))
 

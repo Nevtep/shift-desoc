@@ -78,7 +78,7 @@ class ProfileTest(unittest.TestCase):
         p = mv.load_profile(CONFIG, "telegram_conversational")
         r = mv.load_profile(CONFIG, "reels_narrative")
         self.assertEqual(p["sample"], "C-Z3")
-        self.assertEqual(r["sample"], "C-Z4")
+        self.assertEqual(r["sample"], "C-Z4-warm")
         self.assertNotEqual(p["controls"], r["controls"])
         self.assertTrue(p["oral_adaptation"])
         self.assertFalse(r["oral_adaptation"])
@@ -102,8 +102,13 @@ class ProfileTest(unittest.TestCase):
         # C-Z3 and C-Z4 as measured in round 3 (r3-zonos.py); changing these changes the voice
         self.assertEqual(CONFIG["profiles"]["telegram_conversational"]["controls"],
                          {"mood.valence": 2.0, "mood.arousal": 0.8, "delivery.conversational": 2.0, "mood.tempo": 0.3})
-        self.assertEqual(CONFIG["profiles"]["reels_narrative"]["controls"],
+        self.assertEqual(CONFIG["profiles"]["reels_c_z4_reference"]["controls"],
                          {"mood.valence": 1.0, "mood.arousal": -1.0, "mood.tempo": -0.8, "delivery.conversational": 1.0})
+        # the reels narration is the approved C-Z4 made warmer and about 12 percent slower (round 4, measured)
+        warm = CONFIG["profiles"]["reels_narrative"]["controls"]
+        self.assertEqual(warm["delivery.tempo"], -0.8)
+        self.assertEqual(warm["mood.tempo"], -0.8)
+        self.assertEqual(warm["delivery.conversational"], 1.6)
 
 
 class SynthesisTest(unittest.TestCase):
