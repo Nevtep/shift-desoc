@@ -9,6 +9,7 @@ import { Button } from "./button";
 /** A read of the community modules that is still running, or that failed with its Retry. */
 export function ModuleReadNotice({ read }: { read: CommunityModulesRead }) {
   const t = getModuleReadI18n();
+  if (!read.isError && read.isUnavailable) return <p role="alert">{t.unavailable}</p>;
   if (!read.isError) return <p role="status">{t.loading}</p>;
   return (
     <div role="alert" className="space-y-2" data-testid="module-read-failed">

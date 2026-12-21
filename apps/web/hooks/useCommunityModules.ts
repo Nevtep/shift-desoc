@@ -104,6 +104,11 @@ type ModulesSnapshot = {
   /** The last read failed: the modules are unknown, which is not the same as missing. */
   isError: boolean;
   error: Error | null;
+  /**
+   * The read cannot run: disabled, no CommunityRegistry on this chain, no client or no valid community id. It ends
+   * in a reason, never in a loading state that waits for nothing.
+   */
+  isUnavailable: boolean;
 };
 
 type Reader = () => Promise<unknown>;
@@ -117,8 +122,8 @@ type Entry = {
   running: boolean;
 };
 
-const IDLE: ModulesSnapshot = { modules: null, isLoading: false, isFetching: false, isError: false, error: null };
-const LOADING: ModulesSnapshot = { modules: null, isLoading: true, isFetching: true, isError: false, error: null };
+const IDLE: ModulesSnapshot = { modules: null, isLoading: false, isFetching: false, isError: false, error: null, isUnavailable: true };
+const LOADING: ModulesSnapshot = { modules: null, isLoading: true, isFetching: true, isError: false, error: null, isUnavailable: false };
 
 /**
  * One entry per (chain, registry, community), shared by every component that uses the hook: one read, one

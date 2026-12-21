@@ -2,23 +2,26 @@ import type { AppLocale } from "./i18n";
 import { getModuleReadI18n } from "./i18n-module-read";
 
 /** What a page knows about one module of its community from `useCommunityModules` (SHI-358). */
-export type ModuleReadState = "ready" | "missing" | "failed" | "loading";
+export type ModuleReadState = "ready" | "missing" | "failed" | "unavailable" | "loading";
 
 export type CommunityModulesRead = {
   modules?: object | null;
   isError?: boolean;
   isFetching?: boolean;
+  isUnavailable?: boolean;
   refetch?: () => void;
 };
 
 /**
  * `ready`: the module has an address. `missing`: the modules were read and this one is not there (the only
- * case that may say "not deployed"). `failed`: the read failed, nothing is known. `loading`: no answer yet.
+ * case that may say "not deployed"). `failed`: the read failed, nothing is known. `unavailable`: the read cannot
+ * run here (no registry on this chain, no client, no valid community). `loading`: no answer yet.
  */
 export function moduleReadState(read: CommunityModulesRead, address?: string | null): ModuleReadState {
   if (address) return "ready";
   if (read.modules) return "missing";
   if (read.isError) return "failed";
+  if (read.isUnavailable) return "unavailable";
   return "loading";
 }
 
@@ -29,5 +32,7 @@ export function moduleReadState(read: CommunityModulesRead, address?: string | n
 export function moduleMissingText(read: CommunityModulesRead, missing: string, locale?: AppLocale): string {
   const state = moduleReadState(read);
   const t = getModuleReadI18n(locale);
-  return state === "failed" ? t.failed : state === "loading" ? t.loading : missing;
+  if (state === "failed") return t.failed;
+  if (state === "unavailable") return t.unavailable;
+  return state === "loading" ? t.loading : missing;
 }

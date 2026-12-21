@@ -45,3 +45,14 @@ describe("moduleMissingText (SHI-358)", () => {
     expect(moduleMissingText({ modules: {} }, "missing", "en")).toBe("missing");
   });
 });
+
+describe("a read that cannot run (SHI-358)", () => {
+  it("ends in a reason, never an endless loading", () => {
+    expect(moduleReadState({ modules: null, isUnavailable: true })).toBe("unavailable");
+    expect(moduleMissingText({ modules: null, isUnavailable: true }, "missing", "en")).toBe(getModuleReadI18n("en").unavailable);
+    render(<>{moduleReadFallback({ modules: null, isUnavailable: true }, undefined, <p>not deployed</p>)}</>);
+    expect(screen.getByRole("alert").textContent).toBe(getModuleReadI18n().unavailable);
+    expect(screen.queryByText(getModuleReadI18n().loading)).toBeNull();
+    expect(getModuleReadI18n("en").unavailable).not.toBe(getModuleReadI18n("es").unavailable);
+  });
+});
