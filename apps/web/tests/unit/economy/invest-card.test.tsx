@@ -10,6 +10,7 @@ vi.mock("wagmi", () => ({ useAccount: () => ({ address: "0x000000000000000000000
 import { InvestCard } from "../../../components/economy/invest-card";
 import { getInvestI18n } from "../../../lib/i18n-invest";
 import { getWriteSurfaceI18n } from "../../../lib/i18n-write-surface";
+import { getModuleReadI18n } from "../../../lib/i18n-module-read";
 
 const t = getInvestI18n();
 const base = { ready: true, readError: false, decimals: 6, balance: 9_000_000n, allowance: 0n, round: { open: true, remaining: 20_000_000n }, paused: false, moduleReady: true, status: { kind: "idle" } };
@@ -123,5 +124,22 @@ describe("InvestCard (S5)", () => {
     fireEvent.click(screen.getByLabelText(t.acknowledge));
     expect(screen.getByRole("alert").textContent).toContain(t.tooManyDecimals(6));
     expect(screen.getByRole("button", { name: t.approve })).toBeDisabled();
+  });
+});
+
+describe("InvestCard when the community modules are unknown (SHI-358)", () => {
+  it("a failed read says so with Retry, never that the module is missing", () => {
+    const refetch = vi.fn();
+    hook.value = { ...base, ready: false, moduleReady: false, modulesRead: { modules: null, isError: true, refetch } };
+    render(card());
+    expect(screen.queryByText(t.moduleMissing)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: getModuleReadI18n().retry }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a community without the module keeps today's text", () => {
+    hook.value = { ...base, ready: false, moduleReady: false, modulesRead: { modules: {}, isError: false } };
+    render(card());
+    expect(screen.getByText(t.moduleMissing)).toBeInTheDocument();
   });
 });

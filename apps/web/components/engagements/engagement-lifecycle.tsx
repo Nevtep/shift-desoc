@@ -25,6 +25,7 @@ import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { AppealPanel } from "./appeal-panel";
 import { canRequestJury, JuryPriceNotice } from "./jury-price-notice";
 import { Button } from "../ui/button";
+import { moduleMissingText } from "../../lib/community-module-read";
 
 function TxLink({ txHash }: { txHash: string }) {
   const chainId = useChainId();
@@ -149,7 +150,8 @@ function AppealForm({ engagement }: { engagement: EngagementNode }) {
   const { address } = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
-  const { modules } = useCommunityModules({ communityId: engagement.communityId, chainId, enabled: true });
+  const modulesRead = useCommunityModules({ communityId: engagement.communityId, chainId, enabled: true });
+  const { modules } = modulesRead;
   const jury = useJuryDraw({ engagements: modules?.engagementsManager, typeId: engagement.valuableActionId, appealOf: engagement.engagementId });
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -160,7 +162,7 @@ function AppealForm({ engagement }: { engagement: EngagementNode }) {
     event.preventDefault();
     setError(null);
     if (!modules?.engagementsManager || !publicClient || !address) {
-      setError(shared.engagementsModuleMissing);
+      setError(moduleMissingText(modulesRead, shared.engagementsModuleMissing));
       return;
     }
     setBusy(true);

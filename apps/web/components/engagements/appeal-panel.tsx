@@ -8,6 +8,7 @@ import { useWriteContract } from "../../hooks/useWriteContract";
 import { useApiQuery } from "../../hooks/useApiQuery";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { useAppealChainState } from "../../hooks/useEngagementChainState";
+import { getModuleReadI18n } from "../../lib/i18n-module-read";
 import {
   appealDetailPath,
   classifyAppealActionError,
@@ -26,6 +27,7 @@ import { shortAddress } from "../../lib/verifiers/roster";
 import { normalizeEngagementStatus } from "../../lib/engagements/engagement-status";
 import { Button } from "../ui/button";
 import { JuryWait } from "./jury-wait";
+import { moduleMissingText } from "../../lib/community-module-read";
 
 type Props = {
   communityId: number;
@@ -49,7 +51,8 @@ export function AppealPanel({ communityId, appeal }: Props) {
   const { status: accountStatus, address } = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: true });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: true });
+  const { modules } = modulesRead;
   const [busy, setBusy] = useState<"vote" | "resolve" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -94,7 +97,7 @@ export function AppealPanel({ communityId, appeal }: Props) {
     setError(null);
     setNotice(null);
     if (!modules?.engagementsManager) {
-      setError(getEngagementsUiI18n().shared.engagementsModuleMissing);
+      setError(moduleMissingText(modulesRead, getEngagementsUiI18n().shared.engagementsModuleMissing));
       return;
     }
     if (!publicClient || !address) {
@@ -164,6 +167,14 @@ export function AppealPanel({ communityId, appeal }: Props) {
       {phase.phase === "loading" ? (
         <p role="status" className="text-xs text-muted-foreground">
           {chainFailed ? t.chainUnavailable : t.loadingChain}
+          {chainFailed ? (
+            <>
+              {" "}
+              <button type="button" className="underline" onClick={() => void refetchChain()}>
+                {getModuleReadI18n().retry}
+              </button>
+            </>
+          ) : null}
         </p>
       ) : null}
 

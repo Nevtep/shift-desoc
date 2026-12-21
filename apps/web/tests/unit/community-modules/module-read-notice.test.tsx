@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { moduleReadFallback } from "../../../components/ui/module-read-notice";
-import { moduleReadState } from "../../../lib/community-module-read";
+import { moduleMissingText, moduleReadState } from "../../../lib/community-module-read";
 import { getModuleReadI18n } from "../../../lib/i18n-module-read";
 
 const ADDR = "0x00000000000000000000000000000000000000d1";
@@ -35,5 +35,13 @@ describe("moduleReadFallback (SHI-358)", () => {
   it("the EN and ES texts differ from each other", () => {
     expect(getModuleReadI18n("en").failed).not.toBe(getModuleReadI18n("es").failed);
     expect(getModuleReadI18n("en").retry).toBe("Retry");
+  });
+});
+
+describe("moduleMissingText (SHI-358)", () => {
+  it("says the read failed or is running, and keeps the missing text only after a read", () => {
+    expect(moduleMissingText({ modules: null, isError: true }, "missing", "en")).toBe(getModuleReadI18n("en").failed);
+    expect(moduleMissingText({ modules: null }, "missing", "en")).toBe(getModuleReadI18n("en").loading);
+    expect(moduleMissingText({ modules: {} }, "missing", "en")).toBe("missing");
   });
 });

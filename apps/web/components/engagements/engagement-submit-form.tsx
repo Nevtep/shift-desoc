@@ -15,6 +15,7 @@ import { canRequestJury, JuryPriceNotice } from "./jury-price-notice";
 import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
+import { moduleMissingText } from "../../lib/community-module-read";
 
 type SubmitFormProps = {
   /** Overrides for the post-submit indexer polling (tests). */
@@ -50,11 +51,12 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, 
   const isConnected = status === "connected";
 
   const communityIdNum = Number(communityId);
-  const { modules } = useCommunityModules({
+  const modulesRead = useCommunityModules({
     communityId: Number.isFinite(communityIdNum) ? communityIdNum : undefined,
     chainId,
     enabled: true
   });
+  const { modules } = modulesRead;
   const engagementsAddress = fixed?.engagements ?? modules?.engagementsManager;
   const eligibility = useSubmitEligibility({
     engagements: engagementsAddress,
@@ -116,7 +118,7 @@ export function EngagementSubmitForm({ indexerPollIntervalMs, indexerTimeoutMs, 
       }
 
       if (!engagementsAddress) {
-        throw new Error(shared.engagementsModuleMissing);
+        throw new Error(moduleMissingText(modulesRead, shared.engagementsModuleMissing));
       }
 
       const contractAddress = engagementsAddress;

@@ -10,6 +10,7 @@ import { getMembersI18n } from "../../lib/i18n-members";
 import { MEMBER_COURSE_ID, effectiveInviteStatus, shortAddress } from "../../lib/members/members";
 import { MembershipBadge } from "./membership-badge";
 import { TxButton } from "./tx-button";
+import { moduleReadFallback } from "../ui/module-read-notice";
 
 const INVITES_ABI = membershipInvitesArtifact.abi as Abi;
 
@@ -18,7 +19,8 @@ export function JoinPanel({ communityId }: { communityId: number }) {
   const t = getMembersI18n();
   const chainId = useChainId();
   const account = useAccount();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const { address: invitesAddress } = useMembershipInvitesAddress(communityId);
   const { isMember, refetch } = useIsMember(modules?.credentialManager, account.address);
   const { invites } = useInvites(communityId, { invitee: account.address, status: "open" });
@@ -28,7 +30,8 @@ export function JoinPanel({ communityId }: { communityId: number }) {
     : undefined;
 
   if (account.status !== "connected") return <p>{t.walletDisconnected}</p>;
-  if (!modules?.credentialManager) return <p role="alert">{t.moduleMissing}</p>;
+  const fallback = moduleReadFallback(modulesRead, modules?.credentialManager, <p role="alert">{t.moduleMissing}</p>);
+  if (fallback || !modules?.credentialManager) return <>{fallback}</>;
 
   return (
     <div className="card-tight space-y-4">

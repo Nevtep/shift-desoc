@@ -1,3 +1,6 @@
+import type { AppLocale } from "./i18n";
+import { getModuleReadI18n } from "./i18n-module-read";
+
 /** What a page knows about one module of its community from `useCommunityModules` (SHI-358). */
 export type ModuleReadState = "ready" | "missing" | "failed" | "loading";
 
@@ -17,4 +20,14 @@ export function moduleReadState(read: CommunityModulesRead, address?: string | n
   if (read.modules) return "missing";
   if (read.isError) return "failed";
   return "loading";
+}
+
+/**
+ * The text for an action that found no module address: today's missing text only when the modules were read,
+ * otherwise that the read failed or is still running.
+ */
+export function moduleMissingText(read: CommunityModulesRead, missing: string, locale?: AppLocale): string {
+  const state = moduleReadState(read);
+  const t = getModuleReadI18n(locale);
+  return state === "failed" ? t.failed : state === "loading" ? t.loading : missing;
 }

@@ -16,6 +16,7 @@ import { scheduleIndexerRefresh } from "../../lib/indexer-refresh";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
 import { DisputeEvidence } from "./dispute-evidence";
 import { Input } from "../ui/input";
+import { moduleReadFallback } from "../ui/module-read-notice";
 
 const ABI = disputesArtifact.abi as Abi;
 
@@ -27,7 +28,8 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
   const { writeContractAsync } = useWriteContract();
   const publicClient = usePublicClient();
   const queryClient = useQueryClient();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const target = modules?.commerceDisputes as `0x${string}` | undefined;
   const { data, refetch } = useCommerceDisputes(communityId);
   const [message, setMessage] = useState<string | null>(null);
@@ -47,7 +49,8 @@ export function DisputesPanel({ communityId }: { communityId: number }) {
     [t, refetch],
   );
 
-  if (!target) return <p>{t.notDeployed}</p>;
+  const fallback = moduleReadFallback(modulesRead, target, <p>{t.notDeployed}</p>);
+  if (fallback || !target) return <>{fallback}</>;
 
   const labelsFor = (title: string): ModuleCallFormLabels => ({
     title,

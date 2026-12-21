@@ -11,6 +11,7 @@ import { buildHousingOfferArgs, validateCancellationBps } from "../../lib/commer
 import { getEconomyI18n } from "../../lib/i18n-economy";
 import { getHousingAdminI18n } from "../../lib/i18n-commerce-housing-admin";
 import { ModuleCallForm, type ModuleCallFormLabels } from "../admin/module-call-form";
+import { moduleReadFallback } from "../ui/module-read-notice";
 
 const HOUSING_ABI = housingArtifact.abi as Abi;
 const MARKET_ABI = marketplaceArtifact.abi as Abi;
@@ -20,12 +21,14 @@ export function HousingAdminPanel({ communityId }: { communityId: number }) {
   const c = getEconomyI18n().common;
   const chainId = useChainId();
   const { address } = useAccount();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const housing = modules?.housingManager as `0x${string}` | undefined;
   const market = modules?.marketplace as `0x${string}` | undefined;
   const { data, refetch } = useHousingData(communityId);
 
-  if (!housing) return <p>{t.notDeployed}</p>;
+  const fallback = moduleReadFallback(modulesRead, housing, <p>{t.notDeployed}</p>);
+  if (fallback || !housing) return <>{fallback}</>;
 
   const labels: ModuleCallFormLabels = {
     title: t.createUnit,

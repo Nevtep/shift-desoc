@@ -9,18 +9,21 @@ import { getVotingI18n } from "../../lib/i18n-voting";
 import { assessDelegation, formatVotes, parseDelegatee } from "../../lib/voting/voting";
 import { TxButton } from "../members/tx-button";
 import { DelegationsPanel } from "./delegations-panel";
+import { moduleReadFallback } from "../ui/module-read-notice";
 
 export function VotingPowerPanel({ communityId }: { communityId: number }) {
   const t = getVotingI18n();
   const chainId = useChainId();
   const { address } = useAccount();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
   const token = modules?.membershipToken;
   const { data, isLoading, isError, refetch } = useVotingPower(token);
   const [other, setOther] = useState("");
 
   if (!address) return <p>{t.connect}</p>;
-  if (modules && !token) return <p role="alert">{t.missingToken}</p>;
+  const fallback = moduleReadFallback(modulesRead, token, <p role="alert">{t.missingToken}</p>);
+  if (fallback) return <>{fallback}</>;
   if (isLoading || !data) return isError ? <p role="alert">{t.readError}</p> : <p>{t.loading}</p>;
 
   const state = assessDelegation(address, data.delegatee, data.balance);
