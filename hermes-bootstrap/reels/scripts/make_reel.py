@@ -51,6 +51,16 @@ def pick_intro_style(spec, remember):
     return st
 
 
+def reject_without_logo(final, out, logo_svg):
+    """Check the rendered video for the official logo. A reel without it keeps no `reel.mp4`: it is renamed so
+    nothing downstream can pick it up by mistake."""
+    report = logo_check.check_video(final, logo_svg)
+    json.dump(report, open(os.path.join(out, 'logo_check.json'), 'w'), indent=1)
+    if not report['ok'] and os.path.exists(final):
+        os.replace(final, final + '.rejected')
+    return report
+
+
 def validate_story(spec, base):
     """Story mode: an original script told with narrated illustrations. No cards, lists or titles."""
     errs, warns = [], []
@@ -101,7 +111,8 @@ def validate(spec, base):
     if len(spec.get('intro', {}).get('headline', '')) > 60:
         errs.append('intro.headline supera 60 caracteres')
     logo_s = spec.get('logoSec', logo_check.DEFAULT_LOGO_S)
-    if not (logo_check.MIN_LOGO_S <= logo_s <= logo_check.MAX_LOGO_S):
+    logo_ok = not isinstance(logo_s, bool) and isinstance(logo_s, (int, float))
+    if isinstance(logo_s, bool) or not isinstance(logo_s, (int, float)) or not (logo_check.MIN_LOGO_S <= logo_s <= logo_check.MAX_LOGO_S):
         errs.append(f'logoSec {logo_s}: el cierre con el logo dura entre {logo_check.MIN_LOGO_S} y {logo_check.MAX_LOGO_S} s')
     nar = None if story else spec.get('narration')
     if nar is not None:
@@ -155,7 +166,7 @@ def validate(spec, base):
         errs.append(f'intro.backdrop no existe: {bd}')
     if illustrative and not spec.get('cardNote') and not spec.get('realData'):
         errs.append('hay tarjetas ilustrativas: definir cardNote (p. ej. "Ejemplo ilustrativo") o realData=true')
-    total = spec.get('intro', {}).get('durationSec', 4.2) + sum(s.get('durationSec', 5.4) for s in steps) + spec.get('outro', {}).get('durationSec', 2.8) + spec.get('logoSec', logo_check.DEFAULT_LOGO_S)
+    total = spec.get('intro', {}).get('durationSec', 4.2) + sum(s.get('durationSec', 5.4) for s in steps) + spec.get('outro', {}).get('durationSec', 2.8) + (logo_s if logo_ok else logo_check.DEFAULT_LOGO_S)
     if total > 80:
         errs.append(f'duracion total {total:.1f}s supera 80s')
     return errs, warns, total
@@ -333,8 +344,7 @@ def main():
         os.remove(tmp)
     if bad2:
         die(f'quedan cuadros danados tras reparar: {bad2}')
-    logo_report = logo_check.check_video(final, os.path.join(ROOT, 'public', 'brand', logo_check.LOGO_FILE))
-    json.dump(logo_report, open(os.path.join(out, 'logo_check.json'), 'w'), indent=1)
+    logo_report = reject_without_logo(final, out, os.path.join(ROOT, 'public', 'brand', logo_check.LOGO_FILE))
     if not logo_report['ok']:
         print('needs_human:', json.dumps(logo_report), file=sys.stderr)
         die('needs_human: el video renderizado no termina con el logo oficial de Shift; ver ' + os.path.join(out, 'logo_check.json'))

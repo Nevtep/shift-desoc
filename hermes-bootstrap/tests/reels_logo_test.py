@@ -142,11 +142,39 @@ class LogoPresenceTest(unittest.TestCase):
         self.assertIn("error", report)
 
 
+class RejectionTest(unittest.TestCase):
+    def test_a_non_numeric_closing_is_a_validation_error_not_a_crash(self):
+        spec = json.loads(json.dumps(ClosingLengthTest.BASE))
+        for bad in ("2.8", None, [2.8], True):
+            spec["logoSec"] = bad
+            errs = mk.validate(spec, str(REELS))[0]
+            self.assertTrue(any("logoSec" in e for e in errs), bad)
+
+    def test_a_reel_without_the_logo_leaves_no_final_video_behind(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            final = out / "reel.mp4"
+            LogoPresenceTest.make_video(LogoPresenceTest(), final, False)
+            report = mk.reject_without_logo(str(final), str(out), BRAND / lc.LOGO_FILE)
+            self.assertFalse(report["ok"])
+            self.assertFalse(final.exists(), "reel.mp4 must not stay next to a rejected render")
+            self.assertTrue((out / "reel.mp4.rejected").exists())
+            self.assertTrue((out / "logo_check.json").exists())
+
+    def test_a_reel_with_the_logo_keeps_its_final_video(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            final = out / "reel.mp4"
+            LogoPresenceTest.make_video(LogoPresenceTest(), final, True)
+            self.assertTrue(mk.reject_without_logo(str(final), str(out), BRAND / lc.LOGO_FILE)["ok"])
+            self.assertTrue(final.exists())
+
+
 class PipelineTest(unittest.TestCase):
     def test_make_reel_checks_the_logo_and_stops_with_needs_human(self):
         src = (REELS / "scripts" / "make_reel.py").read_text()
         self.assertIn("logo_check", src)
-        self.assertRegex(src, r"logo_check\.check_video[\s\S]{0,400}needs_human")
+        self.assertRegex(src, r"reject_without_logo[\s\S]{0,400}needs_human")
 
     def test_the_manifest_records_the_logo_check(self):
         self.assertIn("logo_check", (REELS / "scripts" / "make_reel.py").read_text().split("manifest = ")[1])

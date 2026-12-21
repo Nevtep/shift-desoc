@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Narration for Shift reels: voice, scene timing, subtitles and music ducking.
 
-Flow: the spec's `narration` text -> ONE continuous synthesis with the reels_narrative profile (identity C, C-Z4)
+Flow: the spec's `narration` text -> ONE continuous synthesis with the reels_narrative profile (identity C, C-Z4-warm)
 -> narration.wav + per-sentence timings -> scene durations that follow the real audio -> subtitles (srt) -> the
 final mix, with the music ducked under the voice.
 

@@ -18,12 +18,12 @@ Telegram voice (C-Z3), the voice identity, publishing, Meta, the old carousel fo
 ## Spec
 - S1 `public/brand` holds `imagotipo-h.svg`, `imagotipo h b.svg` and `isotipo b.svg` byte for byte from `apps/marketing/public`, with sha256 and source commit in `SOURCE.json`. Rendering downloads nothing.
 - S2 The end card shows `imagotipo-h.svg` on cream #F6F0E1, centred, soft fade in, for 2.5 to 3 s (default 2.8). The spec validator rejects other values. The music fades out over the closing.
-- S3 `logo_check.py` compares the last frames with the official raster at three instants before the end. Missing, off centre or only flashing logo gives `needs_human` and no output. The report goes to `logo_check.json` and the manifest. The logo is never redrawn or generated.
+- S3 `logo_check.py` compares the last frames with the official raster at 0.15, 0.5 and 0.9 s before the end (a logo that vanishes in the last 0.15 s still passes). Missing, off centre or only flashing logo gives `needs_human`; the final file is renamed `reel.mp4.rejected` and no CMS package is built. The report goes to `logo_check.json` and the manifest. The logo is never redrawn or generated.
 - S4 `reels_narrative` is C-Z4 with `delivery.tempo` -0.8, `delivery.conversational` 1.6, `mood.valence` 1.4: 12 percent slower (2.67 against 3.02 words per second) with longer pauses (8.0 s against 5.1 s) and similarity to the reference C of 0.78. Only controls the engine exposes, `language` es, reference C preserved. The approved C-Z4 stays as `reels_c_z4_reference`. Telegram is untouched.
 - S5 The video follows the narration; the audio is never stretched or accelerated.
 - S6 Story mode (`story: true`): one full bleed illustration per scene, soft camera and parallax, organic crossfades, subtitles by meaning unit in the plain sky, no cards, titles or lists. 2 to 7 scenes plus intro and outro.
 - S7 `origin: original` is required: a story never repeats a carousel. A hook longer than 16 words is warned about.
-- S8 The three original series and their calendar are unchanged; the skills carry the story rules.
+- S8 The old card format still validates and renders; its closing now uses the official SVG for 2.8 s (was the PNG for 3.5 s). The three original series and their calendar are unchanged; the skills carry the story rules.
 
 ## Tasks
 - T1 Vendor the logos with hashes (S1). T2 `logo_check.py`, end card, closing length, music fade (S2, S3).
