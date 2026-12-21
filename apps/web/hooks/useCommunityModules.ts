@@ -95,6 +95,12 @@ function mapModules(raw: unknown): CommunityModules | null {
 /** Waits before each automatic new attempt after a failed read: growing, and a limit, so a node that limits requests is not flooded. */
 export const MODULE_READ_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000, 32_000] as const;
 
+/**
+ * Modules read longer ago than this are read again in the background when a new component subscribes (a page
+ * mount), so a module changed on-chain shows without a reload. The current modules stay visible meanwhile.
+ */
+export const MODULE_READ_STALE_MS = 5_000;
+
 type ModulesSnapshot = {
   modules: CommunityModules | null;
   /** No answer yet: neither modules nor a failure. */
@@ -116,7 +122,10 @@ type Reader = () => Promise<unknown>;
 type Entry = {
   snapshot: ModulesSnapshot;
   listeners: Set<() => void>;
+  /** Bound to the entry's own chain, registry and community when the entry is created; never replaced. */
   read: Reader;
+  /** When the last successful read finished, for the re-read on a new page mount. */
+  readAt: number;
   failures: number;
   timer: ReturnType<typeof setTimeout> | null;
   running: boolean;
@@ -147,11 +156,14 @@ function runRead(key: string, entry: Entry) {
       entry.running = false;
       if (entries.get(key) !== entry) return;
       entry.failures = 0;
+      entry.readAt = Date.now();
       publish(entry, { modules: mapModules(data), isLoading: false, isFetching: false, isError: false, error: null });
     },
     (readError: unknown) => {
       entry.running = false;
       if (entries.get(key) !== entry) return;
+      // A failed re-read of modules already known keeps them: the next mount tries again
+      if (entry.snapshot.modules) return publish(entry, { isFetching: false });
       const delay = MODULE_READ_RETRY_DELAYS_MS[entry.failures];
       entry.failures += 1;
       if (delay !== undefined) entry.timer = setTimeout(() => runRead(key, entry), delay);
@@ -169,11 +181,13 @@ function runRead(key: string, entry: Entry) {
 function subscribe(key: string, read: Reader, listener: () => void): () => void {
   let entry = entries.get(key);
   if (!entry) {
-    entry = { snapshot: LOADING, listeners: new Set(), read, failures: 0, timer: null, running: false };
+    entry = { snapshot: LOADING, listeners: new Set(), read, readAt: 0, failures: 0, timer: null, running: false };
     entries.set(key, entry);
     runRead(key, entry);
+  } else if (entry.snapshot.modules && Date.now() - entry.readAt > MODULE_READ_STALE_MS) {
+    // Stale while revalidate: a new page mount reads again in the background
+    runRead(key, entry);
   }
-  entry.read = read;
   entry.listeners.add(listener);
   const subscribed = entry;
   return () => {
@@ -209,21 +223,30 @@ export function useCommunityModules({ communityId, chainId, enabled = true }: Ho
   // modules are never exposed while the next lookup runs.
   const key = canQuery ? `${chainId ?? "none"}:${communityRegistry!.address}:${communityId}` : null;
 
-  const readRef = useRef<Reader>(() => Promise.reject(new Error("no reader")));
-  readRef.current = () =>
-    publicClient.readContract(
-      {
-        address: communityRegistry!.address,
-        abi: communityRegistry!.abi,
-        functionName: "getCommunityModules",
-        args: [BigInt(communityId as number)]
-      },
-      20_000
-    );
+  // The reader is built from the values of this key only: an entry created with it never reads another
+  // community, whatever its subscribers render later (SHI-358 review).
+  const keyed = useRef<{ key: string | null; read: Reader | null }>({ key: null, read: null });
+  if (keyed.current.key !== key) {
+    const registry = communityRegistry;
+    const client = publicClient;
+    const id = communityId;
+    keyed.current = {
+      key,
+      read:
+        key && registry
+          ? () =>
+              client.readContract(
+                { address: registry.address, abi: registry.abi, functionName: "getCommunityModules", args: [BigInt(id as number)] },
+                20_000
+              )
+          : null
+    };
+  }
+  const read = keyed.current.key === key ? keyed.current.read : null;
 
   const subscribeKey = useCallback(
-    (listener: () => void) => (key ? subscribe(key, () => readRef.current(), listener) : () => undefined),
-    [key]
+    (listener: () => void) => (key && read ? subscribe(key, read, listener) : () => undefined),
+    [key, read]
   );
   const getSnapshot = useCallback(() => (key ? entries.get(key)?.snapshot ?? LOADING : IDLE), [key]);
   const snapshot = useSyncExternalStore(subscribeKey, getSnapshot, getSnapshot);
