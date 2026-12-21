@@ -11,6 +11,7 @@ import os
 import struct
 import tempfile
 import threading
+import time
 import unittest
 import wave
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -57,6 +58,8 @@ class Stub:
                     self.end_headers()
                     self.wfile.write(b'{"detail":"boom"}')
                     return
+                if stub.mode == "slow":
+                    time.sleep(0.8)
                 self.send_response(200)
                 self.send_header("Content-Type", "audio/wav")
                 self.end_headers()
@@ -185,6 +188,33 @@ class WatchdogTest(unittest.TestCase):
 
     def test_server_over_the_memory_cap_is_reaped_even_if_busy(self):
         self.assertEqual(mv.should_reap(last_used=1990.0, now=2000.0, idle_s=900, rss_mb=3500, max_rss_mb=3000), "memory")
+
+    def test_a_synthesis_in_progress_is_never_idle(self):
+        """The server was stopped as idle while a long synthesis was running (last use older than the limit)."""
+        with tempfile.TemporaryDirectory() as d:
+            lock = Path(d) / "synthesis.lock"
+            self.assertFalse(mv.synthesis_running(lock))
+            with mv.synthesis_lock(lock, timeout=1):
+                self.assertTrue(mv.synthesis_running(lock))
+                self.assertFalse(mv.should_reap(last_used=0.0, now=99999.0, idle_s=900, rss_mb=1900,
+                                                max_rss_mb=3000, busy=mv.synthesis_running(lock)))
+            self.assertFalse(mv.synthesis_running(lock))
+
+    def test_the_start_of_a_request_marks_the_server_as_used(self):
+        stub = Stub("slow")
+        self.addCleanup(stub.close)
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "emb.npy").write_bytes(b"x")
+            cfg = json.loads(json.dumps(CONFIG))
+            cfg["assets_dir"], cfg["embedding"], cfg["server"]["port"] = d, "emb.npy", stub.port
+            mv.STATE_DIR = Path(d) / "state"
+            mv.STATE_DIR.mkdir()
+            marker = mv.STATE_DIR / "last-used"
+            marker.touch(); os.utime(marker, (1, 1))
+            th = threading.Thread(target=lambda: mv.synthesize("hola", Path(d) / "o.wav", cfg, "telegram_conversational", autostart=False))
+            th.start(); time.sleep(0.3)
+            self.assertGreater(marker.stat().st_mtime, 1000)       # touched while the request is still running
+            th.join()
 
     def test_synthesis_marks_the_server_as_used(self):
         stub = Stub()
