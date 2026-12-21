@@ -40,10 +40,10 @@ Residual (accepted, recorded): a stranger who also deploys a decoy module that s
 
 ## Tasks
 
-- T1 (S2, S3, S5, S6) inline — proof of a registration by `communityId()`, refusal ignored, failed read throws; ParamController exempt. Status: done, commit A.
-- T2 (S4, S6, S7) inline — rules for ShiftGovernor, ShiftAccessManager and Safe, pending AccessManager re-checked at later registrations. Status: done, commit A.
-- T3 (S1, S8, S9, S7) inline — drop claims; catch-up of past logs at a registration that counts; live and reindex give the same rows. Status: done, commit A.
-- T4 inline — README and log. Status: done, commit A.
+- T1 (S2, S3, S5, S6) inline — proof of a registration by `communityId()`, refusal ignored, failed read throws; ParamController exempt. Status: done, b8242691.
+- T2 (S4, S6, S7) inline — rules for ShiftGovernor, ShiftAccessManager and Safe, pending AccessManager re-checked at later registrations. Status: done, b8242691.
+- T3 (S1, S8, S9, S7) inline — drop claims; catch-up of past logs at a registration that counts; live and reindex give the same rows. Status: done, b8242691.
+- T4 inline — README and log. Status: done, b8242691.
 
 T1-T3 share `src/discovery/registration.ts` and one test file; no intermediate state passes the old tests without the catch-up, so they land as one work unit.
 
