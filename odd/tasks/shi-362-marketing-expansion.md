@@ -32,7 +32,16 @@ T1 skills and script (done). T2 crons (done). T3 audit findings: store guards an
 - Metrics: `/opt/data/social-analytics/store.json` (plus `.lock`); delete only with the owner's approval.
 - Reel state: `/opt/data/social-state/reels/<date>.json`; growth registry: `/opt/data/social-state/growth/registry.json`.
 
+## Required step after the merge and the image rebuild
+The duplicate guard in `scripts/bootstrap.sh` compares only `hermes-bootstrap/skills` with `content-skills`. The hand-placed copies under `/opt/data/skills/shift-social-content/` are a third root it does not see, so they must be removed by hand once the image provides the same skills:
+1. Rebuild the image and confirm the six skills load from `/opt/shift-hermes/bootstrap/content-skills`.
+2. `cmp` each installed copy against the repo, then delete `/opt/data/skills/shift-social-content/` (backups of the previous copies are in `/opt/data/backups/mycelia-voice/*.SKILL.md.pre-intl`).
+3. Run `hermes skills list` and confirm no skill name appears twice.
+Until then the installed copies are kept byte-identical to the repo (checked with `cmp`).
+
 ## Log
 - Independent audit of HEAD d71dbadc: 2 High, 4 Medium, 3 Low findings; all addressed in this revision except finding 1's post-merge cleanup, which needs the image rebuild.
+
+- 2026-12-21 second audit: installed skill copies resynced to the repo (cmp identical), cron prompt typo fixed, post-merge cleanup recorded above. International Spanish rule added to four skills with a contract test.
 
 Risk: Medium. Changes what six crons do and how skills are installed; no contract, treasury or authority surface.
