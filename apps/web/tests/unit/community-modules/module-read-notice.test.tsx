@@ -1,0 +1,39 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { moduleReadFallback } from "../../../components/ui/module-read-notice";
+import { moduleReadState } from "../../../lib/community-module-read";
+import { getModuleReadI18n } from "../../../lib/i18n-module-read";
+
+const ADDR = "0x00000000000000000000000000000000000000d1";
+const t = getModuleReadI18n();
+
+describe("moduleReadState (SHI-358)", () => {
+  it("tells a failed read apart from a missing module", () => {
+    expect(moduleReadState({ modules: null, isError: true })).toBe("failed");
+    expect(moduleReadState({ modules: {} })).toBe("missing");
+    expect(moduleReadState({ modules: null })).toBe("loading");
+    expect(moduleReadState({ modules: { x: ADDR } }, ADDR)).toBe("ready");
+  });
+});
+
+describe("moduleReadFallback (SHI-358)", () => {
+  it("a failed read shows its own text and a Retry that reads again, never the missing text", () => {
+    const refetch = vi.fn();
+    render(<>{moduleReadFallback({ modules: null, isError: true, refetch }, undefined, <p>not deployed</p>)}</>);
+    expect(screen.queryByText("not deployed")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(t.failed);
+    fireEvent.click(screen.getByRole("button", { name: t.retry }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a module that is really missing keeps the text of the page", () => {
+    render(<>{moduleReadFallback({ modules: {} }, undefined, <p>not deployed</p>)}</>);
+    expect(screen.getByText("not deployed")).toBeTruthy();
+  });
+
+  it("the EN and ES texts differ from each other", () => {
+    expect(getModuleReadI18n("en").failed).not.toBe(getModuleReadI18n("es").failed);
+    expect(getModuleReadI18n("en").retry).toBe("Retry");
+  });
+});

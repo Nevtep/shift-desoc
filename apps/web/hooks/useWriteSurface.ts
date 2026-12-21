@@ -68,7 +68,10 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
   const account = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesQuery = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesQuery;
+  const modulesRead = modulesQuery.isError ? "failed" : modulesQuery.isLoading ? "loading" : "ready";
+  const retryModules = useCallback(() => modulesQuery.refetch?.(), [modulesQuery.refetch]);
   const clientRef = useRef(publicClient);
   clientRef.current = publicClient;
 
@@ -199,8 +202,9 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
         registryTimelockGate,
         roleId,
         positionNamed,
+        modulesRead,
       }),
-    [connected, target, abi, selector, unrestricted, walletCanCall, executorCanCall, governor, registryTimelockGate, roleId, positionNamed]
+    [connected, target, abi, selector, unrestricted, walletCanCall, executorCanCall, governor, registryTimelockGate, roleId, positionNamed, modulesRead]
   );
 
   const execute = useCallback(
@@ -279,6 +283,8 @@ export function useWriteSurface(input: UseWriteSurfaceInput) {
     proposalHref: buildModuleCallProposalHref(communityId) as string,
     execute,
     prepareProposal,
+    /** Reads the community modules again (shown with the `modules_unreadable` reason). */
+    retryModules,
   };
 }
 

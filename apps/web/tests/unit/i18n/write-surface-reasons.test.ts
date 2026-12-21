@@ -6,6 +6,7 @@ import type { WriteSurfaceReason } from "../../../lib/admin/write-surface";
 const EN: Record<WriteSurfaceReason, string> = {
   wallet_disconnected: "Connect a wallet",
   module_unresolved: "This module is not available for this community",
+  modules_unreadable: "The community modules could not be read from the network; who can write is not known yet",
   timelock_without_governor: "Writes go through the community timelock; no governor is registered",
   delayed_grant: "Delayed grant: scheduling is not supported yet",
   needs_role: "Disabled: needs role Credentials: approver",

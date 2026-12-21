@@ -21,6 +21,8 @@ const net = {
   registryAdmin: {} as Record<string, boolean>,
   modules: { storeCatalog: TOKEN, accessManager: AM } as Record<string, string>,
   connected: true,
+  modulesError: false,
+  modulesRefetch: vi.fn(),
 };
 const simulate = vi.fn();
 const write = vi.fn();
@@ -47,7 +49,10 @@ vi.mock("wagmi", () => ({
   useWriteContract: () => ({ writeContractAsync: write }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
-  useCommunityModules: () => ({ isLoading: false, modules: net.modules }),
+  useCommunityModules: () =>
+    net.modulesError
+      ? { isLoading: false, isError: true, modules: null, refetch: net.modulesRefetch }
+      : { isLoading: false, modules: net.modules, refetch: net.modulesRefetch },
 }));
 
 import { useWriteSurface } from "../../../hooks/useWriteSurface";
@@ -57,6 +62,8 @@ const surfaceOf = (patch: Partial<Parameters<typeof useWriteSurface>[0]> = {}) =
   renderHook(() => useWriteSurface({ communityId: 1, targetId: "storeCatalog", abi: ABI, functionName: "setCommunityActive", ...patch }));
 
 beforeEach(() => {
+  net.modulesError = false;
+  net.modulesRefetch.mockReset();
   simulate.mockReset();
   write.mockReset();
   waitReceipt.mockReset();
@@ -69,6 +76,19 @@ beforeEach(() => {
   net.modules = { storeCatalog: TOKEN, accessManager: AM };
   net.connected = true;
   window.sessionStorage.clear();
+});
+
+describe("useWriteSurface when the community modules cannot be read (SHI-358)", () => {
+  it("stays disabled with the read failure as reason, even for a wallet with the role, and offers the module Retry", async () => {
+    net.modulesError = true;
+    net.walletCanCall = [true, 0];
+    const { result } = surfaceOf({ target: TOKEN, accessManager: AM });
+    await act(async () => {});
+    expect(result.current.surface).toEqual({ kind: "disabled", reason: "modules_unreadable" });
+    result.current.retryModules();
+    expect(net.modulesRefetch).toHaveBeenCalledTimes(1);
+    net.walletCanCall = [false, 0];
+  });
 });
 
 describe("useWriteSurface", () => {

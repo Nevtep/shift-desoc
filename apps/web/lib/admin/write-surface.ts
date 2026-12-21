@@ -24,11 +24,17 @@ export type WriteSurfaceInput = {
   registryTimelockGate: RegistryTimelockGate;
   /** AccessManager role guarding the selector (`getTargetFunctionRole`), when readable. */
   roleId?: number;
+  /**
+   * The read of the community modules (SHI-358). While it runs or after it failed, the timelock, governor and
+   * AccessManager are unknown, so nothing is decided from their absence. Absent: read.
+   */
+  modulesRead?: "ready" | "loading" | "failed";
 };
 
 export type WriteSurfaceReason =
   | "wallet_disconnected"
   | "module_unresolved"
+  | "modules_unreadable"
   | "timelock_without_governor"
   | "delayed_grant"
   | "needs_role"
@@ -53,6 +59,9 @@ function pendingReason(status: CanCallStatus | RegistryTimelockGate): WriteSurfa
 
 export function decideWriteSurface(input: WriteSurfaceInput): WriteSurface {
   if (!input.walletConnected) return disabled("wallet_disconnected");
+  // A failed read never enables a write, and is never reported as a missing module.
+  if (input.modulesRead === "failed") return disabled("modules_unreadable");
+  if (input.modulesRead === "loading") return disabled("checking");
   if (!input.moduleResolved) return disabled("module_unresolved");
 
   const gatePending = pendingReason(input.registryTimelockGate);

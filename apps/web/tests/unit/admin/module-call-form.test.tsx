@@ -10,7 +10,8 @@ const AM = "0x00000000000000000000000000000000000000a2";
 const TIMELOCK = "0x00000000000000000000000000000000000000d4";
 const GOVERNOR = "0x00000000000000000000000000000000000000e5";
 
-const net = { wallet: [false, 0] as [boolean, number], timelock: [false, 0] as [boolean, number], governor: false };
+const net = { wallet: [false, 0] as [boolean, number], timelock: [false, 0] as [boolean, number], governor: false, modulesError: false };
+const modulesRefetch = vi.fn();
 const simulate = vi.fn();
 const write = vi.fn();
 const client = {
@@ -30,13 +31,18 @@ vi.mock("wagmi", () => ({
   useWriteContract: () => ({ writeContractAsync: write }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
-  useCommunityModules: () => ({
-    isLoading: false,
-    modules: net.governor ? { accessManager: AM, governor: GOVERNOR, timelock: TIMELOCK } : { accessManager: AM },
-  }),
+  useCommunityModules: () =>
+    net.modulesError
+      ? { isLoading: false, isError: true, modules: null, refetch: modulesRefetch }
+      : {
+          isLoading: false,
+          modules: net.governor ? { accessManager: AM, governor: GOVERNOR, timelock: TIMELOCK } : { accessManager: AM },
+          refetch: modulesRefetch,
+        },
 }));
 
 import { ModuleCallForm, type ModuleCallFormLabels } from "../../../components/admin/module-call-form";
+import { describeWriteSurfaceReason, getWriteSurfaceI18n } from "../../../lib/i18n-write-surface";
 
 const labels: ModuleCallFormLabels = {
   title: "Pause",
@@ -168,5 +174,22 @@ describe("ModuleCallForm select fields (SHI-331)", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Go" })).not.toBeDisabled());
     fireEvent.click(screen.getByRole("button", { name: "Go" }));
     await waitFor(() => expect(buildArgs).toHaveBeenCalledWith({ projectId: 4n }));
+  });
+});
+
+describe("ModuleCallForm when the community modules cannot be read (SHI-358)", () => {
+  it("keeps the submit disabled, says the read failed (not that the module is missing) and its Retry reads again", async () => {
+    net.modulesError = true;
+    net.wallet = [true, 0];
+    modulesRefetch.mockReset();
+    renderForm();
+    const ws = getWriteSurfaceI18n();
+    await waitFor(() => expect(screen.getByTestId("authority-pause").textContent).toBe(describeWriteSurfaceReason("modules_unreadable")));
+    expect(screen.getByTestId("authority-pause").textContent).not.toBe("mm");
+    expect(screen.getByRole("button", { name: "Go" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: ws.retryModules }));
+    expect(modulesRefetch).toHaveBeenCalledTimes(1);
+    net.modulesError = false;
+    net.wallet = [false, 0];
   });
 });

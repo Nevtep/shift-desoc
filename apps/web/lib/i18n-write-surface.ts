@@ -8,6 +8,7 @@ const writeSurface = {
     reasons: {
       wallet_disconnected: "Conectá una wallet",
       module_unresolved: "Este módulo no está disponible para esta comunidad",
+      modules_unreadable: "No se pudieron leer los módulos de la comunidad desde la red; no se sabe todavía quién puede escribir",
       timelock_without_governor: "Las escrituras pasan por el timelock de la comunidad; no hay un governor registrado",
       delayed_grant: "Permiso con demora: todavía no se admite programar la ejecución",
       needs_role: "Deshabilitado: requiere el rol {role}",
@@ -20,6 +21,7 @@ const writeSurface = {
       proposal: "Los cambios pasan por una propuesta de gobernanza",
     },
     moduleUnavailable: "Este módulo no está disponible para esta comunidad.",
+    retryModules: "Reintentar",
     reverted: "La transacción se minó pero revirtió en la cadena; no se aplicó ningún cambio.",
     notDirect: "Esta acción no se puede ejecutar directamente con esta wallet.",
     simulating: "Simulando…",
@@ -35,6 +37,7 @@ const writeSurface = {
     reasons: {
       wallet_disconnected: "Connect a wallet",
       module_unresolved: "This module is not available for this community",
+      modules_unreadable: "The community modules could not be read from the network; who can write is not known yet",
       timelock_without_governor: "Writes go through the community timelock; no governor is registered",
       delayed_grant: "Delayed grant: scheduling is not supported yet",
       needs_role: "Disabled: needs role {role}",
@@ -47,6 +50,7 @@ const writeSurface = {
       proposal: "Changes go through a governance proposal",
     },
     moduleUnavailable: "This module is not available for this community.",
+    retryModules: "Retry",
     reverted: "The transaction was mined but reverted on-chain; no change was applied.",
     notDirect: "This action cannot be executed directly with this wallet.",
     simulating: "Simulating…",
