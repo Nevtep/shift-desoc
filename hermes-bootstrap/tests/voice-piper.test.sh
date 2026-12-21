@@ -169,6 +169,15 @@ hermes_timeout=$(sed -n '/^    mycelia-voice:/,/^[a-z]/p' "$MANAGED" | grep -o '
 check "voice budget + Piper budget + both kill graces leave at least 20 s inside the Hermes timeout" \
   test "$((voice_budget + 5 + piper_budget + 5 + 20))" -le "$hermes_timeout"
 
+# 8. Long replies are split by Hermes into chunks that each fit the voice budgets (measured on this host: ZONOS3 about
+#    64 s for 960 characters, Piper about 41 s; a 2160 character chunk made Piper hit its 60 s limit, SHI-371).
+chunk_limit() { sed -n "/^    $1:/,/^    [a-z]/p" "$MANAGED" | grep -o 'max_text_length: [0-9]*' | head -1 | grep -o '[0-9]*$' || true; }
+for prov in mycelia-voice piper-es; do
+  limit="$(chunk_limit "$prov")"
+  check "$prov declares max_text_length" test -n "$limit"
+  check "$prov chunks are at most 900 characters" test "${limit:-99999}" -le 900
+done
+
 echo
 if [[ "$failures" -ne 0 ]]; then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all voice-piper checks passed"
