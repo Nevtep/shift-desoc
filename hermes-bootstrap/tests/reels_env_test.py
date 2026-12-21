@@ -173,5 +173,74 @@ class NarratorConfig(unittest.TestCase):
         self.assertTrue(Path(r.stdout.strip()).is_file(), r.stdout + r.stderr)
 
 
+class AuditFindings(unittest.TestCase):
+    def test_sync_keeps_files_the_runtime_has_inside_examples(self):
+        """The runtime holds backgrounds under examples/<slug>/ that the repo does not have."""
+        env = load()
+        with tempfile.TemporaryDirectory() as d:
+            runtime = Path(d) / "shift-reels"
+            (runtime / "examples" / "idea-a-votacion").mkdir(parents=True)
+            (runtime / "examples" / "idea-a-votacion" / "bg0.jpg").write_text("keep")
+            (runtime / "public" / "reels" / "x").mkdir(parents=True)
+            (runtime / "public" / "reels" / "x" / "bg0.jpg").write_text("keep")
+            env.sync_runtime(runtime)
+            self.assertEqual((runtime / "examples" / "idea-a-votacion" / "bg0.jpg").read_text(), "keep")
+            self.assertEqual((runtime / "public" / "reels" / "x" / "bg0.jpg").read_text(), "keep")
+            self.assertTrue((runtime / "examples" / "idea-a-votacion" / "spec.json").exists(), "repo examples still arrive")
+
+    def test_every_browser_layout_the_old_code_accepted_is_still_found(self):
+        env = load()
+        for layout in ("chrome-headless-shell-linux-arm64", "chrome-headless-shell-linux64", "chrome-headless-shell-linux-x64"):
+            with tempfile.TemporaryDirectory() as d:
+                shell = Path(d) / "chromium_headless_shell-9" / layout
+                shell.mkdir(parents=True)
+                (shell / "chrome-headless-shell").write_text("")
+                p = env.Paths(d, playwright=d)
+                self.assertTrue(env.browser(p, environ={}).endswith(f"{layout}/chrome-headless-shell"), layout)
+                self.assertTrue([r for r in env.checks(p, which=lambda c: c, narrator_check=lambda: (True, "")) if r["name"] == "chromium"][0]["ok"], layout)
+
+    def test_the_chromium_check_and_the_render_name_the_same_binary(self):
+        env = load()
+        with tempfile.TemporaryDirectory() as d:
+            for v in ("1", "2"):
+                sh = Path(d) / f"chromium_headless_shell-{v}" / "chrome-headless-shell-linux-arm64"
+                sh.mkdir(parents=True)
+                (sh / "chrome-headless-shell").write_text("")
+            p = env.Paths(d, playwright=d)
+            detail = [r for r in env.checks(p, which=lambda c: c, narrator_check=lambda: (True, "")) if r["name"] == "chromium"][0]["detail"]
+            self.assertEqual(detail, env.browser(p, environ={}))
+
+    def test_an_override_that_does_not_exist_is_not_ready(self):
+        env = load()
+        with tempfile.TemporaryDirectory() as d:
+            p = env.Paths(d, playwright=Path(d) / "none")
+            old = os.environ.get("REEL_BROWSER")
+            os.environ["REEL_BROWSER"] = "/nonexistent/chrome"
+            try:
+                r = [r for r in env.checks(p, which=lambda c: c, narrator_check=lambda: (True, "")) if r["name"] == "chromium"][0]
+            finally:
+                os.environ.pop("REEL_BROWSER") if old is None else os.environ.__setitem__("REEL_BROWSER", old)
+            self.assertFalse(r["ok"])
+
+    def test_an_empty_music_file_is_not_ready(self):
+        env = load()
+        with tempfile.TemporaryDirectory() as d:
+            for t in ("track-a.mp3", "track-b.mp3"):
+                (Path(d) / t).write_text("")
+            p = env.Paths(d, playwright=d, music_dir=d)
+            r = [r for r in env.checks(p, which=lambda c: c, narrator_check=lambda: (True, "")) if r["name"] == "music"][0]
+            self.assertFalse(r["ok"])
+
+    def test_the_skill_writes_specs_and_backgrounds_to_specs_not_examples(self):
+        skill = (REELS.parent / "content-skills" / "shift-reels-publishing" / "SKILL.md").read_text()
+        pipe = skill[skill.index("## Reel pipeline"):skill.index("## Video channel limit")]
+        self.assertNotIn("--out examples/", pipe)
+        self.assertIn("specs/<slug>/", pipe)
+
+    def test_the_readme_does_not_promise_more_than_shift_data_dir_does(self):
+        readme = (REELS / "README.md").read_text()
+        self.assertNotIn("Se cambia el directorio de datos con `SHIFT_DATA_DIR`.", readme)
+
+
 if __name__ == "__main__":
     unittest.main()

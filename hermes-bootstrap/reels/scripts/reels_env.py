@@ -21,8 +21,9 @@ DATA_DIR = Path(os.environ.get("SHIFT_DATA_DIR", "/opt/data"))
 HERMES_PLAYWRIGHT = Path(os.environ.get("SHIFT_PLAYWRIGHT_DIR", "/opt/hermes/.playwright"))
 # data roots the narrator configuration may point into (voice/narrator-D.json)
 DECLARED_DATA_ROOTS = (f"{DATA_DIR}/voices", f"{DATA_DIR}/cache/voice-lab")
-# what `sync` replaces (code, brand, voice configuration) and what it keeps (specs, music, calendar, node_modules, state)
-CODE_DIRS = ("scripts", "src", "examples", "public/brand")
+# what `sync` replaces (code, brand), merges (examples) and keeps (specs, music, calendar, node_modules, state)
+CODE_DIRS = ("scripts", "src", "public/brand")
+MERGED_DIRS = ("examples",)   # repo files are added or updated; whatever else the runtime holds there is kept
 CODE_FILES = ("README.md", "package.json", "package-lock.json", "public/logo.png", "public/music/tracks.json")
 
 
@@ -47,13 +48,18 @@ def paths():
     return Paths.from_env()
 
 
+def find_browsers(p):
+    """chrome-headless-shell-linux-arm64, -linux64 and -linux-x64, newest last."""
+    return sorted(glob.glob(str(p.playwright / "chromium_headless_shell-*" / "chrome-headless-shell-linux*" / "chrome-headless-shell")))
+
+
 def browser(p=None, environ=None):
     """The headless browser Remotion renders with; REEL_BROWSER overrides it."""
     p = p or paths()
     environ = os.environ if environ is None else environ
     if environ.get("REEL_BROWSER"):
         return environ["REEL_BROWSER"]
-    found = sorted(glob.glob(str(p.playwright / "chromium_headless_shell-*" / "chrome-headless-shell-linux-*" / "chrome-headless-shell")))
+    found = find_browsers(p)
     if not found:
         sys.exit("ERROR: no chrome-headless-shell under " + str(p.playwright) + "; run `reels_env.py prepare`, or set REEL_BROWSER")
     return found[-1]
@@ -82,11 +88,14 @@ def checks(p, which=shutil.which, narrator_check=_narrator_check, node_modules=N
     nm = Path(node_modules) if node_modules else p.runtime / "node_modules"
     out.append(_item("node_modules", nm.is_dir() and any(nm.iterdir()) if nm.is_dir() else False, str(nm),
                      f"cd {p.runtime} && npm ci   (Remotion 4.0.350, from package-lock.json)"))
-    shells = glob.glob(str(p.playwright / "chromium_headless_shell-*" / "chrome-headless-shell-linux-*" / "chrome-headless-shell"))
-    out.append(_item("chromium", shells or os.environ.get("REEL_BROWSER"), shells[-1] if shells else "not found",
+    override = os.environ.get("REEL_BROWSER")
+    shells = find_browsers(p)
+    chosen = override if override else (shells[-1] if shells else "not found")
+    out.append(_item("chromium", Path(chosen).is_file() if (override or shells) else False, chosen,
                      f"install the Playwright chromium headless shell under {p.playwright}, or set REEL_BROWSER"))
     tracks = json.loads((REPO_REELS / "public" / "music" / "tracks.json").read_text())
-    absent = [t["file"] for t in tracks.values() if not (p.music_dir / t["file"]).is_file()]
+    absent = [t["file"] for t in tracks.values()
+              if not (p.music_dir / t["file"]).is_file() or (p.music_dir / t["file"]).stat().st_size == 0]
     out.append(_item("music", not absent, "all tracks present" if not absent else "missing: " + ", ".join(absent),
                      f"copy {', '.join(absent) or 'the tracks'} into {p.music_dir} (the licensed files are not in git; tracks.json lists them)"))
     logo_path = Path(logo) if logo else p.runtime / "public" / "brand" / "imagotipo-h.svg"
@@ -111,6 +120,8 @@ def sync_runtime(runtime):
             shutil.rmtree(dst)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
+    for d in MERGED_DIRS:
+        shutil.copytree(REPO_REELS / d, runtime / d, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
     voice_src = REPO_REELS.parent / "voice"
     if voice_src.is_dir():       # in a checkout the voice configuration lives next to reels/, not inside it
         shutil.copytree(voice_src, runtime / "voice", dirs_exist_ok=True)
