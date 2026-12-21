@@ -175,7 +175,8 @@ chunk_limit() { sed -n "/^    $1:/,/^    [a-z]/p" "$MANAGED" | grep -o 'max_text
 for prov in mycelia-voice piper-es; do
   limit="$(chunk_limit "$prov")"
   check "$prov declares max_text_length" test -n "$limit"
-  check "$prov chunks are at most 900 characters" test "${limit:-99999}" -le 900
+  case "$prov" in mycelia-voice) ceiling=600 ;; *) ceiling=900 ;; esac
+  check "$prov chunks are at most $ceiling characters" test "${limit:-99999}" -le "$ceiling"
 done
 
 echo
