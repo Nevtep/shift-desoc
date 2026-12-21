@@ -55,7 +55,7 @@ Residual (accepted at b8242691, withdrawn by the correction below): a decoy modu
 - T2 (S4, S6, S7) inline — rules for ShiftGovernor, ShiftAccessManager and Safe, pending AccessManager re-checked at later registrations. Status: done, b8242691.
 - T3 (S1, S8, S9, S7) inline — drop claims; catch-up of past logs at a registration that counts; live and reindex give the same rows. Status: done, b8242691.
 - T4 inline — README and log. Status: done, b8242691.
-- T6 (S1, S4, S7, S8, S9) inline — second correction batch D-A, D-B (Design 11–13). Status: done, see L10–L12.
+- T6 (S1, S4, S7, S8, S9) inline — second correction batch D-A, D-B (Design 11–13). Status: done, 5f388d45 (see L10–L12).
 - T5 (S1, S4, S7, S8, S9) inline — correction batch C1–C8 of the independent verifier and code review (Design 6–10), docs EN/ES checklist. Status: done, 4c085cfa (see L7–L9).
 
 T1-T3 share `src/discovery/registration.ts` and one test file; no intermediate state passes the old tests without the catch-up, so they land as one work unit.
