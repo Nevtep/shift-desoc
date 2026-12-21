@@ -1,0 +1,31 @@
+# SHI-372 Instagram Meta API phase 1: token health, read media and insights, 24 h / 72 h / 7 d / 30 d tracking
+
+## Objective
+A read-only adapter for @shiftdesoc that proves who the token is, reads media and insights and fills the existing analytics store at four windows, never turning a missing value into a zero.
+
+## Spec
+- S1 `check`: type, application, scopes against the five required, `expires_at` (0 = does not expire), `days_left`, `data_access_expires_at`, the account from `granular_scopes`; exit 1 naming each problem; never prints the token or the app secret.
+- S2 `media` and `insights`: reel metrics `reach, views, likes, comments, shares, saved, ig_reels_avg_watch_time`, feed metrics without the last; a metric Meta does not return is `null` and listed; a returned 0 stays 0; if Meta refuses the set, each metric is asked alone; watch time ms to s.
+- S3 `track`: the 24h, 72h and 7d windows of the store plus `30d` (`_best_snapshot` prefers the latest); a window is never overwritten; a snapshot records its source (`insights`) and the unavailable metrics; unmatched posts are reported.
+- S4 secret: only `META_ACCESS_TOKEN` (and optional `META_APP_ID`, `META_APP_SECRET`) from the environment or `$HERMES_HOME/.env`; refuses to run without it, naming the variable; the token travels in an `Authorization` header (the one exception is Meta's `debug_token` call, which takes `input_token`); error messages are redacted.
+- S5 read only: `Meta.request` refuses non-GET; the source contains no publish, comment or message endpoint.
+
+## Non-goals
+Publishing, scheduling, replies, any change to the Facebook links, a cron for `track`, anything that writes to Instagram.
+
+## Tasks
+- T1 (S1 to S5): `tests/instagram_meta_test.py` first (21 tests, red: the adapter did not exist), then `scripts/shift-instagram-meta.py`.
+- T2 (S3): `30d` window and `unavailable` in `shift-social-analytics.py`; the existing analytics suite stays green.
+- T3 (S4): `docs/instagram-meta.md` with the install procedure that never passes through chat.
+
+## Checks
+`python3 -m unittest hermes-bootstrap/tests/instagram_meta_test.py`; `bash hermes-bootstrap/tests/social-analytics.test.sh`.
+
+## Open questions
+1. Add a cron for `track` once the first real `check` passes? Not added: it would change operational automations.
+2. Install `META_APP_ID` and `META_APP_SECRET` for the stronger check, or keep the token self-inspection?
+
+## Log
+- 2026-12-21: official documentation read (Unified Login, content publishing, insights, refresh); adapter and tests written red first; 3 test mistakes and one real bug found (the store rejects `None`, so `track` passes only returned metrics). Not run against Meta: no token on the server.
+
+Risk: medium. New external credential; read only; fails closed without the variable.
