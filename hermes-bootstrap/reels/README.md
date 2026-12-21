@@ -45,8 +45,7 @@ vuelve a renderizar los dañados como imágenes sueltas y los empalma. Si quedan
 
 ## Instalación
 
-`npm install` en esta carpeta (Remotion 4.0.350). Requiere `ffmpeg` y el Chromium de Playwright en
-`/opt/hermes/.playwright` (o `REEL_BROWSER=/ruta/a/chrome-headless-shell`).
+`python3 scripts/reels_env.py sync` copia el código de este repositorio al directorio de ejecución (`/opt/data/shift-reels`; los specs, la música, el calendario y `node_modules` no se tocan). Después `python3 scripts/reels_env.py prepare` revisa ffmpeg, node, `node_modules` (`npm ci`, Remotion 4.0.350), el Chromium de Playwright (o `REEL_BROWSER`), las pistas de música (no están en git), el logo oficial, faster-whisper, ECAPA y el narrador, e imprime el arreglo exacto de cada faltante. Todas las rutas fuera de git se declaran en `scripts/reels_env.py`; ningún otro script nombra una ruta de datos (lo verifica `tests/reels_env_test.py`). Se cambia el directorio de datos con `SHIFT_DATA_DIR`.
 
 
 ## Apertura variable y logo final

@@ -334,7 +334,8 @@ def scene_timings_from_sentences(spec, sentences, audio_s):
 
 def recognise(wav_path):
     """Words with times, from the local faster-whisper model (no external service)."""
-    sys.path.insert(0, "/opt/data/lazy-packages")
+    import reels_env
+    reels_env.use_lazy_packages()
     from faster_whisper import WhisperModel
     model = WhisperModel("small", device="cpu", compute_type="int8")
     segments, _ = model.transcribe(str(wav_path), language="es", word_timestamps=True)

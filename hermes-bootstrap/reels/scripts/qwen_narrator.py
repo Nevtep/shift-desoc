@@ -22,7 +22,10 @@ import wave
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CONFIG_PATH = Path(os.environ.get("SHIFT_NARRATOR_CONFIG", HERE.parents[1] / "voice" / "narrator-D.json"))
+# the configuration travels with the code: <reels>/voice in an installed runtime, hermes-bootstrap/voice in the repo
+_CONFIG_NEXT_TO_CODE = HERE.parent / "voice" / "narrator-D.json"
+CONFIG_PATH = Path(os.environ.get("SHIFT_NARRATOR_CONFIG", _CONFIG_NEXT_TO_CODE if _CONFIG_NEXT_TO_CODE.is_file()
+                                  else HERE.parents[1] / "voice" / "narrator-D.json"))
 
 
 class NarratorError(RuntimeError):
