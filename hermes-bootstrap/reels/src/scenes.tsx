@@ -313,3 +313,17 @@ export const StepVisual: React.FC<{visual?: Visual; dur: number; note?: string}>
   if (visual.type === 'bars') return <BarsVisual v={visual} dur={dur} />;
   return <Points v={visual} dur={dur} />;
 };
+
+// Subtitulos: solo texto, sin barras, lineas ni fondos decorativos. Van abajo, dentro de los margenes.
+export const Subtitles: React.FC<{cues: {text: string; start: number; end: number}[]}> = ({cues}) => {
+  const frame = useCurrentFrame();
+  const t = frame / 30;
+  const cue = cues.find((c) => t >= c.start && t < c.end);
+  if (!cue) return null;
+  const k = Math.min(1, (t - cue.start) / 0.12, (cue.end - t) / 0.12);
+  return (
+    <div style={{position: 'absolute', left: 90, width: 900, bottom: 250, textAlign: 'center', opacity: Math.max(0, k)}}>
+      <span style={{fontFamily: SANS, fontWeight: 600, fontSize: 46, lineHeight: 1.28, color: C.charcoal}}>{cue.text}</span>
+    </div>
+  );
+};

@@ -28,4 +28,8 @@ export type Spec = {
   logoSec?: number;
   // musica opcional: pista de public/music (o 'auto'), ventana y volumen
   music?: string | {track: string; startSec?: number; lufs?: number};
+  // narracion: un texto por escena; la voz se genera de corrido y las escenas siguen su duracion real
+  narration?: {intro: string; steps: string[]; outro: string};
+  // subtitulos con tiempos en segundos del reel (los escribe make_reel.py desde el audio real)
+  subtitles?: {text: string; start: number; end: number}[];
 };

@@ -12,6 +12,8 @@ El render completo tarda ~10 a 15 min: correrlo en segundo plano (nohup) y revis
 import argparse, glob, json, os, re, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import narration  # noqa: E402  (voz, tiempos, subtitulos y mezcla)
 FPS = 30
 BANNED = ['\u2014', '\u2013']  # raya y semirraya: prohibidas por el Brand Kit y por Diseño
 
@@ -63,6 +65,16 @@ def validate(spec, base):
         errs.append('intro.style debe ser auto o uno de: ' + ', '.join(INTRO_STYLES))
     if len(spec.get('intro', {}).get('headline', '')) > 60:
         errs.append('intro.headline supera 60 caracteres')
+    nar = spec.get('narration')
+    if nar is not None:
+        if not isinstance(nar, dict) or not nar.get('intro') or not nar.get('outro') or not isinstance(nar.get('steps'), list):
+            errs.append('narration necesita intro, steps (lista) y outro')
+        elif len(nar['steps']) != len(steps):
+            errs.append(f"narration.steps tiene {len(nar['steps'])} textos y el reel {len(steps)} pasos: uno por paso")
+        else:
+            for p_, t_ in [('narration.intro', nar['intro']), ('narration.outro', nar['outro'])] + [(f'narration.steps[{i}]', t) for i, t in enumerate(nar['steps'])]:
+                if re.search(r'\b(vos|querés|podés|tenés|sabés|contanos|mirá|fijate|acordate)\b', t_, re.I):
+                    errs.append(f'{p_}: voseo; el Brand Kit pide español neutro con tú ({t_[:40]!r})')
     mu = spec.get('music')
     if mu:
         name = mu if isinstance(mu, str) else mu.get('track', 'auto')
@@ -169,6 +181,7 @@ def main():
     ap.add_argument('--concurrency', type=int, default=4)
     ap.add_argument('--preview', help='lista de cuadros separados por coma; renderiza PNG sueltos')
     ap.add_argument('--validate-only', action='store_true')
+    ap.add_argument('--narrate', action='store_true', help='genera la voz (identidad C, perfil reels_narrative), ajusta escenas y subtitulos al audio real y la mezcla con la musica')
     ap.add_argument('--intro-style', choices=INTRO_STYLES, help='fuerza el estilo de apertura (si no, el de spec.intro.style o rotacion auto)')
     a = ap.parse_args()
 
@@ -191,6 +204,22 @@ def main():
     os.makedirs(out, exist_ok=True)
     log = os.path.join(out, 'render.log')
     open(log, 'w').close()
+
+    narr = None
+    if a.narrate:
+        if not spec.get('narration'):
+            die('--narrate pide un campo narration en el spec')
+        narr = narration.narrate(spec, out, state_path=os.path.join(out, 'state.json'))
+        if narr['status'] != 'ok':
+            print('needs_human:', narr.get('error'), file=sys.stderr)
+            die('needs_human: la narracion fallo y no se usa otra voz; ver ' + os.path.join(out, 'narration.json'))
+        tj = json.load(open(os.path.join(out, 'timings.json')))
+        narration.apply_timings(spec, tj['scenes'])
+        spec['subtitles'] = [c for s_ in tj['sentences'] for c in narration.split_cue(s_)]
+        for c in spec['subtitles']:
+            c['start'] = round(c['start'] + narration.LEAD_S, 3)
+            c['end'] = round(c['end'] + narration.LEAD_S, 3)
+        print(f"narracion ok: {narr['audio_s']:.1f} s, escenas ajustadas al audio")
 
     # preparar assets
     asset_dir = os.path.join(ROOT, 'public', 'reels', slug)
@@ -245,7 +274,21 @@ def main():
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', raw, '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-vf', vf, '-color_range', 'tv', '-an', '-movflags', '+faststart', final], check=True)
     n2, bad2 = dark_frames(final)
     mu = resolve_music(spec)
-    if mu:
+    if narr and mu:
+        tmp = os.path.join(out, 'reel_silent.mp4')
+        os.replace(final, tmp)
+        try:
+            narration.mix(tmp, os.path.join(out, 'narration.wav'), mu['path'], final, music_start=mu['start'])  # narration.mix: voz primero, musica bajo la voz
+        except narration.NarrationError as e:
+            os.replace(tmp, final)
+            die('needs_human: la mezcla fallo: ' + str(e))
+        os.remove(tmp)
+    elif narr:
+        tmp = os.path.join(out, 'reel_silent.mp4')
+        os.replace(final, tmp)
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', tmp, '-i', os.path.join(out, 'narration.wav'), '-af', 'adelay=%d:all=1,loudnorm=I=-16:TP=-2:LRA=7' % int(narration.LEAD_S * 1000), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-shortest', '-movflags', '+faststart', final], check=True)
+        os.remove(tmp)
+    elif mu:
         tmp = os.path.join(out, 'reel_silent.mp4')
         os.replace(final, tmp)
         mix_music(tmp, mu, final)

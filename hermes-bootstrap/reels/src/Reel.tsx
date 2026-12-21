@@ -2,7 +2,7 @@ import React from 'react';
 import {AbsoluteFill, Sequence, useCurrentFrame} from 'remotion';
 import {Background, kickAt, Mycelium, SceneBackdrops, SeedPulse, Signal} from './network';
 import {IntroLayer, type IntroStyle} from './intro';
-import {EndCard, IntroText, OutroText, StepText, StepVisual} from './scenes';
+import {EndCard, IntroText, OutroText, StepText, StepVisual, Subtitles} from './scenes';
 import {buildTimeline} from './timeline';
 import {seg} from './lib';
 import type {Spec} from './types';
@@ -55,6 +55,11 @@ export const Reel: React.FC<{spec: Spec; assetBase: string}> = ({spec, assetBase
         })}
         <Signal scenes={tl.scenes} />
       </div>
+      {spec.subtitles && spec.subtitles.length ? (
+        <Sequence from={0} durationInFrames={logo.from}>
+          <Subtitles cues={spec.subtitles} />
+        </Sequence>
+      ) : null}
       {tl.scenes.map((s, i) =>
         s.kind === 'outro' ? (
           <Sequence key={i} from={s.from} durationInFrames={s.dur}>
