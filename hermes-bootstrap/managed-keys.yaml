@@ -68,6 +68,10 @@ tts:
       command: /opt/data/scripts/shift-mycelia-voice-say.sh {input_path} {output_path}
       output_format: ogg
       voice_compatible: true
+      # Hermes splits a long reply into chunks of at most this many characters. ZONOS3 needs about 0.068 s per
+      # character once warm (64 s for 960), plus 12 s on a cold start, and the oral adaptation can expand digits
+      # and abbreviations up to 2x before synthesis: 600 keeps a chunk near 40 s warm and 52 s cold (SHI-371)
+      max_text_length: 600
       # the say script gives the voice 85 s (+5) and Piper 60 s (+5) after it: 155 s, 25 s of margin inside this timeout
       timeout: 180
     piper-es:
@@ -77,6 +81,8 @@ tts:
       command: SHIFT_PIPER_DIR=/opt/data/piper /opt/data/scripts/shift-piper-say.sh {input_path} {output_path}
       output_format: ogg
       voice_compatible: true
+      # Piper reads about 960 characters in 41 s on this host; a 2160 character chunk hit its 60 s limit (SHI-371)
+      max_text_length: 900
       timeout: 90
 # Pin local transcription: an existing cloud selection (e.g. openai) would
 # otherwise keep sending voice notes to an external service.
