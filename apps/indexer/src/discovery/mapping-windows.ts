@@ -20,6 +20,8 @@ type WindowInput = {
   startBlock?: bigint;
   /** The id of the window when it is not this event's: a registration proven later keeps the id of its registration. */
   windowId?: string;
+  /** How the registration counts (src/discovery/module-proof.ts). */
+  proof?: "proven" | "kept" | "pending";
 };
 
 const newWindow = (id: string, chainId: number, input: WindowInput) => ({
@@ -34,6 +36,7 @@ const newWindow = (id: string, chainId: number, input: WindowInput) => ({
   activeToLogIndex: null,
   discoveredAt: input.timestamp,
   closedAt: null,
+  proof: input.proof ?? null,
 });
 
 /** The registry gave a role of a community to a contract. Changes only windows of that role in that community. */

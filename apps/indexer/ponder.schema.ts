@@ -966,6 +966,8 @@ export const emitterMappingWindows = schema.table("emitter_mapping_windows", (t)
   activeToLogIndex: t.integer(),
   discoveredAt: t.timestamp({ withTimezone: true }).notNull(),
   closedAt: t.timestamp({ withTimezone: true }),
+  /** How the registration counts (SHI-359): `proven` by state of that community, `kept` (proves nothing), null before. */
+  proof: t.text(),
 }));
 
 export const emitterMappingActive = schema.table("emitter_mapping_active", (t) => ({

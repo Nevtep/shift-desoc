@@ -30,7 +30,7 @@ const logOf = (contract: string, eventName: string, args: Record<string, unknown
  * `deliver: false` is a log that Ponder does not give to the handlers: live indexing does not know the contract yet.
  * A reindex gives it. Both are on the chain, where `eth_getLogs` finds them.
  */
-type Options = { raw?: boolean; emitter?: string; deliver?: boolean; logIndex?: number };
+type Options = { raw?: boolean; emitter?: string; deliver?: boolean; logIndex?: number; /** in the block of the previous log */ sameBlock?: boolean };
 
 /** The selector the deploy restricts to MEMBERSHIP_TOKEN_MINTER_ROLE on the membership token. */
 export const MINT_SELECTOR = toFunctionSelector("mint(address,uint256,string)");
@@ -106,7 +106,10 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
         const [{ address, fromBlock, toBlock }] = params;
         // The node's limit of blocks per eth_getLogs, as src/rpc/get-logs-range-limit.ts rejects it before the node does
         if (client.maxLogRange && Number(toBlock) - Number(fromBlock) >= client.maxLogRange) throw Object.assign(new Error(`Max range: ${client.maxLogRange}`), { details: `Max range: ${client.maxLogRange}` });
-        return logs.filter((log) => log.address === String(address).toLowerCase() && log.blockNumber >= Number(fromBlock) && log.blockNumber <= Number(toBlock)).map((log) => log.rpc);
+        const found = logs.filter((log) => log.address === String(address).toLowerCase() && log.blockNumber >= Number(fromBlock) && log.blockNumber <= Number(toBlock)).map((log) => log.rpc);
+        // A node that refuses too many results, in its own words (Infura: -32005)
+        if (client.maxLogs && found.length > client.maxLogs) throw Object.assign(new Error(`query returned more than ${client.maxLogs} results`), { code: -32005 });
+        return found;
       }
       if (method === "eth_getBlockByNumber") {
         const number = Number(params[0]);
@@ -122,9 +125,9 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
     await emit(name, event, { db: store[mode], network: { name: "test", chainId: 31337 }, contracts: { CommunityRegistry: { address: REGISTRY } }, client: chainClient });
     if (mode === "historical") await store.historical.flush();
   };
-  const send = async (name: string, args: Record<string, unknown>, { raw = false, emitter = MODULE, deliver: delivered = true, logIndex = 0 }: Options = {}) => {
+  const send = async (name: string, args: Record<string, unknown>, { raw = false, emitter = MODULE, deliver: delivered = true, logIndex = 0, sameBlock = false }: Options = {}) => {
     const [contract, eventName] = name.split(":") as [string, string];
-    block += 1;
+    if (!sameBlock) block += 1;
     const { args: decoded, data, topics } = logOf(contract, eventName, args, raw);
     const transactionHash = toHex(block, { size: 32 });
     const address = emitter.toLowerCase();

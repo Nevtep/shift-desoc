@@ -14,7 +14,8 @@ import { moduleKeys } from "./module-keys";
  *   as before, and only from its registration.
  * - `refused`: it says it is of another community. The registration is ignored.
  * - `pending`: nothing proves it yet. It is checked again at the next registration of the community that counts, and
- *   at each `TargetFunctionRoleUpdated` of the contract (an AccessManager whose roles are wired after its registration).
+ *   at each `TargetFunctionRoleUpdated` of the contract (an AccessManager whose roles are wired after its registration),
+ *   and at each `ChangedGuard` or `GuardSet` (a Safe without its guard yet).
  *
  * Reads are made at the block of the event. A read the contract refuses (revert, no such function, no code) is its
  * answer; any other failure is no answer and is thrown, so Ponder reads the event again.
@@ -104,15 +105,19 @@ const proveGovernor = async (context: any, address: string, communityId: number)
   return ofCommunity(await communityOf(context, token.value), communityId) ?? "kept";
 };
 
-/** Safe: its guard is a TreasuryPolicyGuard of the community that guards this very Safe. */
+/**
+ * Safe: its guard is a TreasuryPolicyGuard of the community that guards this very Safe. Until it has one, nothing proves
+ * whose Safe it is, and the first community to register it must not take it: the registration waits, and is checked
+ * again at the `ChangedGuard` of the Safe and the `GuardSet` of the community's TreasuryAdapter.
+ */
 const proveSafe = async (context: any, address: string, communityId: number): Promise<Proof> => {
   const slot = (await context.client.getStorageAt({ address: getAddress(address), slot: GUARD_STORAGE_SLOT })) as string | undefined;
   const guard = slot && /^0x[0-9a-f]{64}$/i.test(slot) ? `0x${slot.slice(-40)}` : ZERO;
-  if (sameAddress(guard, ZERO)) return "kept"; // no guard yet: as before
+  if (sameAddress(guard, ZERO)) return "pending";
   const said = ofCommunity(await communityOf(context, guard), communityId);
-  if (said !== "proven") return said ?? "kept"; // a guard that is not of Shift says nothing
+  if (said !== "proven") return said ?? "pending"; // a guard that is not of Shift says nothing
   const guarded = await read(context, guard, "safe");
-  if ("refused" in guarded) return "kept";
+  if ("refused" in guarded) return "pending";
   return sameAddress(guarded.value, address) ? "proven" : "refused";
 };
 

@@ -7418,6 +7418,7 @@ type emitterMappingWindows {
   activeToLogIndex: Int
   discoveredAt: String!
   closedAt: String
+  proof: String
 }
 
 type emitterMappingWindowsPage {
@@ -7527,6 +7528,16 @@ input emitterMappingWindowsFilter {
   closedAt_ends_with: String
   closedAt_not_starts_with: String
   closedAt_not_ends_with: String
+  proof: String
+  proof_not: String
+  proof_in: [String]
+  proof_not_in: [String]
+  proof_contains: String
+  proof_not_contains: String
+  proof_starts_with: String
+  proof_ends_with: String
+  proof_not_starts_with: String
+  proof_not_ends_with: String
 }
 
 type emitterMappingActive {

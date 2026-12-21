@@ -14,6 +14,7 @@ import {
   emitterMappingActive,
   treasurySpends,
 } from "../../ponder.schema";
+import { checkPendingOfCommunity, checkPendingOfEmitter } from "../discovery/registration";
 import { writeUnmappedEmitterTelemetry } from "../discovery/unmapped-emitter-telemetry";
 import { parseCommunityId, parsePage, serialize, toDate } from "./api-utils";
 import { recordTreasuryInflow } from "./safe-inflows";
@@ -206,9 +207,10 @@ ponder.on("Safe:RemovedOwner", ({ event, context }) =>
 ponder.on("Safe:ChangedThreshold", ({ event, context }) =>
   applySafe(event, context, { kind: "thresholdChanged", threshold: BigInt(event.args.threshold) }, "threshold_changed", undefined, String(event.args.threshold))
 );
-ponder.on("Safe:ChangedGuard", ({ event, context }) =>
-  applySafe(event, context, { kind: "guardChanged", guard: String(event.args.guard) }, "guard_changed", String(event.args.guard))
-);
+ponder.on("Safe:ChangedGuard", async ({ event, context }) => {
+  await applySafe(event, context, { kind: "guardChanged", guard: String(event.args.guard) }, "guard_changed", String(event.args.guard));
+  await checkPendingOfEmitter(context, event); // the guard may prove a registration of the Safe that waited (SHI-359)
+});
 ponder.on("Safe:ChangedModuleGuard", ({ event, context }) =>
   applySafe(event, context, { kind: "moduleGuardChanged", moduleGuard: String(event.args.moduleGuard) }, "module_guard_changed", String(event.args.moduleGuard))
 );
@@ -340,6 +342,7 @@ const guardCommunity = async (context: any, event: any, eventName: string): Prom
 ponder.on("TreasuryAdapter:GuardSet", async ({ event, context }) => {
   const resolved = await resolveExpectedModule(context, event, "TreasuryAdapter");
   if (!resolved) return;
+  checkPendingOfCommunity(context, event, resolved.communityId); // the Safe of the community may be proven now (SHI-359)
   const row = await loadSafeRow(context.db, resolved.communityId);
   const next = reduceSafe(row ? rowToSafe(row) : null, { kind: "policyGuardSet", guard: String(event.args.guard), communityId: resolved.communityId });
   await saveSafe(context, next, event);

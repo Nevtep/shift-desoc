@@ -34,11 +34,16 @@ const ignore = async (context: any, input: Registration, reason: string, extra: 
   await applyModuleAddressUpdate(context, { ...input, newAddress: ZERO });
 };
 
-/** The community other than this one for which the contract counts now. One contract speaks for one community. */
+/**
+ * The other community that proved this contract is its own and holds it now. Only a proof blocks: a registration that
+ * proves nothing (`kept`) gives no right over the contract, so several communities may keep it, and an event goes to
+ * the one it names (src/discovery/resolve-community-from-emitter.ts).
+ */
 const otherHolder = async (context: any, input: Registration) => {
   if (input.moduleKey === moduleKeys.PARAM_CONTROLLER) return undefined; // shared by every community
   const windows = await windowsOfEmitter(context.db, input.newAddress.toLowerCase(), input.blockNumber);
-  return windows.find((window) => window.activeToBlock == null && Number(window.communityId) !== input.communityId)?.communityId;
+  return windows.find((window) => window.activeToBlock == null && window.proof === "proven" && Number(window.communityId) !== input.communityId)
+    ?.communityId;
 };
 
 /**
@@ -80,7 +85,7 @@ const confirm = async (context: any, event: any, input: Registration, proof: Pro
     // The Safe is set up before its registration: its registration reads its state (SHI-247)
     if (input.moduleKey === moduleKeys.TREASURY_VAULT) await projectTreasurySafeRegistered(context, event, { communityId: input.communityId, safe: input.newAddress });
   }
-  await applyModuleAddressUpdate(context, { ...input, startBlock });
+  await applyModuleAddressUpdate(context, { ...input, startBlock, proof: proof === "proven" ? "proven" : "kept" });
   context.later(async (saved: any) => {
     await deliverPastEvents(saved, past);
     await checkPending(saved, event, [input.communityId]);
@@ -88,7 +93,7 @@ const confirm = async (context: any, event: any, input: Registration, proof: Pro
 };
 
 /** Registrations of these communities that waited for a proof: some may be proven now, at the current event. */
-const checkPending = async (context: any, event: any, communityIds: number[]) => {
+export const checkPending = async (context: any, event: any, communityIds: number[]) => {
   for (const communityId of communityIds) {
     for (const pending of await pendingWindowsOf(context.db, communityId)) {
       const [, chainId, txHash, logIndex] = String(pending.id).split(":");
@@ -114,7 +119,10 @@ const checkPending = async (context: any, event: any, communityIds: number[]) =>
   }
 };
 
-/** `TargetFunctionRoleUpdated`: an AccessManager restricted a function, which may prove a registration that waited. */
+/**
+ * An event of the contract that may prove one of its registrations that waited: an AccessManager restricted a function
+ * (`TargetFunctionRoleUpdated`), a Safe got its guard (`ChangedGuard`).
+ */
 export const checkPendingOfEmitter = async (context: any, event: any) => {
   const communities = await pendingCommunitiesOf(context.db, String(event.log.address));
   if (communities.length > 0) context.later((saved: any) => checkPending(saved, event, communities));
@@ -127,8 +135,12 @@ export const applyRegistration = async (context: any, event: any, input: Registr
   if (proof === "refused") return ignore(context, input, "the contract is of another community");
   if (proof === "pending") {
     await applyModuleAddressUpdate(context, { ...input, newAddress: ZERO }); // the role of the community is replaced all the same
-    await recordPending(context, input);
+    await recordPending(context, { ...input, proof: "pending" });
     return;
   }
   await confirm(context, event, input, proof);
 };
+
+/** `GuardSet` of a TreasuryAdapter: the Safe of its community may be proven now. */
+export const checkPendingOfCommunity = (context: any, event: any, communityId: number) =>
+  context.later((saved: any) => checkPending(saved, event, [communityId]));

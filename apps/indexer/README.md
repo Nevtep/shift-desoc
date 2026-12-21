@@ -20,9 +20,10 @@ Ponder-based indexer for Shift contracts writing to Postgres and exposing GraphQ
 - `COMMUNITY_REGISTRY_START_BLOCK`: replay/backfill start block for registry lifecycle events. Use the deploy block of the
   registry. An earlier block only costs time: the catch-up of a new module searches its code from this block, and below
   the registry every module counts as without code (`src/rpc/empty-answers.ts` refuses empty answers there).
-- `INDEXER_CATCH_UP_MAX_BLOCKS` (default 1,000,000) and `INDEXER_CATCH_UP_MAX_LOGS` (default 10,000): the most the catch-up
-  of one registration reads. Past either, it reads nothing, the contract counts from its registration, and an
-  `unmapped_emitter_alerts` row (`catch-up skipped: ...`) says so.
+- `INDEXER_CATCH_UP_MAX_BLOCKS` (default 129,600, three days of Base): the catch-up reads a contract only when it got its
+  code at most this many blocks before its registration. Otherwise it reads nothing, the contract counts from its
+  registration, and an `unmapped_emitter_alerts` row (`catch-up skipped: ...`) says so. Logs are not counted: a stranger
+  who fills the past of a module with events must not erase it.
 - `PONDER_NETWORK`: a network name of `config/networks.json`. Unset, it is `base_sepolia`; an unknown name stops the start. Each indexer reads one network, so give each network its own database.
 - The RPC variable of that network, also named in `config/networks.json` (`RPC_BASE_SEPOLIA`, `RPC_ARBITRUM_SEPOLIA`...). Without it, the public endpoint is used. The start stops when the RPC answers for another chain, or does not answer.
 
@@ -117,9 +118,9 @@ Known gaps:
 
 - A draft with options has empty actions: `DraftCreated` carries only the hash of the options, and `getDraft` does not give
   them. They arrive in `multiChoiceBundles` of the proposal when the draft is escalated.
-- The registration of a Safe without a guard, of a governor whose `token()` reverts, of the timelock or of a module
-  without `communityId()` (older deployments) proves nothing: the first community that registers it keeps it, as before,
-  from its registration on (no catch-up).
+- The registration of a governor whose `token()` reverts, of the timelock or of a module without `communityId()` (older
+  deployments) proves nothing: every community that registers it keeps it (`proof` `kept`), from its registration on (no
+  catch-up), and an event goes to the community it names, else to the first registration.
 - `unmapped_emitter_alerts` can differ between a reindex and live indexing: a reindex reports the early events it ignores.
 
 ### Who a contract belongs to (SHI-359)
@@ -136,12 +137,16 @@ community, read at the block of the registration (`src/discovery/module-proof.ts
   get that. The deploy wires the roles after the registration, so the registration waits as `pending:` and is checked
   again at every later registration of the community and at every `TargetFunctionRoleUpdated` of the AccessManager; it
   counts from the event that proves it.
-- Safe: its guard is a TreasuryPolicyGuard of the community whose `safe()` is that Safe.
+- Safe: its guard is a TreasuryPolicyGuard of the community whose `safe()` is that Safe. Until it has its guard (the
+  wizard registers the Safe first) the registration waits as `pending:` and is checked again at the Safe's
+  `ChangedGuard` and at the `GuardSet` of the community's TreasuryAdapter, so a stranger who registers it first gets
+  nothing.
 - InvestorApproval and JuryRandomness are not registry modules: they count only when a module of the community announces
   them, and those modules prove their community.
 - A read that the contract refuses is its answer; any other failure stops the indexer, which reads the event again.
-- One contract counts for one community at a time (the ParamController excepted): a registration of a contract that
-  counts for another community is ignored. A registration that is ignored, refused or pending still ends the previous
+- A contract that proved its community (`proof` `proven` in `emitter_mapping_windows`) is never taken by another one: a
+  registration of it by another community is ignored. One that proves nothing gives no right over it (the ParamController
+  is shared). A registration that is ignored, refused or pending still ends the previous
   contract of that role, as the registry says.
 
 Events of a contract before its registration are never believed. When a contract that proved its community (not one
@@ -150,8 +155,10 @@ that is only kept) counts for the first time, in any community and role, its log
 each at its own block (`src/discovery/catch-up.ts`). Live indexing never receives them and a reindex ignores them, so
 both give the same rows. A contract that counted before is never read again: its logs were indexed then. The ParamController
 is read once, at its first registration; the Safe is left out (its registration reads its state). `eth_getLogs` is asked
-in ranges below `PONDER_RPC_MAX_BLOCK_RANGE`, smaller again when the node answers `Max range: N`, with one
-`eth_getBlockByNumber` per block with logs. Any other node failure stops the indexer, which reads the event again.
+in ranges below `PONDER_RPC_MAX_BLOCK_RANGE`, with one `eth_getBlockByNumber` per block with logs. A range the node
+refuses (`Max range: N`, too many results, too large, in any wording) is split in half down to one block; if the node
+refuses even one block, the contract is not read and an alert says so. A node that is down, times out or rate limits
+stops the indexer, which reads the event again.
 
 ## Compatibility Checks
 

@@ -289,16 +289,55 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
     });
 
-    test("more logs than the limit: nothing of them is read, an alert says so, and the indexer goes on", async () => {
-      vi.stubEnv("INDEXER_CATCH_UP_MAX_LOGS", "1");
+    test("a node that refuses too many results, in other words than a range: it asks for less, and no log is lost", async () => {
+      vi.stubEnv("INDEXER_CATCH_UP_MAX_LOGS", "2"); // the limit of logs is gone: a stranger who fills the past of a module erases nothing
+      ({ store, chain } = await newChain({ maxLogs: 2 }));
+      chain.deploy(MODULE, { communityId: 1n });
+      for (const id of [1n, 2n, 3n, 4n, 5n]) await request(chain, id, { deliver: false });
+      await chain.register("requestHub", 1n, MODULE);
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([1, 2, 3, 4, 5]);
+      expect(await store.rows(unmappedEmitterAlerts)).toEqual([]);
+      vi.unstubAllEnvs();
+    });
+
+    test("a node that refuses even the logs of one block: no catch-up, an alert, and the indexer goes on", async () => {
+      ({ store, chain } = await newChain({ maxLogs: 1 }));
       chain.deploy(MODULE, { communityId: 1n });
       await request(chain, 1n, { deliver: false });
-      await request(chain, 2n, { deliver: false });
+      await chain.send("RequestHub:RequestCreated", { requestId: 2n, communityId: 1n, author: ALICE, title: "t", cid: "ipfs://t", tags: [] }, { deliver: false, logIndex: 1, sameBlock: true });
       await chain.register("requestHub", 1n, MODULE);
       await request(chain, 3n);
       expect((await requestsOf()).map(([, id]) => id)).toEqual([3]);
-      expect(await store.rows(unmappedEmitterAlerts)).toContainEqual(expect.objectContaining({ emitterAddress: MODULE, eventName: "catch-up skipped: more than 1 logs" }));
+      expect(await store.rows(unmappedEmitterAlerts)).toContainEqual(
+        expect.objectContaining({ emitterAddress: MODULE, eventName: "catch-up skipped: the node refuses the logs of one block" })
+      );
+    });
+
+    test("a contract deployed longer ago than the limit: not read, an alert says so, and the indexer goes on", async () => {
+      vi.stubEnv("INDEXER_CATCH_UP_MAX_BLOCKS", "100");
+      chain.deploy(MODULE, { communityId: 1n });
+      await request(chain, 1n, { deliver: false });
+      chain.mine(200);
+      await chain.register("requestHub", 1n, MODULE);
+      await request(chain, 2n);
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([2]);
+      expect(chain.calls.get("eth_getLogs")).toBeUndefined();
+      expect(await store.rows(unmappedEmitterAlerts)).toContainEqual(expect.objectContaining({ emitterAddress: MODULE, eventName: "catch-up skipped: more than 100 blocks" }));
       vi.unstubAllEnvs();
+    });
+
+    test("the default limit is three days of Base (129,600 blocks)", async () => {
+      const NEXT = "0x00000000000000000000000000000000000000ab";
+      chain.deploy(MODULE, { communityId: 1n });
+      await request(chain, 1n, { deliver: false });
+      chain.mine(129_500);
+      await chain.register("requestHub", 1n, MODULE); // within three days: read
+      chain.deploy(NEXT, { communityId: 1n });
+      await request(chain, 2n, { emitter: NEXT, deliver: false });
+      chain.mine(129_700);
+      await chain.register("requestHub", 1n, NEXT, MODULE); // past them: not read
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
+      expect(await store.rows(unmappedEmitterAlerts)).toContainEqual(expect.objectContaining({ emitterAddress: NEXT, eventName: "catch-up skipped: more than 129600 blocks" }));
     });
 
     test("a contract that proves nothing (first community keeps it) is not caught up", async () => {
@@ -311,14 +350,60 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       expect(chain.calls.get("eth_getLogs")).toBeUndefined();
     });
 
-    test("a second community never takes a contract that another community holds", async () => {
+    test("a contract that proves nothing gives no right over it: each community that registers it keeps it", async () => {
       const OLD = "0x00000000000000000000000000000000000000d1";
       chain.deploy(OLD);
       await chain.register("requestHub", 2n, OLD);
       await chain.register("requestHub", 1n, OLD);
-      await request(chain, 1n, { emitter: OLD });
-      expect((await store.rows(emitterMappingWindows)).map((window) => window.communityId)).toEqual([2]);
-      expect((await requestsOf()).map(([communityId]) => communityId)).toEqual([2]);
+      await request(chain, 1n, { emitter: OLD }); // it names community 1
+      await request(chain, 2n, { emitter: OLD, communityId: 2n });
+      expect((await store.rows(emitterMappingWindows)).map((window) => [window.communityId, window.proof]).sort()).toEqual([[1, "kept"], [2, "kept"]]);
+      expect((await requestsOf()).map(([communityId, id]) => [communityId, id])).toEqual([[1, 1], [2, 2]]);
+    });
+
+    test("a contract that proved its community is never taken by another one", async () => {
+      chain.deploy(MANAGER);
+      chain.deploy(TOKEN, { communityId: 1n, authority: MANAGER });
+      await chain.wire(MANAGER, TOKEN, { deliver: false });
+      await chain.register("membershipToken", 1n, TOKEN);
+      await chain.register("accessManager", 1n, MANAGER);
+      await chain.register("membershipToken", 2n, TOKEN); // refused: it says community 1
+      await chain.register("accessManager", 2n, MANAGER);
+      await chain.register("timelock", 2n, MANAGER); // a key that proves nothing: it would be kept, but community 1 proved it
+      await roleGranted();
+      const windows = (await store.rows(emitterMappingWindows)).filter((window) => String(window.id).startsWith("open:"));
+      expect(windows.map((window) => [window.communityId, window.emitterAddress, window.proof]).sort()).toEqual([[1, TOKEN, "proven"], [1, MANAGER, "proven"]]);
+      expect((await store.rows(communityRoles)).map((row) => row.communityId)).toEqual([1]);
+    });
+
+    test("a stranger who registers a Safe before it has its guard does not take it", async () => {
+      readContract.mockImplementation(async ({ functionName }: any) => (functionName === "getOwners" ? [ALICE] : functionName === "getThreshold" ? 1n : [[], ZERO]));
+      getStorageAt.mockResolvedValue(`0x${"0".repeat(64)}`);
+      const safe = chain.deploy(SAFE);
+      await chain.register("treasuryVault", 2n, SAFE); // the stranger, first
+      await chain.register("treasuryVault", 1n, SAFE);
+      expect(await store.rows(treasurySafeAddresses)).toEqual([]);
+      chain.deploy(GUARD, { communityId: 1n, safe: SAFE });
+      safe.guard = GUARD; // the deploy installs the guard of community 1
+      await chain.send("Safe:ChangedGuard", { guard: GUARD }, { emitter: SAFE });
+      expect(await store.rows(treasurySafeAddresses)).toEqual([{ safe: SAFE, communityId: 1 }]);
+      expect((await store.rows(emitterMappingWindows)).filter((window) => String(window.id).startsWith("open:")).map((window) => window.communityId)).toEqual([1]);
+      await chain.register("treasuryVault", 2n, SAFE); // and again, now that it has its guard
+      expect(await store.rows(treasurySafeAddresses)).toEqual([{ safe: SAFE, communityId: 1 }]);
+    });
+
+    test("a Safe registered before its guard counts once the adapter of its community sets the guard", async () => {
+      readContract.mockImplementation(async ({ functionName }: any) => (functionName === "getOwners" ? [ALICE] : functionName === "getThreshold" ? 1n : [[], ZERO]));
+      getStorageAt.mockResolvedValue(`0x${"0".repeat(64)}`);
+      const ADAPTER = "0x00000000000000000000000000000000000000c5";
+      chain.deploy(ADAPTER, { communityId: 1n });
+      await chain.register("treasuryAdapter", 1n, ADAPTER);
+      const safe = chain.deploy(SAFE);
+      await chain.register("treasuryVault", 1n, SAFE);
+      chain.deploy(GUARD, { communityId: 1n, safe: SAFE });
+      safe.guard = GUARD;
+      await chain.send("TreasuryAdapter:GuardSet", { communityId: 1n, guard: GUARD }, { emitter: ADAPTER });
+      expect(await store.rows(treasurySafeAddresses)).toEqual([{ safe: SAFE, communityId: 1 }]);
     });
 
     test("a module registered again, or under another role, is not read again", async () => {
