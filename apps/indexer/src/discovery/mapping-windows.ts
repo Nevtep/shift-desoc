@@ -18,6 +18,8 @@ type WindowInput = {
   timestamp: Date;
   /** Where the window starts when it is not the registration: the block where the contract got its code (catch-up). */
   startBlock?: bigint;
+  /** The id of the window when it is not this event's: a registration proven later keeps the id of its registration. */
+  windowId?: string;
 };
 
 const newWindow = (id: string, chainId: number, input: WindowInput) => ({
@@ -41,7 +43,7 @@ export const applyModuleAddressUpdate = async ({ db, network: { chainId } }: DbC
   const newAddress = input.newAddress.toLowerCase();
 
   const ofOldAddress = oldAddress === ZERO_ADDRESS ? [] : await windowsOfEmitter(db, oldAddress, input.blockNumber);
-  const ownWindow = openWindowId(chainId, input.txHash, input.logIndex); // open already when the event is indexed again
+  const ownWindow = input.windowId ?? openWindowId(chainId, input.txHash, input.logIndex); // open already when the event is indexed again
   const replaced = ofOldAddress.filter(
     (window) => window.id !== ownWindow && window.activeToBlock == null && window.communityId === communityId && window.moduleKey === moduleKey
   );

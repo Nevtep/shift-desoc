@@ -2,19 +2,23 @@ import { createClient, custom } from "viem";
 import { readContract as readWithViem } from "viem/actions";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import * as tables from "../../ponder.schema";
 import {
   communityRoles,
   emitterMappingActive,
   emitterMappingWindows,
+  paramChanges,
   proposals,
   requests,
   treasurySafeAddresses,
+  unmappedEmitterAlerts,
   verifierEvents,
 } from "../../ponder.schema";
 import { ALICE, MODULE, ZERO, createChain } from "../support/chain-events";
 import { createRealStore } from "../support/real-store";
 
 import "../../src/index";
+import "../../src/params/param-handlers";
 import "../../src/roles/role-handlers";
 import "../../src/verifiers/roster-handlers";
 
@@ -55,10 +59,10 @@ const nodeFailure = (request: unknown) => {
 describe.each(["realtime", "historical"] as const)("%s", (mode) => {
   let store: Awaited<ReturnType<typeof createRealStore>>;
   let chain: ReturnType<typeof createChain>;
-  const newChain = async () => {
+  const newChain = async (options: Record<string, unknown> = {}) => {
     const created = await createRealStore();
     stores.push(created);
-    return { store: created, chain: createChain(created, mode, { readContract, getStorageAt }) };
+    return { store: created, chain: createChain(created, mode, { readContract, getStorageAt, ...options }) };
   };
   beforeEach(async () => {
     ({ store, chain } = await newChain());
@@ -126,7 +130,9 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       await roleGranted();
       expect(await store.rows(communityRoles)).toEqual([]);
       await chain.register("accessManager", 1n, MANAGER);
-      await chain.register("requestHub", 1n, MODULE); // the module that names it, later in the same batch
+      await chain.register("membershipToken", 1n, MODULE); // the module that names it, later in the same batch
+      expect(await store.rows(communityRoles)).toEqual([]); // a module that names it is not enough: anyone can deploy one
+      await chain.wire(MANAGER, MODULE); // the role wiring after the registration, which only its admin can do
       expect((await store.rows(communityRoles)).map((row) => row.communityId)).toEqual([1]);
       expect(await windowsOf(2)).toEqual([]);
     });
@@ -208,6 +214,7 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
     for (const [name, address] of [["accessManager", MANAGER], ["membershipToken", TOKEN], ["governor", GOVERNOR], ["requestHub", MODULE]] as const) {
       await chain.register(name, 1n, address);
     }
+    await chain.wire(MANAGER, TOKEN); // wireCommunityRoles runs after the registration
     await request(chain, 2n);
     await proposal(1n);
     expect((await requestsOf()).map(([communityId, id]) => [communityId, id])).toEqual([[1, 1], [1, 2]]);
@@ -215,22 +222,172 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
     expect((await store.rows(proposals)).map((row) => row.communityId)).toEqual([1]);
   });
 
-  test("a reindex gives the same rows as live indexing (acceptance 3)", async () => {
+  /** Every table but the alerts, in one order. */
+  const dataOf = async (of: Awaited<ReturnType<typeof createRealStore>>) => {
+    const out: Record<string, string[]> = {};
+    for (const [name, table] of Object.entries(tables as Record<string, any>)) {
+      const isTable = Object.values(table ?? {}).some((column: any) => column?.columnType);
+      if (!isTable || name === "unmappedEmitterAlerts") continue;
+      out[name] = (await of.rows(table)).map((row) => JSON.stringify(row, (_k, v) => (typeof v === "bigint" ? `${v}n` : v))).sort();
+    }
+    return out;
+  };
+
+  test("a reindex gives the same rows as live indexing, in every table (acceptance 3)", async () => {
+    const PARAMS = "0x00000000000000000000000000000000000000cc";
     const run = async (reindex: boolean) => {
       const { store: of, chain: on } = await newChain();
+      readContract.mockImplementation(async ({ functionName }: any) => (functionName === "paramController" ? PARAMS : undefined));
+      on.deploy(PARAMS);
+      on.deploy(MANAGER);
+      await on.send("ShiftAccessManager:RoleGranted", { roleId: 7n, account: ALICE, delay: 0, since: 0, newMember: true }, { emitter: MANAGER, deliver: reindex });
+      on.deploy(TOKEN, { communityId: 1n, authority: MANAGER });
       on.deploy(MODULE, { communityId: 1n });
+      await on.send("ParamController:UintParamSet", { communityId: 1n, key: `0x${"11".repeat(32)}`, value: 5n }, { emitter: PARAMS, deliver: reindex });
       await request(on, 1n, { title: "early", deliver: reindex });
       await request(on, 7n, { title: "fake", emitter: HOSTILE, deliver: reindex });
       await closeRequest(on, 1n, { deliver: reindex });
+      await on.wire(MANAGER, TOKEN, { deliver: reindex });
+      await on.register("accessManager", 1n, MANAGER);
+      await on.register("membershipToken", 1n, TOKEN);
+      await on.register("paramController", 1n, PARAMS);
       await on.register("requestHub", 1n, MODULE);
       await request(on, 2n);
-      return { requests: await requestsOf(of), windows: await of.rows(emitterMappingWindows), active: await of.rows(emitterMappingActive) };
+      return { store: of, data: await dataOf(of) };
     };
     const live = await run(false);
-    expect(live.requests).toEqual([
+    expect(await requestsOf(live.store)).toEqual([
       [1, 1, "ipfs://early", "ARCHIVED"],
       [1, 2, "ipfs://t", "OPEN_DEBATE"],
     ]);
-    expect(await run(true)).toEqual(live);
+    expect(live.data.paramChanges).toHaveLength(1);
+    expect(live.data.communityRoles).toHaveLength(1);
+    expect((await run(true)).data).toEqual(live.data);
+  });
+
+  describe("the catch-up (correction of the verifier and the review)", () => {
+    test("a node that allows fewer blocks per eth_getLogs than the catch-up spans: it reads it in parts", async () => {
+      ({ store, chain } = await newChain({ maxLogRange: 450 }));
+      chain.deploy(MODULE, { communityId: 1n });
+      await request(chain, 1n, { deliver: false });
+      chain.mine(2_000);
+      await request(chain, 2n, { deliver: false });
+      await chain.register("requestHub", 1n, MODULE);
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([1, 2]);
+      expect(chain.calls.get("eth_getBlockByNumber")).toBe(2); // one for each block with logs, none for each log
+      expect(chain.calls.get("eth_getTransactionByHash")).toBeUndefined();
+    });
+
+    test.each(["eth_getLogs", "eth_getBlockByNumber"])("a node that fails on %s: the registration waits for it", async (method) => {
+      chain.deploy(MODULE, { communityId: 1n });
+      await request(chain, 1n, { deliver: false });
+      chain.fail(method);
+      await expect(chain.register("requestHub", 1n, MODULE)).rejects.toThrow("Internal error");
+      expect(await store.rows(emitterMappingWindows)).toEqual([]);
+      chain.recover();
+      await chain.replay();
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
+    });
+
+    test("more logs than the limit: nothing of them is read, an alert says so, and the indexer goes on", async () => {
+      vi.stubEnv("INDEXER_CATCH_UP_MAX_LOGS", "1");
+      chain.deploy(MODULE, { communityId: 1n });
+      await request(chain, 1n, { deliver: false });
+      await request(chain, 2n, { deliver: false });
+      await chain.register("requestHub", 1n, MODULE);
+      await request(chain, 3n);
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([3]);
+      expect(await store.rows(unmappedEmitterAlerts)).toContainEqual(expect.objectContaining({ emitterAddress: MODULE, eventName: "catch-up skipped: more than 1 logs" }));
+      vi.unstubAllEnvs();
+    });
+
+    test("a contract that proves nothing (first community keeps it) is not caught up", async () => {
+      const OLD = "0x00000000000000000000000000000000000000d1";
+      chain.deploy(OLD);
+      await request(chain, 1n, { emitter: OLD, deliver: false });
+      await chain.register("requestHub", 1n, OLD);
+      await request(chain, 2n, { emitter: OLD });
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([2]);
+      expect(chain.calls.get("eth_getLogs")).toBeUndefined();
+    });
+
+    test("a second community never takes a contract that another community holds", async () => {
+      const OLD = "0x00000000000000000000000000000000000000d1";
+      chain.deploy(OLD);
+      await chain.register("requestHub", 2n, OLD);
+      await chain.register("requestHub", 1n, OLD);
+      await request(chain, 1n, { emitter: OLD });
+      expect((await store.rows(emitterMappingWindows)).map((window) => window.communityId)).toEqual([2]);
+      expect((await requestsOf()).map(([communityId]) => communityId)).toEqual([2]);
+    });
+
+    test("a module registered again, or under another role, is not read again", async () => {
+      const NEXT = "0x00000000000000000000000000000000000000ab";
+      chain.deploy(MODULE, { communityId: 1n });
+      chain.deploy(NEXT, { communityId: 1n });
+      await request(chain, 1n, { deliver: false });
+      await chain.register("requestHub", 1n, MODULE);
+      await chain.register("requestHub", 1n, NEXT, MODULE);
+      await chain.register("requestHub", 1n, MODULE, NEXT);
+      await chain.register("draftsManager", 1n, MODULE);
+      await request(chain, 2n);
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([1, 2]);
+      expect(chain.calls.get("eth_getLogs")).toBe(2); // MODULE once, NEXT once
+      expect(console.error).not.toHaveBeenCalled();
+    });
+
+    test("a refused registration still replaces the previous module of the community", async () => {
+      const FOREIGN = "0x00000000000000000000000000000000000000ab";
+      chain.deploy(MODULE, { communityId: 1n });
+      chain.deploy(FOREIGN, { communityId: 2n });
+      await chain.register("requestHub", 1n, MODULE);
+      await chain.register("requestHub", 1n, FOREIGN, MODULE);
+      expect(await store.rows(emitterMappingActive)).toEqual([]);
+      expect((await windowsOf(1)).map((window) => window.activeToBlock)).toEqual([expect.any(BigInt)]);
+    });
+
+    test("an AccessManager proven later counts from the event that proves it", async () => {
+      chain.deploy(MANAGER);
+      chain.deploy(MODULE, { communityId: 1n, authority: MANAGER });
+      const registration = await chain.register("accessManager", 1n, MANAGER, ZERO, { logIndex: 5 });
+      await chain.register("membershipToken", 1n, MODULE);
+      expect(await store.rows(emitterMappingActive)).not.toContainEqual(expect.objectContaining({ emitterAddress: MANAGER }));
+      const proof = await chain.wire(MANAGER, MODULE, { logIndex: 2 });
+      expect(await store.rows(emitterMappingActive)).toContainEqual(
+        expect.objectContaining({ emitterAddress: MANAGER, communityId: 1, activeFromBlock: proof.block.number, activeFromLogIndex: 2 })
+      );
+      expect(await windowsOf(1)).toContainEqual(expect.objectContaining({ id: `open:31337:${registration.transaction.hash}:5`, emitterAddress: MANAGER }));
+    });
+
+    test("the role wiring before the registration proves the AccessManager at once", async () => {
+      chain.deploy(MANAGER);
+      chain.deploy(TOKEN, { communityId: 1n, authority: MANAGER });
+      await roleGranted(false);
+      await chain.wire(MANAGER, TOKEN, { deliver: false });
+      await chain.register("membershipToken", 1n, TOKEN);
+      await chain.register("accessManager", 1n, MANAGER);
+      expect((await store.rows(communityRoles)).map((row) => row.communityId)).toEqual([1]);
+    });
+
+    test("a ParamController is caught up once, at its first registration", async () => {
+      const PARAMS = "0x00000000000000000000000000000000000000cc";
+      readContract.mockImplementation(async ({ functionName }: any) => (functionName === "paramController" ? PARAMS : undefined));
+      chain.deploy(PARAMS);
+      await chain.send("ParamController:UintParamSet", { communityId: 1n, key: `0x${"11".repeat(32)}`, value: 5n }, { emitter: PARAMS, deliver: false });
+      await chain.register("paramController", 1n, PARAMS);
+      await chain.register("paramController", 2n, PARAMS);
+      expect(await store.rows(paramChanges)).toEqual([expect.objectContaining({ communityId: 1, value: "5" })]);
+      expect(chain.calls.get("eth_getLogs")).toBe(1);
+    });
+
+    test("a start block before the registry is harmless: the code is not searched below the registry", async () => {
+      vi.stubEnv("COMMUNITY_REGISTRY_START_BLOCK", "1");
+      ({ store, chain } = await newChain({ registryAt: 90 }));
+      chain.deploy(MODULE, { communityId: 1n });
+      await request(chain, 1n, { deliver: false });
+      await chain.register("requestHub", 1n, MODULE);
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
+      vi.unstubAllEnvs();
+    });
   });
 });

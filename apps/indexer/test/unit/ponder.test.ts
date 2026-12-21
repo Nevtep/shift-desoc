@@ -4,6 +4,7 @@ import { expect, test, vi } from "vitest";
 
 import { requests, treasurySafeAddresses } from "../../ponder.schema";
 import { ponder } from "../../src/ponder";
+import { InconsistentEvent } from "../../src/store/event-rows";
 import { createFakeDb, fakeEvent } from "../support/fake-indexing-db";
 import { emit } from "../support/ponder-stub";
 
@@ -93,4 +94,20 @@ test("SQL cannot write, nor read a table the same event wrote", async () => {
     await rows.insert(SAFES).values({ safe: "a", communityId: 1 });
     expect(() => rows.sql.select().from(SAFES)).toThrow("after a write of the same event");
   }, db);
+});
+
+test("work left for after the event runs once its rows are saved, and its failure is not a skip of the event (SHI-359)", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const db = createFakeDb();
+  ponder.on("RequestHub:RequestCreated", async ({ context }: any) => {
+    await context.db.insert(SAFES).values({ safe: "a", communityId: 1 });
+    context.later(async () => {
+      expect(db.__rows(SAFES)).toEqual([{ safe: "a", communityId: 1 }]);
+      throw new InconsistentEvent("a past log that cannot be applied");
+    });
+  });
+  await expect(emit("RequestHub:RequestCreated", fakeEvent({}), { db })).rejects.toThrow("a past log that cannot be applied");
+  expect(logged).not.toHaveBeenCalled(); // the event was applied: it is not logged as skipped
+  expect(db.__rows(SAFES)).toEqual([{ safe: "a", communityId: 1 }]);
+  logged.mockRestore();
 });

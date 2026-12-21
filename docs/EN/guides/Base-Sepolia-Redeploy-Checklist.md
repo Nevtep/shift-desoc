@@ -107,7 +107,7 @@ The one-liner `pnpm deploy:base-sepolia` runs the four scripts back to back. Run
 rm deployments/base_sepolia.json deployments/latest.json
 ```
 
-(Alternative: keep the files and export `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` for step 3.1. Then `startBlock` keeps the old, lower value, so the indexer replays more blocks than needed.)
+(Alternative: keep the files and export `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` for step 3.1. Then `startBlock` keeps the old, lower value: set `START_BLOCK` and the indexer's `COMMUNITY_REGISTRY_START_BLOCK` to the block of the new registry instead (the block of its deploy transaction). The old value does no harm, but the indexer replays more blocks than needed.)
 
 **3.1 Shared infra** (9 transactions, about 13.6M gas)
 

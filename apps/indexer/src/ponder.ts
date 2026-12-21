@@ -82,10 +82,10 @@ const isWrongEvent = (error: unknown) => error instanceof InconsistentEvent || i
 type Job = (context: any) => Promise<void>;
 
 /**
- * Runs `step` as one event: its rows wait in memory and are saved together, then the jobs it left with `context.later`
- * run, in order, after those rows are in the store (where SQL reads see them).
+ * Runs `step` as one event: its rows wait in memory and are saved together. Returns the jobs it left with
+ * `context.later`, to run after those rows are in the store (where SQL reads see them).
  */
-const asOneEvent = async (name: string, context: any, step: (context: any) => Promise<void>) => {
+const asOneEvent = async (name: string, context: any, step: (context: any) => Promise<void>): Promise<Job[]> => {
   const { rows, save } = holdRows(context.db);
   const later: Job[] = [];
   await step({
@@ -95,8 +95,18 @@ const asOneEvent = async (name: string, context: any, step: (context: any) => Pr
     later: (job: Job) => later.push(job),
   });
   await save();
-  for (const job of later) await job(context);
+  return later;
 };
+
+const skipped = (name: string, event: any, error: unknown, what = "event skipped: it cannot be applied") =>
+  console.error(`[indexer] ${what}`, {
+    event: name,
+    contract: event.log.address,
+    transaction: event.transaction.hash,
+    logIndex: event.log.logIndex,
+    block: String(event.block.number),
+    reason: (error as Error).message,
+  });
 
 const handlers = new Map<string, (input: { event: any; context: any }) => Promise<void>>();
 
@@ -108,27 +118,36 @@ export const deliverPastEvent = async (name: string, event: any, context: any) =
 /** Whether some handler takes `name`. */
 export const hasHandler = (name: string) => handlers.has(name);
 
-/** Work after the rows of the current event are saved, as one more event (src/discovery/catch-up.ts). */
-export const asSavedStep = (name: string, context: any, step: (context: any) => Promise<void>) => asOneEvent(name, context, step);
+/**
+ * Work after the rows of the current event are saved, as one more event with its own skip: the rows of the event stay
+ * saved whatever it does (src/discovery/registration.ts). Its own jobs run after it.
+ */
+export const asSavedStep = async (name: string, context: any, step: (context: any) => Promise<void>, event?: any) => {
+  let later: Job[];
+  try {
+    later = await asOneEvent(name, context, step);
+  } catch (error) {
+    if (!event || !isWrongEvent(error)) throw error;
+    return skipped(name, event, error, "step after the event skipped: it cannot be applied");
+  }
+  for (const job of later) await job(context);
+};
 
 export const ponder: typeof registry = Object.assign(Object.create(registry), {
   on: (name: string, handler: (input: any) => unknown) => {
     const run = async ({ event, context }: any) => {
+      let later: Job[];
       try {
-        await asOneEvent(name, context, async (inner) => {
+        later = await asOneEvent(name, context, async (inner) => {
           await handler({ event: event && { ...event, args: withoutNulls(event.args) }, context: inner });
         });
       } catch (error) {
         if (!event || !isWrongEvent(error)) throw error;
-        console.error("[indexer] event skipped: it cannot be applied", {
-          event: name,
-          contract: event.log.address,
-          transaction: event.transaction.hash,
-          logIndex: event.log.logIndex,
-          block: String(event.block.number),
-          reason: (error as Error).message,
-        });
+        return skipped(name, event, error);
       }
+      // Outside the skip: the rows of the event are saved, and each job handles its own failures (asSavedStep,
+      // deliverPastEvent). A failure of the node stops the indexer, which reads the event again.
+      for (const job of later) await job(context);
     };
     handlers.set(name, run);
     return (registry as any).on(name, run);

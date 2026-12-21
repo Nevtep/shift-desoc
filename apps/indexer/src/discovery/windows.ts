@@ -14,10 +14,20 @@ const isOpenWindow = (window: Partial<Pick<Window, "id">>) => window.id == null 
 export const isOpenAt = (window: Pick<Window, "activeToBlock">, blockNumber: bigint) =>
   window.activeToBlock == null || BigInt(window.activeToBlock) >= blockNumber;
 
+/** The first registration first; two that start at the same point (a catch-up starts at the code block) by their id. */
+const inOrder = (a: Window, b: Window) =>
+  BigInt(a.activeFromBlock) === BigInt(b.activeFromBlock)
+    ? a.activeFromLogIndex === b.activeFromLogIndex
+      ? String(a.id).localeCompare(String(b.id))
+      : Number(a.activeFromLogIndex) - Number(b.activeFromLogIndex)
+    : BigInt(a.activeFromBlock) < BigInt(b.activeFromBlock)
+      ? -1
+      : 1;
+
 /** Every registration of a contract that counts, up to a block, the first one first. Unit tests give them without a database. */
 export const windowsOfEmitter = async (db: any, emitter: string, blockNumber: bigint): Promise<Window[]> => {
   if (typeof db.__getEmitterWindows === "function") {
-    return [...(db.__getEmitterWindows(emitter) ?? [])].filter((window) => isOpenWindow(window) && BigInt(window.activeFromBlock) <= blockNumber);
+    return [...(db.__getEmitterWindows(emitter) ?? [])].filter((window) => isOpenWindow(window) && BigInt(window.activeFromBlock) <= blockNumber).sort(inOrder);
   }
   return db.sql
     .select()
@@ -29,7 +39,27 @@ export const windowsOfEmitter = async (db: any, emitter: string, blockNumber: bi
         like(emitterMappingWindows.id, "open:%")
       )
     )
-    .orderBy(asc(emitterMappingWindows.activeFromBlock), asc(emitterMappingWindows.activeFromLogIndex));
+    .orderBy(asc(emitterMappingWindows.activeFromBlock), asc(emitterMappingWindows.activeFromLogIndex), asc(emitterMappingWindows.id));
+};
+
+/** Whether any registration of the contract ever counted, in any community: then its past logs were indexed already. */
+export const everCounted = async (db: any, emitter: string): Promise<boolean> => {
+  const rows = await db.sql
+    .select({ id: emitterMappingWindows.id })
+    .from(emitterMappingWindows)
+    .where(and(eq(emitterMappingWindows.emitterAddress, emitter.toLowerCase()), like(emitterMappingWindows.id, "open:%")))
+    .limit(1);
+  return rows.length > 0;
+};
+
+/** The communities whose registration of the contract waits for a proof, the first one first. */
+export const pendingCommunitiesOf = async (db: any, emitter: string): Promise<number[]> => {
+  const rows: Window[] = await db.sql
+    .select()
+    .from(emitterMappingWindows)
+    .where(and(eq(emitterMappingWindows.emitterAddress, emitter.toLowerCase()), isNull(emitterMappingWindows.activeToBlock), like(emitterMappingWindows.id, "pending:%")))
+    .orderBy(asc(emitterMappingWindows.activeFromBlock), asc(emitterMappingWindows.activeFromLogIndex), asc(emitterMappingWindows.id));
+  return [...new Set(rows.map((window) => Number(window.communityId)))];
 };
 
 /** The registrations of a community that wait for a proof, the first one first. */
@@ -40,5 +70,5 @@ export const pendingWindowsOf = async (db: any, communityId: number): Promise<Wi
     .select()
     .from(emitterMappingWindows)
     .where(and(eq(emitterMappingWindows.communityId, communityId), isNull(emitterMappingWindows.activeToBlock), like(emitterMappingWindows.id, "pending:%")))
-    .orderBy(asc(emitterMappingWindows.activeFromBlock), asc(emitterMappingWindows.activeFromLogIndex));
+    .orderBy(asc(emitterMappingWindows.activeFromBlock), asc(emitterMappingWindows.activeFromLogIndex), asc(emitterMappingWindows.id));
 };

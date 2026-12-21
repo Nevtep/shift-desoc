@@ -107,7 +107,7 @@ El comando único `pnpm deploy:base-sepolia` ejecuta los cuatro scripts seguidos
 rm deployments/base_sepolia.json deployments/latest.json
 ```
 
-(Alternativa: conserva los archivos y exporta `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` para el paso 3.1. Entonces `startBlock` conserva el valor viejo, más bajo, y el indexador reprocesa más bloques de los necesarios.)
+(Alternativa: conserva los archivos y exporta `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` para el paso 3.1. Entonces `startBlock` conserva el valor viejo, más bajo: usa como `START_BLOCK` y como `COMMUNITY_REGISTRY_START_BLOCK` del indexador el bloque del registro nuevo (el de su transacción de despliegue). El valor viejo no rompe nada, pero el indexador reprocesa más bloques de los necesarios.)
 
 **3.1 Infra compartida** (9 transacciones, unos 13,6 M de gas)
 

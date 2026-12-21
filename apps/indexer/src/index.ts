@@ -81,7 +81,7 @@ import {
 import { decodeAbiParameters, keccak256, parseAbi, parseAbiParameters, type Address, type Hex } from "viem";
 import { ponder } from "./ponder";
 import { contractModuleKeyAllowlists } from "./discovery/module-key-allowlists";
-import { applyRegistration } from "./discovery/registration";
+import { applyRegistration, checkPendingOfEmitter } from "./discovery/registration";
 import { normalizeModuleKey } from "./discovery/module-keys";
 import { resolveCommunityFromEmitter } from "./discovery/resolve-community-from-emitter";
 import { getEventMeta, resolveOrAlert } from "./discovery/resolve-or-alert";
@@ -838,6 +838,11 @@ ponder.on("CommunityRegistry:ModuleAddressUpdated", async ({ event, context }) =
     txHash: meta.txHash,
     timestamp: meta.timestamp,
   });
+});
+
+// An AccessManager whose roles are wired after its registration proves its community then (SHI-359)
+ponder.on("ShiftAccessManager:TargetFunctionRoleUpdated", async ({ event, context }) => {
+  await checkPendingOfEmitter(context, event);
 });
 
 ponder.on("RequestHub:RequestCreated", async ({ event, context }) => {
