@@ -73,10 +73,24 @@ def verify_assets(c):
     return True
 
 
+def local_model_path(c):
+    """The weights come from the local Hugging Face cache snapshot, so a run never needs the network."""
+    org, name = c["model"].split("/")
+    base = Path(c["environment"]["hf_home"]) / "hub" / f"models--{org}--{name}"
+    ref = base / "refs" / "main"
+    snaps = base / "snapshots"
+    if ref.is_file() and (snaps / ref.read_text().strip()).is_dir():
+        return snaps / ref.read_text().strip()
+    found = sorted(snaps.iterdir()) if snaps.is_dir() else []
+    if len(found) == 1:
+        return found[0]
+    raise NarratorError(f"model {c['model']} is not in the local cache at {base}")
+
+
 def build_command(c, text_path, out):
     r, e = c["runner"], c["environment"]
     return ["nice", "-n", str(r["nice"]), "taskset", "-c", r["cpus"], e["python"], str(HERE / "generate_d.py"),
-            "--config", c["_path"], "--text", str(text_path), "--out", str(out),
+            "--config", c["_path"], "--model", str(local_model_path(c)), "--text", str(text_path), "--out", str(out),
             "--seed", str(c["generation"]["seed"]), "--threads", str(r["threads"])]
 
 
@@ -155,6 +169,7 @@ def synthesize(text, output, c, command=None, available_mb=available_mb, verify=
         raise NarratorError("the text to narrate is empty")
     if verify:
         verify_assets(c)
+        local_model_path(c)
     fd = _acquire(c)
     proc = None
     started = time.time()

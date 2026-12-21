@@ -96,6 +96,44 @@ class LinesTest(unittest.TestCase):
         self.assertEqual(qn.sentence_lines("Hola. Nos vemos"), ["Hola.", "Nos vemos"])
 
 
+class ModelPathTest(unittest.TestCase):
+    def make_cache(self, root, revisions=("abc123",)):
+        base = Path(root) / "hub" / "models--Qwen--Qwen3-TTS-12Hz-1.7B-Base"
+        for r in revisions:
+            (base / "snapshots" / r).mkdir(parents=True)
+            (base / "snapshots" / r / "model.safetensors").write_bytes(b"x")
+        (base / "refs").mkdir(); (base / "refs" / "main").write_text(revisions[-1])
+        return base
+
+    def test_the_model_is_loaded_from_the_local_snapshot_never_from_the_network(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.make_cache(t)
+            c = cfg(t); c["environment"]["hf_home"] = t
+            p = qn.local_model_path(c)
+            self.assertTrue(str(p).endswith("snapshots/abc123"))
+
+    def test_the_snapshot_named_by_refs_main_is_used(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.make_cache(t, ("old111", "new222"))
+            c = cfg(t); c["environment"]["hf_home"] = t
+            self.assertTrue(str(qn.local_model_path(c)).endswith("new222"))
+
+    def test_a_missing_model_is_an_error_not_a_download(self):
+        with tempfile.TemporaryDirectory() as t:
+            c = cfg(t); c["environment"]["hf_home"] = t
+            with self.assertRaises(qn.NarratorError) as e:
+                qn.local_model_path(c)
+            self.assertIn("not in the local cache", str(e.exception))
+
+    def test_the_generator_gets_the_local_path(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.make_cache(t)
+            c = cfg(t); c["environment"]["hf_home"] = t
+            cmd = qn.build_command(c, Path("/x/t.txt"), Path("/x/o.wav"))
+            self.assertIn("--model", cmd)
+            self.assertTrue(cmd[cmd.index("--model") + 1].endswith("snapshots/abc123"))
+
+
 class AssetsTest(unittest.TestCase):
     def test_a_missing_reference_is_an_error_not_a_guess(self):
         with tempfile.TemporaryDirectory() as t:

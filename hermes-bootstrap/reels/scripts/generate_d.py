@@ -19,6 +19,7 @@ def main(argv):
     ap.add_argument("--config", required=True)
     ap.add_argument("--text", required=True, help="the sentences, one per line")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--model", required=True, help="local snapshot directory of the model")
     ap.add_argument("--seed", type=int, required=True)
     ap.add_argument("--threads", type=int, required=True)
     a = ap.parse_args(argv)
@@ -34,7 +35,7 @@ def main(argv):
 
     torch.set_num_threads(a.threads)
     t0 = time.time()
-    model = Qwen3TTSModel.from_pretrained(cfg["model"], device_map=g["device"], dtype=getattr(torch, g["dtype"]))
+    model = Qwen3TTSModel.from_pretrained(a.model, device_map=g["device"], dtype=getattr(torch, g["dtype"]))
     audio, sr = sf.read(ref["path"])
     prompt = model.create_voice_clone_prompt(ref_audio=(audio, sr), ref_text=ref_text, x_vector_only_mode=ref["x_vector_only_mode"])
     print(json.dumps({"event": "ready", "load_s": round(time.time() - t0, 1)}), flush=True)
