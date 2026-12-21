@@ -1,0 +1,228 @@
+"""Tests for the Qwen3 narrator (approved sample D): versioned configuration, the exact line format of D, and the
+isolated on-demand runner (mutual exclusion, timeout, memory watchdog, release, no silent substitution).
+
+    python3 -m unittest hermes-bootstrap/tests/reels_qwen_narrator_test.py
+
+No model is loaded: the generator process is replaced by tiny fake commands.
+"""
+import hashlib
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+HB = Path(__file__).resolve().parent.parent
+REELS = HB / "reels" / "scripts"
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+qn = load("qwen_narrator", REELS / "qwen_narrator.py")
+nar = load("narration", REELS / "narration.py")
+
+# The script and the lines of sample D, exactly as recorded in params-qwen.json (sha256 f3a57215... of D-Q2.wav).
+D_TEXT = ("¿Alguna vez te quedaste mirando la puerta del vecino, sin saber si tocar el timbre? Yo tampoco sabía. "
+          "Hasta que una tarde, alguien colgó un cartel en la plaza: se necesita una mano para plantar árboles. "
+          "Y vinieron todos. Marta trajo el agua, Julián las palas, y los chicos... los chicos trajeron las ganas. "
+          "No hubo jefe ni discurso. Alguien contó lo que hacía falta, y cada uno puso lo suyo. "
+          "Ahora, cuando pasás por la plaza, esa sombra tiene el nombre de todos. "
+          "Y esa noche, en la cuadra, una puerta quedó abierta. "
+          "¿Y si lo que estamos esperando ya empezó, en la casa de al lado?")
+D_LINES = [
+    "¿Alguna vez te quedaste mirando la puerta del vecino, sin saber si tocar el timbre?",
+    "Yo tampoco sabía.",
+    "Hasta que una tarde, alguien colgó un cartel en la plaza: se necesita una mano para plantar árboles.",
+    "Y vinieron todos.",
+    "Marta trajo el agua, Julián las palas, y los chicos... los chicos trajeron las ganas.",
+    "No hubo jefe ni discurso.",
+    "Alguien contó lo que hacía falta, y cada uno puso lo suyo.",
+    "Ahora, cuando pasás por la plaza, esa sombra tiene el nombre de todos.",
+    "Y esa noche, en la cuadra, una puerta quedó abierta.",
+    "¿Y si lo que estamos esperando ya empezó, en la casa de al lado?",
+]
+
+
+def cfg(tmp, **over):
+    c = qn.load_config()
+    c = json.loads(json.dumps(c))
+    c["runner"].update({"lock_path": str(Path(tmp) / "narrator.lock"), "log_path": str(Path(tmp) / "narrator.log")})
+    c["runner"].update(over)
+    return c
+
+
+class ConfigTest(unittest.TestCase):
+    def test_the_approved_configuration_is_versioned_with_every_parameter_of_d(self):
+        c = qn.load_config()
+        self.assertEqual(c["id"], "narrative-D")
+        self.assertEqual(c["version"], 1)
+        self.assertEqual(c["engine"], "qwen3-tts")
+        self.assertEqual(c["model"], "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
+        g = c["generation"]
+        self.assertEqual((g["seed"], g["temperature"], g["subtalker_temperature"], g["top_p"], g["language"]),
+                         (7, 0.7, 0.7, 0.95, "Spanish"))
+        self.assertEqual(g["line_format"], "one sentence per line, ellipsis kept inside its sentence, one inference")
+        self.assertEqual(c["reference"]["sha256"], "5b5f143f43e4ae7ef054f903ce65bbf0096b02df35b3f441c921a29052d8d95e")
+        self.assertEqual(c["approved_sample"]["sha256"], "f3a57215ba71b09189fd9e52bb835f040ae895597a3b4053ed8b67fcd95b5666")
+
+    def test_nothing_alters_speed_pitch_or_pauses(self):
+        g = qn.load_config()["generation"]
+        for k in ("speed", "pitch", "tempo", "pause", "atempo"):
+            self.assertNotIn(k, g)
+        self.assertTrue(qn.load_config()["post_processing"] == "none")
+
+
+class LinesTest(unittest.TestCase):
+    def test_lines_are_exactly_the_lines_of_sample_d(self):
+        self.assertEqual(qn.sentence_lines(D_TEXT), D_LINES)
+
+    def test_an_ellipsis_stays_inside_its_sentence(self):
+        self.assertEqual(qn.sentence_lines("Y los chicos... los chicos vinieron. Fin."),
+                         ["Y los chicos... los chicos vinieron.", "Fin."])
+
+    def test_a_question_and_an_exclamation_end_a_line(self):
+        self.assertEqual(qn.sentence_lines("¿Vienes? ¡Claro! Vamos."), ["¿Vienes?", "¡Claro!", "Vamos."])
+
+    def test_text_without_final_punctuation_keeps_its_last_words(self):
+        self.assertEqual(qn.sentence_lines("Hola. Nos vemos"), ["Hola.", "Nos vemos"])
+
+
+class AssetsTest(unittest.TestCase):
+    def test_a_missing_reference_is_an_error_not_a_guess(self):
+        with tempfile.TemporaryDirectory() as t:
+            c = cfg(t)
+            c["reference"]["path"] = str(Path(t) / "nope.wav")
+            with self.assertRaises(qn.NarratorError):
+                qn.verify_assets(c)
+
+    def test_a_reference_with_another_hash_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "ref.wav"; f.write_bytes(b"not the master")
+            c = cfg(t); c["reference"]["path"] = str(f)
+            with self.assertRaises(qn.NarratorError) as e:
+                qn.verify_assets(c)
+            self.assertIn("sha256", str(e.exception))
+
+
+FAKE_OK = "import sys,struct,wave,json;o=sys.argv[sys.argv.index('--out')+1];w=wave.open(o,'wb');w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(struct.pack('<h',100)*24000*3);w.close();print(json.dumps({'audio_s':3.0}))"
+
+
+def fake_cmd(code):
+    return lambda c, text_path, out: [sys.executable, "-c", code, "--out", str(out)]
+
+
+class RunnerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.t = self.tmp.name
+        self.out = Path(self.t) / "narration.wav"
+        self.mem = lambda: 9000
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_it(self, code, **over):
+        c = cfg(self.t, **over)
+        return qn.synthesize(D_TEXT, self.out, c, command=fake_cmd(code), available_mb=self.mem, verify=False, stop_zonos=lambda: None)
+
+    def test_success_returns_the_qwen3_provider_and_the_profile(self):
+        r = self.run_it(FAKE_OK)
+        self.assertEqual((r["provider"], r["profile"]), ("qwen3", "narrative-D"))
+        self.assertTrue(self.out.exists())
+        self.assertEqual(r["lines"], D_LINES)
+
+    def test_the_generator_receives_the_lines_one_per_line(self):
+        seen = Path(self.t) / "seen.txt"
+        code = FAKE_OK + ";import shutil;shutil.copy(sys.argv[sys.argv.index('--text')+1], %r)" % str(seen)
+        c = cfg(self.t)
+        qn.synthesize(D_TEXT, self.out, c, command=lambda c_, tp, o: [sys.executable, "-c", code, "--out", str(o), "--text", str(tp)],
+                      available_mb=self.mem, verify=False, stop_zonos=lambda: None)
+        self.assertEqual(seen.read_text(encoding="utf-8"), "\n".join(D_LINES))
+
+    def test_a_failing_generator_raises_and_never_substitutes_a_voice(self):
+        with self.assertRaises(qn.NarratorError):
+            self.run_it("import sys;sys.exit(3)")
+        self.assertFalse(self.out.exists())
+        self.assertIn("exit 3", Path(self.t, "narrator.log").read_text())
+
+    def test_a_generator_that_writes_nothing_is_an_error(self):
+        with self.assertRaises(qn.NarratorError):
+            self.run_it("print('done')")
+
+    def test_timeout_kills_the_generator_and_releases_the_lock(self):
+        t0 = time.time()
+        with self.assertRaises(qn.NarratorError) as e:
+            self.run_it("import time;time.sleep(60)", timeout_s=2)
+        self.assertLess(time.time() - t0, 15)
+        self.assertIn("timeout", str(e.exception))
+        self.run_it(FAKE_OK)                      # the lock is free again
+
+    def test_the_memory_watchdog_kills_only_the_generator(self):
+        low = iter([9000, 9000] + [300] * 50)
+        c = cfg(self.t, poll_s=0.2)
+        with self.assertRaises(qn.NarratorError) as e:
+            qn.synthesize(D_TEXT, self.out, c, command=fake_cmd("import time;time.sleep(60)"), available_mb=lambda: next(low),
+                          verify=False, stop_zonos=lambda: None)
+        self.assertIn("memory", str(e.exception))
+
+    def test_not_enough_free_memory_refuses_to_start(self):
+        self.mem = lambda: 2000
+        with self.assertRaises(qn.NarratorError) as e:
+            self.run_it(FAKE_OK)
+        self.assertIn("memory", str(e.exception))
+        self.assertFalse(self.out.exists())
+
+    def test_two_narrations_never_run_at_once(self):
+        import threading
+        results = []
+        def first():
+            try: self.run_it("import time;time.sleep(3)" + ";" + FAKE_OK, lock_wait_s=1)
+            except qn.NarratorError as e: results.append(str(e))
+        th = threading.Thread(target=first); th.start(); time.sleep(0.8)
+        with self.assertRaises(qn.NarratorError) as e:
+            self.run_it(FAKE_OK, lock_wait_s=0.5)
+        self.assertIn("busy", str(e.exception))
+        th.join()
+
+    def test_zonos_is_stopped_before_the_generator_starts(self):
+        order = []
+        c = cfg(self.t)
+        qn.synthesize(D_TEXT, self.out, c, command=lambda c_, tp, o: (order.append("cmd"), [sys.executable, "-c", FAKE_OK, "--out", str(o)])[1],
+                      available_mb=self.mem, verify=False, stop_zonos=lambda: order.append("stop"))
+        self.assertEqual(order, ["stop", "cmd"])
+
+    def test_the_command_is_low_priority_pinned_and_capped(self):
+        c = cfg(self.t)
+        cmd = qn.build_command(c, Path("/x/t.txt"), Path("/x/o.wav"))
+        self.assertEqual(cmd[0], "nice"); self.assertIn("taskset", cmd)
+        self.assertIn(c["runner"]["cpus"], cmd)
+        self.assertIn("--seed", cmd); self.assertEqual(cmd[cmd.index("--seed") + 1], "7")
+
+
+class NarrationIntegrationTest(unittest.TestCase):
+    def test_the_reel_narration_expects_the_qwen3_provider(self):
+        self.assertEqual(nar.EXPECTED_PROVIDER, "qwen3")
+        self.assertEqual(nar.PROFILE, "narrative-D")
+
+    def test_a_zonos_or_piper_voice_is_refused_for_reels(self):
+        for other in ("zonos3", "piper"):
+            with tempfile.TemporaryDirectory() as d:
+                def fake(text, out, profile, other=other):
+                    import wave
+                    w = wave.open(str(out), "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(b"\x01\x00" * 24000 * 5); w.close()
+                    return {"provider": other, "audio_s": 5.0}
+                r = nar.narrate({"slug": "x", "narration": {"intro": "Hola.", "steps": ["Uno."], "outro": "Fin."}}, Path(d), synthesize=fake,
+                                state_path=Path(d) / "s.json", recognise_words=lambda p: [])
+                self.assertEqual(r["status"], "needs_human"); self.assertIn("provider", r["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

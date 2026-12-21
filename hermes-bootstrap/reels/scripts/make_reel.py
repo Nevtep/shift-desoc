@@ -61,6 +61,24 @@ def reject_without_logo(final, out, logo_svg):
     return report
 
 
+# Public Shift communication is international Spanish of Latin American base: tuteo, no voseo, no local words.
+_REGIONAL = (r"vos|sos|querés|podés|tenés|sabés|pasás|acordás|decís|hacés|venís|contanos|mirá|fijate|acordate|hacé|decí|vení|sentate|"
+             r"cuadra|pibe|pibes|che|laburo|laburar|guita|bondi|quilombo|chabón|boludo|pochoclo|"
+             r"se necesita una mano|ponele|dale|re lindo|copado")
+
+
+def language_errors(nar):
+    """International Spanish for every narration: voseo and regionalisms are refused, whatever the mode."""
+    errs = []
+    parts = [('narration.intro', nar.get('intro', '')), ('narration.outro', nar.get('outro', ''))]
+    parts += [(f'narration.steps[{i}]', t) for i, t in enumerate(nar.get('steps') or [])]
+    for p_, t_ in parts:
+        m = re.search(r'(?<!\w)(' + _REGIONAL + r')(?!\w)', str(t_), re.I)
+        if m:
+            errs.append(f"{p_}: español internacional con tuteo, sin voseo ni regionalismos ({m.group(0)!r}); usa tú y vocabulario universal")
+    return errs
+
+
 def validate_story(spec, base):
     """Story mode: an original script told with narrated illustrations. No cards, lists or titles."""
     errs, warns = [], []
@@ -78,6 +96,8 @@ def validate_story(spec, base):
         first = re.split(r'(?<=[.?!])\s', nar['intro'].strip())[0]
         if len(first.split()) > 16:
             warns.append(f'el gancho es largo ({len(first.split())} palabras): debe caer en los primeros 2 segundos')
+    if isinstance(nar, dict):
+        errs += language_errors(nar)
     for i, st in enumerate([spec.get('intro', {})] + steps):
         name = 'intro' if i == 0 else f'steps[{i - 1}]'
         bd = st.get('backdrop')
@@ -121,9 +141,7 @@ def validate(spec, base):
         elif len(nar['steps']) != len(steps):
             errs.append(f"narration.steps tiene {len(nar['steps'])} textos y el reel {len(steps)} pasos: uno por paso")
         else:
-            for p_, t_ in [('narration.intro', nar['intro']), ('narration.outro', nar['outro'])] + [(f'narration.steps[{i}]', t) for i, t in enumerate(nar['steps'])]:
-                if re.search(r'\b(vos|querés|podés|tenés|sabés|contanos|mirá|fijate|acordate)\b', t_, re.I):
-                    errs.append(f'{p_}: voseo; el Brand Kit pide español neutro con tú ({t_[:40]!r})')
+            errs += language_errors(nar)
     mu = spec.get('music')
     if mu:
         name = mu if isinstance(mu, str) else mu.get('track', 'auto')

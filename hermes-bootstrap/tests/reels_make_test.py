@@ -56,7 +56,7 @@ class ValidationTest(unittest.TestCase):
 
     def test_narration_must_not_use_voseo(self):
         errs = self.errors(with_narration(outro="Contanos qué querés construir."))
-        self.assertTrue(any("voseo" in e for e in errs), errs)
+        self.assertTrue(any("español internacional" in e for e in errs), errs)
 
 
 class ComponentContractTest(unittest.TestCase):

@@ -256,12 +256,12 @@ class FailureTest(unittest.TestCase):
             d = Path(d)
             def fake(text, out, profile):
                 make_wav(out, 12.0)
-                return {"provider": "zonos3", "audio_s": 12.0}
+                return {"provider": "qwen3", "audio_s": 12.0}
             words = [(w, 0.5 + i * 0.25, 0.5 + i * 0.25 + 0.22) for i, w in enumerate(nar.full_text(SPEC).split())]
             result = nar.narrate(SPEC, d, synthesize=fake, state_path=d / "state.json", recognise_words=lambda p: words)
             self.assertEqual(result["status"], "ok")
             self.assertEqual(result["timing"], "recogniser")
-            self.assertEqual(result["provider"], "zonos3")
+            self.assertEqual(result["provider"], "qwen3")
             for f in ("narration.wav", "timings.json", "subtitles.srt"):
                 self.assertTrue((d / f).exists(), f)
 
@@ -289,7 +289,7 @@ class FailureTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             def fake(text, out, profile):
                 make_wav(out, 12.0)
-                return {"provider": "zonos3", "audio_s": 12.0}
+                return {"provider": "qwen3", "audio_s": 12.0}
             result = nar.narrate(SPEC, Path(d), synthesize=fake, state_path=Path(d) / "s.json", recognise_words=lambda p: [])
             self.assertEqual(result["status"], "needs_human")
             self.assertIn("recognised", result["error"])
