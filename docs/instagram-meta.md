@@ -26,7 +26,7 @@ The adapter refuses (exit 2, no call to Meta) when only one of the two is set, w
 
 Expected from `check`: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expiry and the days left. Any missing scope, an invalid or expired token, expired data access, a token that reaches no account, a list of accounts that cannot be read whole, more than one account (ambiguous, none is picked) or an account whose username is not `shiftdesoc` is named and the exit code is 1.
 
-Where the account comes from (`account_source`): Meta lists the account in `granular_scopes[].target_ids` of `debug_token`, but leaves that list out when the scope covers every asset shared with the app. Only then `check` asks `GET /me/assigned_instagram_accounts`. Both ways go through the same rules: exactly one account, read back by its id, with username `shiftdesoc`.
+Where the account comes from (`account_source`): Meta lists the account in `granular_scopes[].target_ids` of `debug_token`, but leaves that list out when the scope covers every asset shared with the app. Only then, and only for a valid token with `instagram_basic`, `check` asks `GET /me/assigned_instagram_accounts`. Both ways go through the same rules: exactly one account, read back by its id, with username `shiftdesoc`.
 
 Until the stack is updated the adapter fails closed: without the variable it refuses to run and names it.
 

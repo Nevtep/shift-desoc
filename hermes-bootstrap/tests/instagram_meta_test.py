@@ -595,6 +595,30 @@ class OmittedTargets(unittest.TestCase):
         r, _ = self.run_check(assigned("178414", paging={"next": "https://graph.facebook.com/next"}))
         self.assert_no_account(r, "incomplete")
 
+    def test_odd_paging_values_never_cause_a_traceback(self):
+        r, _ = self.run_check(assigned("178414", paging=None))
+        self.assertTrue(r["ok"], r)
+        for odd in ("x", ["x"]):
+            r, _ = self.run_check(assigned("178414", paging=odd))
+            self.assert_no_account(r, "assigned accounts")
+
+    def test_ids_listed_only_under_another_scope_do_not_count(self):
+        body = omitted()
+        body["data"]["granular_scopes"] = [{"scope": "instagram_basic"}, {"scope": "instagram_manage_insights", "target_ids": ["111"]}]
+        r, _ = self.run_check(assigned("178414"), debug_token=body)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["account_source"], "assigned_instagram_accounts")
+
+    def test_two_basic_entries_are_joined_so_two_accounts_stay_ambiguous(self):
+        body = omitted()
+        body["data"]["granular_scopes"] = [{"scope": "instagram_basic", "target_ids": [t]} for t in ("178414", "111")]
+        r, _ = self.run_check(assigned("178414"), debug_token=body)
+        self.assert_no_account(r, "ambiguous")
+
+    def test_the_same_id_as_text_and_as_number_is_one_account(self):
+        r, _ = Check().run_check({"debug_token": debug(targets=("178414", 178414)), "178414": ACCOUNT})
+        self.assertTrue(r["ok"], r)
+
     def test_a_malformed_list_fails_without_a_traceback(self):
         for bad in ({}, {"data": None}, {"data": [{}]}, {"data": [{"username": "shiftdesoc"}]}, {"data": ["178414"]}, {"data": {"id": "178414"}}):
             r, _ = self.run_check(bad)
@@ -603,6 +627,7 @@ class OmittedTargets(unittest.TestCase):
     def test_an_error_reading_the_list_fails_and_is_redacted(self):
         r, _ = self.run_check((500, {"error": {"message": f"boom {TOKEN}", "code": 2}}))
         self.assert_no_account(r, "assigned accounts could not be read")
+        self.assertIsNone(r["reachable_accounts"], "unknown, not zero")
         self.assertNotIn(TOKEN, json.dumps(r))
 
     def test_the_list_is_only_asked_for_a_valid_token_with_the_basic_scope(self):

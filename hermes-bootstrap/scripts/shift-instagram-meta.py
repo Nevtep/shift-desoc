@@ -114,10 +114,10 @@ def assigned_accounts(m):
     """Ids of the Instagram accounts assigned to the token. Refuses a list it cannot read whole: a partial one could make an
     ambiguous token look like it reaches a single account."""
     body = m.get("me/assigned_instagram_accounts", {"fields": "id", "limit": 100})
-    rows = body.get("data")
-    if not isinstance(rows, list) or not all(isinstance(r, dict) and r.get("id") for r in rows):
+    rows, paging = body.get("data"), body.get("paging") or {}
+    if not isinstance(paging, dict) or not isinstance(rows, list) or not all(isinstance(r, dict) and r.get("id") for r in rows):
         raise MetaError("unexpected answer")
-    if (body.get("paging") or {}).get("next"):
+    if paging.get("next"):
         raise MetaError("the list is incomplete")
     return [str(r["id"]) for r in rows]
 
@@ -163,7 +163,7 @@ def check(m, required=REQUIRED_SCOPES):
     # Meta leaves `target_ids` out when the scope covers every asset shared with the app, so a missing list is not "no
     # account": the assigned accounts have to be asked for. An empty list that Meta does send is taken at its word.
     listed = [g["target_ids"] for g in d.get("granular_scopes", []) if g.get("scope") == "instagram_basic" and g.get("target_ids") is not None]
-    targets, unread = {t for ids in listed for t in ids}, None
+    targets, unread = {str(t) for ids in listed for t in ids}, None
     report["account_source"] = "granular_scopes"
     if not listed and d.get("is_valid") and "instagram_basic" in granted:
         report["account_source"] = "assigned_instagram_accounts"
