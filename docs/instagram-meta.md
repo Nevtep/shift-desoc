@@ -24,7 +24,9 @@ They are required in practice: a Unified Login token cannot inspect itself (on 2
 
 The adapter refuses (exit 2, no call to Meta) when only one of the two is set, when the App ID is not a number or when a value has a space or a line break. `check` fails when Meta says the token belongs to another app or does not say which one, and reports `app_id`, `application` and `debug_with: app token` when it is right.
 
-Expected from `check`: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expiry and the days left. Any missing scope, an invalid or expired token, expired data access, a token that reaches no account, more than one account (ambiguous, none is picked) or an account whose username is not `shiftdesoc` is named and the exit code is 1.
+Expected from `check`: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expiry and the days left. Any missing scope, an invalid or expired token, expired data access, a token that reaches no account, a list of accounts that cannot be read whole, more than one account (ambiguous, none is picked) or an account whose username is not `shiftdesoc` is named and the exit code is 1.
+
+Where the account comes from (`account_source`): Meta lists the account in `granular_scopes[].target_ids` of `debug_token`, but leaves that list out when the scope covers every asset shared with the app. Only then, and only for a valid token with `instagram_basic`, `check` asks `GET /me/assigned_instagram_accounts`. Both ways go through the same rules: exactly one account, read back by its id, with username `shiftdesoc`.
 
 Until the stack is updated the adapter fails closed: without the variable it refuses to run and names it.
 
@@ -49,4 +51,6 @@ Checked against Meta's current documentation (2026-12-21): Unified Login uses a 
 
 Checked on the server with the owner's token on 2026-12-22 (GET only): Meta accepts it, the issuing app is "Mycelia for Shift" and the five scopes are granted (`me/permissions`).
 
-Not verified until the app credentials are installed: the expiry of the token, that a `debug_token` call with the app token returns `app_id` for this token type, that `granular_scopes` lists the account for this token type, that `media_product_type` and `is_shared_to_feed` come back for it (Meta's field table marks `media_product_type` as available for Facebook Login), and which reel metrics Meta returns for this account. The unit tests use a fake HTTP layer. The first real `check` is the QA of SHI-372.
+Checked on the server with the app credentials on 2026-12-22 (GET only): `debug_token` returns `app_id` for this token type, the token does not expire, `granular_scopes` comes back without `target_ids`, `/me/assigned_instagram_accounts` returns only @shiftdesoc, `media_product_type` comes back, `is_shared_to_feed` does not (it stays null for the feed posts read), and the feed metrics come back with real values.
+
+Not verified: which reel metrics Meta returns for this account. The unit tests use a fake HTTP layer. The QA of SHI-372 is a real `check`, `media` and `insights` on the server.

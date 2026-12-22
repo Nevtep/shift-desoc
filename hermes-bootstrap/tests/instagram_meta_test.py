@@ -517,6 +517,141 @@ class Identity(unittest.TestCase):
         self.assertFalse(r["ok"])
 
 
+ASSIGNED = "me/assigned_instagram_accounts"
+ACCOUNT = {"id": "178414", "username": "shiftdesoc"}
+
+
+def omitted(**kw):
+    """What Meta answers when a scope covers every shared asset: the granular entry carries no `target_ids`."""
+    body = debug(**kw)
+    body["data"]["granular_scopes"] = [{"scope": s} for s in body["data"]["scopes"]]
+    return body
+
+
+def assigned(*ids, **extra):
+    return {"data": [{"id": i} for i in ids], **extra}
+
+
+class OmittedTargets(unittest.TestCase):
+    """The real answer for the Shift token (2026-12-22): scopes granted, no `target_ids`."""
+
+    def run_check(self, listing, **table):
+        return Check().run_check({"debug_token": omitted(), ASSIGNED: listing, "178414": ACCOUNT, **table})
+
+    def assert_no_account(self, r, word):
+        self.assertFalse(r["ok"], r)
+        self.assertIsNone(r["account"])
+        self.assertIn(word, " ".join(r["problems"]))
+
+    def test_the_single_assigned_account_is_found_and_validated(self):
+        r, fake = self.run_check(assigned("178414", paging={"cursors": {"before": "x", "after": "y"}}))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["account"], ACCOUNT)
+        self.assertEqual((r["account_source"], r["reachable_accounts"]), ("assigned_instagram_accounts", 1))
+        call = [c for c in fake.calls if c[1] == ASSIGNED][0]
+        self.assertEqual(call[0], "GET")
+        self.assertEqual(call[3]["Authorization"], f"Bearer {TOKEN}", "asked with the token itself, not with the app token")
+
+    def test_when_meta_names_the_account_the_assigned_list_is_not_asked(self):
+        r, fake = Check().run_check({"debug_token": debug(), ASSIGNED: assigned("111"), "178414": ACCOUNT})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["account_source"], "granular_scopes")
+        self.assertNotIn(ASSIGNED, [c[1] for c in fake.calls])
+
+    def test_a_null_target_list_counts_as_omitted(self):
+        body = omitted()
+        for g in body["data"]["granular_scopes"]:
+            g["target_ids"] = None
+        r, _ = self.run_check(assigned("178414"), debug_token=body)
+        self.assertTrue(r["ok"], r)
+
+    def test_an_explicitly_empty_target_list_is_no_account_and_is_not_worked_around(self):
+        r, fake = self.run_check(assigned("178414"), debug_token=debug(targets=()))
+        self.assert_no_account(r, "no Instagram account")
+        self.assertNotIn(ASSIGNED, [c[1] for c in fake.calls])
+
+    def test_no_assigned_account_fails(self):
+        r, _ = self.run_check(assigned())
+        self.assert_no_account(r, "no Instagram account")
+
+    def test_two_assigned_accounts_are_ambiguous_and_neither_is_picked(self):
+        r, fake = self.run_check(assigned("178414", "111"))
+        self.assert_no_account(r, "ambiguous")
+        self.assertNotIn("178414", [c[1] for c in fake.calls])
+
+    def test_the_wrong_assigned_account_fails(self):
+        r, _ = self.run_check(assigned("178414"), **{"178414": {"id": "178414", "username": "someone_else"}})
+        self.assert_no_account(r, "wrong account")
+
+    def test_an_assigned_account_that_does_not_exist_fails(self):
+        r, _ = self.run_check(assigned("178414"), **{"178414": (400, {"error": {"message": "Object does not exist", "code": 100}})})
+        self.assert_no_account(r, "could not be read")
+
+    def test_the_id_read_back_must_be_the_assigned_one(self):
+        r, _ = self.run_check(assigned("178414"), **{"178414": {"id": "999", "username": "shiftdesoc"}})
+        self.assert_no_account(r, "not the one the token reaches")
+
+    def test_a_list_with_more_pages_is_not_trusted_as_a_single_account(self):
+        r, _ = self.run_check(assigned("178414", paging={"next": "https://graph.facebook.com/next"}))
+        self.assert_no_account(r, "incomplete")
+
+    def test_odd_paging_values_never_cause_a_traceback(self):
+        r, _ = self.run_check(assigned("178414", paging=None))
+        self.assertTrue(r["ok"], r)
+        for odd in ("x", ["x"]):
+            r, _ = self.run_check(assigned("178414", paging=odd))
+            self.assert_no_account(r, "assigned accounts")
+
+    def test_ids_listed_only_under_another_scope_do_not_count(self):
+        body = omitted()
+        body["data"]["granular_scopes"] = [{"scope": "instagram_basic"}, {"scope": "instagram_manage_insights", "target_ids": ["111"]}]
+        r, _ = self.run_check(assigned("178414"), debug_token=body)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["account_source"], "assigned_instagram_accounts")
+
+    def test_two_basic_entries_are_joined_so_two_accounts_stay_ambiguous(self):
+        body = omitted()
+        body["data"]["granular_scopes"] = [{"scope": "instagram_basic", "target_ids": [t]} for t in ("178414", "111")]
+        r, _ = self.run_check(assigned("178414"), debug_token=body)
+        self.assert_no_account(r, "ambiguous")
+
+    def test_the_same_id_as_text_and_as_number_is_one_account(self):
+        r, _ = Check().run_check({"debug_token": debug(targets=("178414", 178414)), "178414": ACCOUNT})
+        self.assertTrue(r["ok"], r)
+
+    def test_a_malformed_list_fails_without_a_traceback(self):
+        for bad in ({}, {"data": None}, {"data": [{}]}, {"data": [{"username": "shiftdesoc"}]}, {"data": ["178414"]}, {"data": {"id": "178414"}}):
+            r, _ = self.run_check(bad)
+            self.assert_no_account(r, "assigned accounts")
+
+    def test_an_error_reading_the_list_fails_and_is_redacted(self):
+        r, _ = self.run_check((500, {"error": {"message": f"boom {TOKEN}", "code": 2}}))
+        self.assert_no_account(r, "assigned accounts could not be read")
+        self.assertIsNone(r["reachable_accounts"], "unknown, not zero")
+        self.assertNotIn(TOKEN, json.dumps(r))
+
+    def test_the_list_is_only_asked_for_a_valid_token_with_the_basic_scope(self):
+        for body in (omitted(valid=False), omitted(scopes=FIVE[1:])):
+            r, fake = self.run_check(assigned("178414"), debug_token=body)
+            self.assertFalse(r["ok"])
+            self.assertNotIn(ASSIGNED, [c[1] for c in fake.calls])
+
+    def test_the_other_checks_still_apply(self):
+        for body, word in ((omitted(expires=1600000000), "token has expired"), (omitted(data_expires=1600000000), "data access"),
+                           (omitted(scopes=FIVE[:3]), "missing scopes")):
+            r, _ = self.run_check(assigned("178414"), debug_token=body)
+            self.assertFalse(r["ok"])
+            self.assertIn(word, " ".join(r["problems"]))
+
+    def test_every_operation_runs_or_is_refused_with_the_assigned_list(self):
+        ops = OperationsRespectCheck()
+        for args in (["media"], ["insights", "M1"], ["track", "--now", "2026-12-22T23:00:00+00:00"]):
+            rc, out, err, _ = ops.run_cmd(args, good_table(**{"debug_token": omitted(), ASSIGNED: assigned("178414")}))
+            self.assertEqual(rc, 0, (args, out, err))
+            for listing, word in ((assigned(), "no Instagram account"), (assigned("178414", "111"), "ambiguous")):
+                ops.assert_refused(args, good_table(**{"debug_token": omitted(), ASSIGNED: listing}), word)
+
+
 class OperationsRespectCheck(unittest.TestCase):
     def run_cmd(self, args, table):
         with tempfile.TemporaryDirectory() as d:
