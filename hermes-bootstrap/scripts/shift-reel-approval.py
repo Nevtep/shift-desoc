@@ -48,6 +48,14 @@ class ApprovalError(Exception):
     pass
 
 
+class Lapsed(ApprovalError):
+    """The approval expired or its slot window closed without publishing."""
+
+
+class ContentChanged(ApprovalError):
+    """The video or the caption is no longer the approved one."""
+
+
 class NotYet(ApprovalError):
     """The approval is good but its slot has not arrived: the publisher waits, it is not a failure."""
 
@@ -71,6 +79,9 @@ def _slot_text(slot):
 
 
 class Store:
+    # The error classes travel with the store so a caller that loaded this file as its own module catches the right ones.
+    ApprovalError, NotYet, Lapsed, ContentChanged = ApprovalError, NotYet, Lapsed, ContentChanged
+
     def __init__(self, db_path, key_path, approver_id, clock=time.time, days=7, reminder_hours=24, grace_hours=2, next_slot=None):
         self.db_path, self.key_path = Path(db_path), Path(key_path)
         self.approver_id, self.clock, self.days, self.reminder_hours = int(approver_id), clock, days, reminder_hours
@@ -304,19 +315,19 @@ class Store:
         if not hmac.compare_digest(row["seal"], self._seal(row)):
             raise ApprovalError("the approval record is not authentic")
         if now >= row["expires_at"]:
-            raise ApprovalError("the approval expired")
+            raise Lapsed("the approval expired")
         if now < row["slot"]:
             raise NotYet("the approved slot has not arrived")
         if now >= row["slot"] + self.grace:
-            raise ApprovalError("the approved slot passed without publishing")
+            raise Lapsed("the approved slot passed without publishing")
         try:
             same_video = sha256_file(video_path) == row["video_sha"]
         except OSError:
             same_video = False
         if not same_video:
-            raise ApprovalError("the video is not the approved one")
+            raise ContentChanged("the video is not the approved one")
         if sha256_text(caption) != row["caption_sha"]:
-            raise ApprovalError("the caption is not the approved one")
+            raise ContentChanged("the caption is not the approved one")
         return row
 
     def due(self):
