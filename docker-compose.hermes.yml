@@ -95,6 +95,9 @@ services:
 
     environment:
       <<: *shift-env
+      # Only init needs it: bootstrap.sh writes it to the 0600 $HERMES_HOME/.env, where the Instagram adapter reads it. The
+      # gateway and everything it spawns do not receive it as an environment variable.
+      META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}
 
     volumes:
       - hermes_data:/opt/data

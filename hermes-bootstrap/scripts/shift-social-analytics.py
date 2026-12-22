@@ -5,14 +5,14 @@ Rules this module enforces:
   * A metric that was not reported is null ("not available"). A real zero stays 0.
   * Nothing is estimated or filled in. Averages cover only the posts that reported
     the metric, and say how many that was.
-  * Each post is measured at 24h, 72h and 7d, once per window (a window is never
-    overwritten).
+  * Each post is measured at 24h, 72h, 7d and 30d, once per window (a window is never
+    overwritten). A snapshot may also list the metrics the source did not return.
   * The first 30 days are a baseline, and small samples are flagged.
 
 CLI (all state in one JSON file, SHIFT_ANALYTICS_STORE, default
 /opt/data/social-analytics/store.json):
   add-post       --json '{"id":..., "format":..., "series":..., "published_at":...}'
-  snapshot       --post ID --window 24h|72h|7d --source insights|manual|escarlet --json '{"reach": 10}'
+  snapshot       --post ID --window 24h|72h|7d|30d --source insights|manual|escarlet --json '{"reach": 10}'
   due            [--now ISO]             posts and windows still to measure
   followers      --count N [--at ISO]
   report         [--now ISO]             weekly report text
@@ -27,7 +27,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 
 DEFAULT_STORE = "/opt/data/social-analytics/store.json"
-WINDOWS = {"24h": timedelta(hours=24), "72h": timedelta(hours=72), "7d": timedelta(days=7)}
+WINDOWS = {"24h": timedelta(hours=24), "72h": timedelta(hours=72), "7d": timedelta(days=7), "30d": timedelta(days=30)}
 METRICS = (
     "reach", "views", "non_follower_reach", "avg_watch_sec", "retention_pct",
     "likes", "comments", "shares", "saves", "profile_visits", "follows",
@@ -82,7 +82,7 @@ def _clean_metrics(metrics):
     return clean
 
 
-def try_snapshot(store, post_id, window, metrics, source="manual", taken_at=None):
+def try_snapshot(store, post_id, window, metrics, source="manual", taken_at=None, unavailable=None):
     post = store["posts"].get(post_id)
     if post is None or window not in WINDOWS or window in post["snapshots"]:
         return False
@@ -94,11 +94,13 @@ def try_snapshot(store, post_id, window, metrics, source="manual", taken_at=None
         "source": source,
         "metrics": clean,
     }
+    if unavailable:
+        post["snapshots"][window]["unavailable"] = sorted(unavailable)
     return True
 
 
-def record_snapshot(store, post_id, window, metrics, source="manual", taken_at=None):
-    try_snapshot(store, post_id, window, metrics, source, taken_at)
+def record_snapshot(store, post_id, window, metrics, source="manual", taken_at=None, unavailable=None):
+    try_snapshot(store, post_id, window, metrics, source, taken_at, unavailable)
     return store
 
 
@@ -139,7 +141,7 @@ def followers_growth(store):
 
 def _best_snapshot(post):
     """The latest window measured for a post."""
-    for window in ("7d", "72h", "24h"):
+    for window in ("30d", "7d", "72h", "24h"):
         if window in post["snapshots"]:
             return post["snapshots"][window]["metrics"]
     return None

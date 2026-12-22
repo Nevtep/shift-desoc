@@ -53,6 +53,11 @@ Inside the container, finish the one-time steps from `README-HERMES-RUNTIME.md`
 Rotate a secret: re-run `put-secrets.sh` (or `aws ssm put-parameter --overwrite`),
 then `update.sh`.
 
+`META_ACCESS_TOKEN` (Meta Graph API token for the read-only Instagram adapter) uses
+the same path: put it in your local `.env.hermes`, run `put-secrets.sh --dry-run`,
+then `put-secrets.sh`, then `update.sh`. Only the `init` service receives it; bootstrap
+writes it to the 0600 `/opt/data/.env`. See `docs/instagram-meta.md`.
+
 ## Engram memory
 
 Hermes owns its memory store (`/opt/data/.engram`, on the `hermes_data` volume)

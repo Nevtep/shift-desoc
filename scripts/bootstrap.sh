@@ -108,8 +108,11 @@ chmod 600 "$HERMES_HOME/.env"
 write_secret() {
   local key="$1" value="${2:-}"
   [[ -z "$value" ]] && return 0
-  grep -v "^${key}=" "$HERMES_HOME/.env" > "$HERMES_HOME/.env.next" || true
-  printf '%s=%s\n' "$key" "$value" >> "$HERMES_HOME/.env.next"
+  # The replacement file is created 0600 under any umask; otherwise the mv would loosen the mode of every secret in .env.
+  ( umask 077
+    grep -v "^${key}=" "$HERMES_HOME/.env" > "$HERMES_HOME/.env.next" || true
+    printf '%s=%s\n' "$key" "$value" >> "$HERMES_HOME/.env.next" )
+  chmod 600 "$HERMES_HOME/.env.next"
   mv "$HERMES_HOME/.env.next" "$HERMES_HOME/.env"
 }
 write_secret GITHUB_TOKEN "${GITHUB_TOKEN:-}"
@@ -119,6 +122,7 @@ write_secret OPENAI_API_KEY "${OPENAI_API_KEY:-}"
 write_secret LINEAR_API_KEY "${LINEAR_API_KEY:-}"
 write_secret ANTHROPIC_API_KEY "${ANTHROPIC_API_KEY:-}"
 write_secret CLAUDE_CODE_OAUTH_TOKEN "${CLAUDE_CODE_OAUTH_TOKEN:-}"
+write_secret META_ACCESS_TOKEN "${META_ACCESS_TOKEN:-}"
 write_secret ESCARLET_MCP_URL "${ESCARLET_MCP_URL:-}"
 write_secret ESCARLET_MCP_TOKEN "${ESCARLET_MCP_TOKEN:-}"
 write_secret TELEGRAM_BOT_TOKEN "${TELEGRAM_BOT_TOKEN:-}"

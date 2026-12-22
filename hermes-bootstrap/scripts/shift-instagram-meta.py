@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Read-only Instagram adapter for @shiftdesoc (Meta Graph API, Instagram API with Unified Login). SHI-372.
+
+    shift-instagram-meta.py check              who the token is, effective scopes, expiry and the account it reaches
+    shift-instagram-meta.py media [--limit N]  recent media with permalink, type and the feed flag when Meta returns it
+    shift-instagram-meta.py insights MEDIA_ID  one media's metrics (null = not returned, 0 = a real zero)
+    shift-instagram-meta.py track [--now ISO]  record the 24h, 72h, 7d and 30d snapshots that are due, in the analytics store
+
+Read only by construction: `Meta.request` refuses any method but GET, and nothing here publishes, schedules or answers
+anyone. The token is read from the environment (META_ACCESS_TOKEN, optionally META_APP_ID and META_APP_SECRET, also from
+$HERMES_HOME/.env), travels in an Authorization header and is never printed (the one exception is Meta's `debug_token`, which takes it as
+`input_token`). No network is used by the tests.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+HOST = "https://graph.facebook.com"
+VERSION = os.environ.get("META_GRAPH_VERSION", "v22.0")
+REQUIRED_SCOPES = ("instagram_basic", "instagram_content_publish", "instagram_manage_insights",
+                   "instagram_manage_comments", "instagram_manage_messages")
+EXPECTED_USERNAME = "shiftdesoc"
+# What each operation needs on top of a healthy token and the right account.
+OPERATION_SCOPES = {"media": ("instagram_basic",), "insights": ("instagram_basic", "instagram_manage_insights"),
+                    "track": ("instagram_basic", "instagram_manage_insights")}
+MEDIA_FIELDS = "id,permalink,media_product_type,timestamp,caption,is_shared_to_feed"
+# Meta's metric name -> the name in the analytics store. The reel metrics are the ones the official guide lists.
+REEL_METRICS = {"reach": "reach", "views": "views", "likes": "likes", "comments": "comments", "shares": "shares",
+                "saved": "saves", "ig_reels_avg_watch_time": "avg_watch_sec"}
+FEED_METRICS = {"reach": "reach", "views": "views", "likes": "likes", "comments": "comments", "shares": "shares",
+                "saved": "saves"}
+MS_METRICS = {"ig_reels_avg_watch_time"}   # milliseconds in the API, seconds in the store
+
+
+class MetaError(RuntimeError):
+    def __init__(self, message, code=None, status=None):
+        super().__init__(message)
+        self.code, self.status = code, status
+
+    @property
+    def refusal(self):
+        """Meta answered that it will not give this metric (HTTP 400 with code 100). Anything else (network, rate limit,
+        server error, token problem) says nothing about the metric and must never be recorded as a missing one."""
+        return self.status == 400 and self.code == 100
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Graph answers directly; following a redirect would carry the Authorization header to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(NoRedirect)
+
+
+def _urllib_transport(method, url, params, headers):
+    query = urllib.parse.urlencode(params)
+    req = urllib.request.Request(f"{url}?{query}" if query else url, method=method, headers=headers)
+    try:
+        with _OPENER.open(req, timeout=30) as r:
+            return r.status, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode() or "{}")
+        except ValueError:
+            return e.code, {"error": {"message": f"HTTP {e.code}"}}
+    except (urllib.error.URLError, TimeoutError) as e:
+        return 0, {"error": {"message": f"network error: {e}"}}
+
+
+class Meta:
+    def __init__(self, token, app_id=None, app_secret=None, transport=_urllib_transport):
+        self._token, self.app_id, self._secret, self._transport = token, app_id, app_secret, transport
+
+    def _redact(self, text):
+        for secret in (self._token, self._secret):
+            if secret:
+                for form in (secret, urllib.parse.quote(secret, safe=""), urllib.parse.quote_plus(secret), urllib.parse.quote(secret)):
+                    text = text.replace(form, "[redacted]")
+        return re.sub(r"((?:access|input)_token=)[^&\s\"']+", r"\1[redacted]", text)
+
+    def request(self, method, path, params=None, token=None):
+        if method != "GET":
+            raise MetaError(f"read only adapter: {method} is not allowed")
+        headers = {"Authorization": f"Bearer {token or self._token}", "Accept": "application/json"}
+        status, body = self._transport(method, f"{HOST}/{VERSION}/{path}", dict(params or {}), headers)
+        if status != 200 or "error" in body:
+            err = body.get("error", {})
+            raise MetaError(self._redact(str(err.get("message", f"HTTP {status}"))), err.get("code"), status)
+        return body
+
+    def get(self, path, params=None):
+        return self.request("GET", path, params)
+
+    def debug(self):
+        """/debug_token: with the app secret an app token inspects the token; without it the token inspects itself."""
+        if self.app_id and self._secret:
+            body = self.request("GET", "debug_token", {"input_token": self._token}, token=f"{self.app_id}|{self._secret}")
+            return body, "app token"
+        return self.request("GET", "debug_token", {"input_token": self._token}), "token itself"
+
+
+def check(m, required=REQUIRED_SCOPES):
+    """The full health report. `ok` is true only when the token is valid and not expired, data access has not expired, every
+    scope in `required` is granted and the token reaches exactly one account and that account is @shiftdesoc."""
+    problems, report = [], {}
+    try:
+        body, how = m.debug()
+    except MetaError as e:
+        return {"ok": False, "problems": [f"the token could not be inspected: {e}"], "missing_scopes": list(REQUIRED_SCOPES)}
+    d = body.get("data", {})
+    report["debug_with"] = how
+    report["type"] = d.get("type")
+    report["application"] = d.get("application")
+    granted = d.get("scopes") or sorted({g.get("scope") for g in d.get("granular_scopes", []) if g.get("scope")})
+    report["scopes"] = sorted(granted)
+    report["missing_scopes"] = [s for s in required if s not in granted]
+    report["note"] = "only instagram_basic and instagram_manage_insights are used; the other scopes are reported, not exercised"
+    if not d.get("is_valid"):
+        problems.append("the token is not valid")
+    exp = d.get("expires_at", 0)
+    if exp:
+        left = int((exp - time.time()) // 86400)
+        report["expires"] = datetime.fromtimestamp(exp, timezone.utc).isoformat()
+        report["days_left"] = left
+        if left < 0:
+            problems.append("the token has expired")
+    else:
+        report["expires"] = "does not expire"
+    if "data_access_expires_at" in d:
+        report["data_access_expires_at"] = d["data_access_expires_at"]
+        if d["data_access_expires_at"] and d["data_access_expires_at"] < time.time():
+            problems.append("data access has expired")
+    if report["missing_scopes"]:
+        problems.append("missing scopes: " + ", ".join(report["missing_scopes"]))
+    targets = sorted({t for g in d.get("granular_scopes", []) if g.get("scope") == "instagram_basic" for t in g.get("target_ids", [])})
+    report["account"] = None
+    report["reachable_accounts"] = len(targets)
+    if not targets:
+        problems.append("no Instagram account is reached by instagram_basic")
+    elif len(targets) > 1:
+        problems.append(f"ambiguous: the token reaches {len(targets)} Instagram accounts; it must reach only @{EXPECTED_USERNAME}")
+    else:
+        (account_id,) = targets   # exactly one: unpacking, never a pick
+        try:
+            who = m.get(account_id, {"fields": "id,username"})
+            if str(who.get("id")) != str(account_id):
+                problems.append("the account returned by Meta is not the one the token reaches")
+            elif str(who.get("username", "")).lower() != EXPECTED_USERNAME:
+                problems.append(f"wrong account: the token reaches @{who.get('username')}, expected @{EXPECTED_USERNAME}")
+            else:
+                report["account"] = {"id": who.get("id"), "username": who.get("username")}
+        except MetaError as e:
+            problems.append(f"the account could not be read: {e}")
+    report["problems"], report["ok"] = problems, not problems
+    return report
+
+
+def list_media(m, account_id, limit=25):
+    body = m.get(f"{account_id}/media", {"fields": MEDIA_FIELDS, "limit": limit})
+    return [{"id": i.get("id"), "permalink": i.get("permalink"), "media_product_type": i.get("media_product_type"),
+             "timestamp": i.get("timestamp"), "caption": i.get("caption"), "is_shared_to_feed": i.get("is_shared_to_feed")}
+            for i in body.get("data", [])]
+
+
+def _value(item):
+    if "total_value" in item:
+        return item["total_value"].get("value")
+    values = item.get("values") or []
+    return values[0].get("value") if values else None
+
+
+def media_insights(m, media_id, product_type):
+    """(metrics keyed by the store names, names Meta did not return). Asks for all metrics first and, if Meta refuses
+    the set, one by one so a single unsupported metric cannot hide the others."""
+    wanted = REEL_METRICS if product_type == "REELS" else FEED_METRICS
+    metrics = {store: None for store in wanted.values()}
+    got = {}
+    try:
+        for item in m.get(f"{media_id}/insights", {"metric": ",".join(wanted)}).get("data", []):
+            got[item["name"]] = _value(item)
+    except MetaError as e:
+        if not e.refusal:
+            raise
+        for name in wanted:
+            try:
+                for item in m.get(f"{media_id}/insights", {"metric": name}).get("data", []):
+                    got[item["name"]] = _value(item)
+            except MetaError as e2:
+                if not e2.refusal:
+                    raise
+    if not any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in got.values()):
+        # Meta's code 100 also covers media whose data is not ready (up to 48 h), a deleted media or a media from before the
+        # account conversion. With no metric at all there is nothing to record and the window must stay due.
+        raise MetaError("Meta returned no metric for this media (data may not be ready yet); nothing recorded")
+    for name, store in wanted.items():
+        value = got.get(name)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            metrics[store] = value / 1000 if name in MS_METRICS else value
+    return metrics, sorted(k for k, v in metrics.items() if v is None)
+
+
+def _analytics():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("shift_social_analytics", Path(__file__).resolve().parent / "shift-social-analytics.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def track(m, store, account_id, now):
+    """Records the due windows of posts whose url matches an Instagram permalink. Posts that cannot be matched are
+    reported, never guessed."""
+    an = _analytics()
+    due = an.due_snapshots(store, now)
+    report = {"recorded": [], "unmatched": [], "errors": []}
+    if not due:
+        return report
+    try:
+        media = {i["permalink"].rstrip("/"): i for i in list_media(m, account_id, limit=100) if i.get("permalink")}
+    except MetaError as e:
+        report["errors"].append(str(e))
+        return report
+    for post_id, window in due:
+        url = (store["posts"][post_id].get("url") or "").rstrip("/")
+        item = media.get(url)
+        if item is None:
+            report["unmatched"].append((post_id, window))
+            continue
+        try:
+            metrics, unavailable = media_insights(m, item["id"], item["media_product_type"])
+        except MetaError as e:
+            report["errors"].append(f"{post_id} {window}: {e}")
+            continue
+        returned = {k: v for k, v in metrics.items() if v is not None}   # the store fills the rest with null
+        if an.try_snapshot(store, post_id, window, returned, source="insights", unavailable=unavailable):
+            report["recorded"].append((post_id, window))
+    return report
+
+
+def _env_file(home):
+    values = {}
+    try:
+        for line in (Path(home) / ".env").read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                k = k.strip()
+                k = k[7:].strip() if k.startswith("export ") else k
+                values[k] = v.strip().strip("'\"")
+    except OSError:
+        pass
+    return values
+
+
+def main(argv, environ=None, transport=_urllib_transport):
+    environ = os.environ if environ is None else environ
+    env = {**_env_file(environ.get("HERMES_HOME", "/opt/data")), **{k: v for k, v in environ.items() if k.startswith("META_")}}
+    token = env.get("META_ACCESS_TOKEN")
+    if not token:
+        print("refused: META_ACCESS_TOKEN is not set (install it in the server environment file, see docs/instagram-meta.md)",
+              file=sys.stderr)
+        return 2
+    m = Meta(token, env.get("META_APP_ID"), env.get("META_APP_SECRET"), transport)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=["check", "media", "insights", "track"])
+    ap.add_argument("media_id", nargs="?")
+    ap.add_argument("--limit", type=int, default=10)
+    ap.add_argument("--now")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "check":
+            r = check(m)
+            print(json.dumps(r, indent=1, default=str))
+            return 0 if r["ok"] else 1
+        report = check(m, OPERATION_SCOPES[args.cmd])
+        if not report["ok"]:
+            print(f"refused: {args.cmd} needs a healthy token for @{EXPECTED_USERNAME}: " + "; ".join(report["problems"]) + " (run check)",
+                  file=sys.stderr)
+            return 1
+        account = report["account"]["id"]
+        if args.cmd == "media":
+            print(json.dumps(list_media(m, account, args.limit), indent=1))
+        elif args.cmd == "insights":
+            if not args.media_id:
+                print("refused: insights needs a media id", file=sys.stderr)
+                return 2
+            item = next((i for i in list_media(m, account, 100) if i["id"] == args.media_id), {})
+            metrics, unavailable = media_insights(m, args.media_id, item.get("media_product_type", "FEED"))
+            print(json.dumps({"metrics": metrics, "unavailable": unavailable}, indent=1))
+        else:
+            an = _analytics()
+            path = environ.get("SHIFT_ANALYTICS_STORE", an.DEFAULT_STORE)
+            now = args.now or datetime.now(timezone.utc).isoformat()
+            with an._store_lock(path):
+                store = an.load_store(path)
+                report = track(m, store, account, now)
+                an.save_store(store, path)
+            print(json.dumps(report, indent=1))
+            return 1 if report["errors"] else 0
+    except MetaError as e:
+        print(f"meta error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

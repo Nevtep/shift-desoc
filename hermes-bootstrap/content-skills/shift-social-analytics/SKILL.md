@@ -26,7 +26,7 @@ Publication date and hour, format, series, topic, opening type, duration, reach,
 
 ## Measurement windows
 
-24 h, 72 h and 7 days after publication, once per window. `due` lists what is pending. Register every published post with `add-post` at the moment you publish it (from `shift-content-series` and `shift-reels-series`), including series, topic, opening and duration.
+24 h, 72 h, 7 d and 30 d after publication, once per window. `due` lists what is pending. Register every published post with `add-post` at the moment you publish it (from `shift-content-series` and `shift-reels-series`), including series, topic, opening and duration.
 
 ## Where the numbers come from today
 
@@ -44,4 +44,4 @@ First 30 days are a baseline: no definitive conclusions from small samples. Cale
 
 ## Measurement cron (daily 10:00)
 
-A daily cron owns the 24 h, 72 h and 7 d windows; the Sunday report only reads them. It runs `shift-social-analytics.py due`, takes only what Escarlet or an authorized Instagram integration really returns for each due post, and records each with `snapshot --source`. If no source returns a metric, it records nothing and reports `no disponible`; it never estimates. It also records the follower count when a source exposes it.
+A daily cron owns the 24 h, 72 h, 7 d and 30 d windows; the Sunday report only reads them. It runs `shift-social-analytics.py due`, takes only what Escarlet or an authorized Instagram integration really returns for each due post, and records each with `snapshot --source`. If no source returns a metric, it records nothing and reports `no disponible`; it never estimates. It also records the follower count when a source exposes it.
