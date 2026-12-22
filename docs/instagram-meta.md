@@ -2,23 +2,23 @@
 
 `hermes-bootstrap/scripts/shift-instagram-meta.py` reads @shiftdesoc. It cannot write: `Meta.request` refuses every method but GET, and the file holds no publish, comment or message call. Phase 2 (reels) is a separate change with human approval.
 
-## Install the token (the owner, on the server, never through Telegram or chat)
+## Install the token (the owner, from their own machine, never through Telegram or chat)
 
-The token is read from `META_ACCESS_TOKEN` in the Hermes environment file (`/opt/data/.env` inside the container). Run it as the owner of the file (the `hermes` user) or root, from your own shell on the server, so the value never reaches a chat, a log or the shell history:
+The token uses the secrets mechanism Shift already has; there is no second one. Path: your local `.env.hermes` -> `infra/aws/hermes/put-secrets.sh` (AWS SSM Parameter Store, SecureString under `/shift/hermes/META_ACCESS_TOKEN`) -> `update.sh` renders the root-only `.env.hermes` on the host -> `docker-compose.hermes.yml` gives it to the `init` service only -> `scripts/bootstrap.sh` writes it to the 0600 `/opt/data/.env`, which is where the adapter reads it. The gateway container does not receive it as an environment variable.
 
-    read -rs -p "Meta token: " T; echo
-    [ -n "$(tail -c1 /opt/data/.env)" ] && echo >> /opt/data/.env   # start on a new line if the file does not end with one
-    printf 'META_ACCESS_TOKEN=%s\n' "$T" >> /opt/data/.env
-    unset T
-    chmod 600 /opt/data/.env
+1. In your local `.env.hermes` (mode 600, never committed) set the line `META_ACCESS_TOKEN=<token>`. Paste it with your editor; do not type it in a shell command, a chat or a ticket.
+2. `infra/aws/hermes/put-secrets.sh --dry-run` shows `would create  META_ACCESS_TOKEN` (or `would update`) and writes nothing. The value is never printed, not even on update.
+3. `infra/aws/hermes/put-secrets.sh` writes only the new or changed key.
+4. `infra/aws/hermes/update.sh` pulls, re-renders `.env.hermes` from SSM and restarts the stack. That is an infrastructure operation: it is yours or Claudio's to run, not the agent's.
+5. Verify, which prints no secret: `python3 /workspace/shift/hermes-bootstrap/scripts/shift-instagram-meta.py check`.
 
-Optional, so `check` can ask Meta about the token with an app token: `META_APP_ID` and `META_APP_SECRET` the same way. Without them the token inspects itself and `check` says so (`debug_with: token itself`). Do not install the app secret unless you want the stronger check.
+Rotation is the same: change the line, `put-secrets.sh`, `update.sh`.
 
-Then verify, which prints no secret:
+Optional, for the stronger check: `META_APP_ID` and `META_APP_SECRET`. They are NOT in the `put-secrets.sh` allow list, so they are not uploaded; without them the token inspects itself and `check` says so (`debug_with: token itself`). Adding them is a separate change.
 
-    python3 /workspace/shift/hermes-bootstrap/scripts/shift-instagram-meta.py check
+Expected from `check`: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expiry and the days left. Any missing scope, an invalid or expired token, expired data access, a token that reaches no account, more than one account (ambiguous, none is picked) or an account whose username is not `shiftdesoc` is named and the exit code is 1.
 
-Expected: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expiry and the days left. Any missing scope, an invalid or expired token, expired data access, a token that reaches no account, more than one account (ambiguous, none is picked) or an account whose username is not `shiftdesoc` is named and the exit code is 1.
+Until the stack is updated the adapter fails closed: without the variable it refuses to run and names it.
 
 ## Commands
 

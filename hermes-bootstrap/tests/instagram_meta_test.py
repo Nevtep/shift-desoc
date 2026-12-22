@@ -332,9 +332,10 @@ class AuditFindings(unittest.TestCase):
         self.assertIn("30 d", text)
         self.assertNotIn("24 h, 72 h and 7 days after", text)
 
-    def test_the_install_steps_guard_a_missing_trailing_newline(self):
+    def test_the_install_steps_use_the_existing_secrets_mechanism_only(self):
         doc = (wt_root().parent / "docs" / "instagram-meta.md").read_text()
-        self.assertIn("tail -c1", doc)
+        self.assertIn("put-secrets.sh", doc)
+        self.assertNotIn(">> /opt/data/.env", doc)
 
 
 def wt_root():
