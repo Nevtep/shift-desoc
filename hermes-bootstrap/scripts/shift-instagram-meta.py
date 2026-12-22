@@ -27,6 +27,10 @@ HOST = "https://graph.facebook.com"
 VERSION = os.environ.get("META_GRAPH_VERSION", "v22.0")
 REQUIRED_SCOPES = ("instagram_basic", "instagram_content_publish", "instagram_manage_insights",
                    "instagram_manage_comments", "instagram_manage_messages")
+EXPECTED_USERNAME = "shiftdesoc"
+# What each operation needs on top of a healthy token and the right account.
+OPERATION_SCOPES = {"media": ("instagram_basic",), "insights": ("instagram_basic", "instagram_manage_insights"),
+                    "track": ("instagram_basic", "instagram_manage_insights")}
 MEDIA_FIELDS = "id,permalink,media_product_type,timestamp,caption,is_shared_to_feed"
 # Meta's metric name -> the name in the analytics store. The reel metrics are the ones the official guide lists.
 REEL_METRICS = {"reach": "reach", "views": "views", "likes": "likes", "comments": "comments", "shares": "shares",
@@ -105,7 +109,9 @@ class Meta:
         return self.request("GET", "debug_token", {"input_token": self._token}), "token itself"
 
 
-def check(m):
+def check(m, required=REQUIRED_SCOPES):
+    """The full health report. `ok` is true only when the token is valid and not expired, data access has not expired, every
+    scope in `required` is granted and the token reaches exactly one account and that account is @shiftdesoc."""
     problems, report = [], {}
     try:
         body, how = m.debug()
@@ -117,7 +123,7 @@ def check(m):
     report["application"] = d.get("application")
     granted = d.get("scopes") or sorted({g.get("scope") for g in d.get("granular_scopes", []) if g.get("scope")})
     report["scopes"] = sorted(granted)
-    report["missing_scopes"] = [s for s in REQUIRED_SCOPES if s not in granted]
+    report["missing_scopes"] = [s for s in required if s not in granted]
     report["note"] = "only instagram_basic and instagram_manage_insights are used; the other scopes are reported, not exercised"
     if not d.get("is_valid"):
         problems.append("the token is not valid")
@@ -136,14 +142,23 @@ def check(m):
             problems.append("data access has expired")
     if report["missing_scopes"]:
         problems.append("missing scopes: " + ", ".join(report["missing_scopes"]))
-    targets = [t for g in d.get("granular_scopes", []) if g.get("scope") == "instagram_basic" for t in g.get("target_ids", [])]
+    targets = sorted({t for g in d.get("granular_scopes", []) if g.get("scope") == "instagram_basic" for t in g.get("target_ids", [])})
     report["account"] = None
+    report["reachable_accounts"] = len(targets)
     if not targets:
         problems.append("no Instagram account is reached by instagram_basic")
+    elif len(targets) > 1:
+        problems.append(f"ambiguous: the token reaches {len(targets)} Instagram accounts; it must reach only @{EXPECTED_USERNAME}")
     else:
+        (account_id,) = targets   # exactly one: unpacking, never a pick
         try:
-            who = m.get(targets[0], {"fields": "id,username"})
-            report["account"] = {"id": who.get("id"), "username": who.get("username")}
+            who = m.get(account_id, {"fields": "id,username"})
+            if str(who.get("id")) != str(account_id):
+                problems.append("the account returned by Meta is not the one the token reaches")
+            elif str(who.get("username", "")).lower() != EXPECTED_USERNAME:
+                problems.append(f"wrong account: the token reaches @{who.get('username')}, expected @{EXPECTED_USERNAME}")
+            else:
+                report["account"] = {"id": who.get("id"), "username": who.get("username")}
         except MetaError as e:
             problems.append(f"the account could not be read: {e}")
     report["problems"], report["ok"] = problems, not problems
@@ -266,10 +281,12 @@ def main(argv, environ=None, transport=_urllib_transport):
             r = check(m)
             print(json.dumps(r, indent=1, default=str))
             return 0 if r["ok"] else 1
-        account = (check(m).get("account") or {}).get("id")
-        if not account:
-            print("refused: the token reaches no Instagram account (run check)", file=sys.stderr)
+        report = check(m, OPERATION_SCOPES[args.cmd])
+        if not report["ok"]:
+            print(f"refused: {args.cmd} needs a healthy token for @{EXPECTED_USERNAME}: " + "; ".join(report["problems"]) + " (run check)",
+                  file=sys.stderr)
             return 1
+        account = report["account"]["id"]
         if args.cmd == "media":
             print(json.dumps(list_media(m, account, args.limit), indent=1))
         elif args.cmd == "insights":

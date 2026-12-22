@@ -133,7 +133,7 @@ class Check(unittest.TestCase):
         self.assertEqual(r["days_left"], 5)
 
     def test_without_the_app_secret_the_token_inspects_itself_and_the_report_says_so(self):
-        r, fake = self.run_check({"debug_token": debug(), "178414": {"id": "178414", "username": "x"}}, secret=False)
+        r, fake = self.run_check({"debug_token": debug(), "178414": {"id": "178414", "username": "shiftdesoc"}}, secret=False)
         self.assertEqual(r["debug_with"], "token itself")
         self.assertTrue(r["ok"])
 
@@ -386,6 +386,125 @@ class NothingReturned(unittest.TestCase):
 
     def test_the_refusal_rule_has_no_dead_clause(self):
         self.assertFalse(hasattr(ig, "TRANSIENT_CODES"))
+
+
+def run_main(cmd_args, table, store_dir, token_data=None):
+    env = {"META_ACCESS_TOKEN": TOKEN, "HERMES_HOME": store_dir, "SHIFT_ANALYTICS_STORE": str(Path(store_dir) / "store.json")}
+    an.save_store(fresh_store(), env["SHIFT_ANALYTICS_STORE"])
+    fake = Fake(table)
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = ig.main(cmd_args, environ=env, transport=fake)
+    return rc, out.getvalue(), err.getvalue(), fake
+
+
+def good_table(**over):
+    table = {"debug_token": debug(), "178414": {"id": "178414", "username": "shiftdesoc"},
+             "178414/media": Track.TABLE["178414/media"], "M1/insights": Track.TABLE["M1/insights"]}
+    table.update(over)
+    return table
+
+
+class Identity(unittest.TestCase):
+    def test_the_account_must_be_shiftdesoc(self):
+        r, _ = Check().run_check({"debug_token": debug(), "178414": {"id": "178414", "username": "someone_else"}})
+        self.assertFalse(r["ok"])
+        self.assertIsNone(r["account"])
+        self.assertIn("shiftdesoc", " ".join(r["problems"]))
+
+    def test_two_reachable_accounts_are_ambiguous_and_neither_is_picked(self):
+        table = {"debug_token": debug(targets=("111", "178414")), "111": {"id": "111", "username": "other"},
+                 "178414": {"id": "178414", "username": "shiftdesoc"}}
+        r, fake = Check().run_check(table)
+        self.assertFalse(r["ok"])
+        self.assertIsNone(r["account"])
+        self.assertIn("ambiguous", " ".join(r["problems"]))
+        self.assertEqual([c for c in fake.calls if c[1] in ("111", "178414")], [], "no account read when ambiguous")
+
+    def test_the_same_account_listed_twice_is_not_ambiguous(self):
+        table = {"debug_token": debug(targets=("178414", "178414")), "178414": {"id": "178414", "username": "shiftdesoc"}}
+        r, _ = Check().run_check(table)
+        self.assertTrue(r["ok"], r)
+
+    def test_the_id_returned_must_be_the_id_asked(self):
+        r, _ = Check().run_check({"debug_token": debug(), "178414": {"id": "999", "username": "shiftdesoc"}})
+        self.assertFalse(r["ok"])
+        self.assertIsNone(r["account"])
+
+    def test_the_username_comparison_ignores_case_but_not_extra_characters(self):
+        r, _ = Check().run_check({"debug_token": debug(), "178414": {"id": "178414", "username": "ShiftDesoc"}})
+        self.assertTrue(r["ok"], r)
+        r, _ = Check().run_check({"debug_token": debug(), "178414": {"id": "178414", "username": "shiftdesoc2"}})
+        self.assertFalse(r["ok"])
+
+
+class OperationsRespectCheck(unittest.TestCase):
+    def run_cmd(self, args, table):
+        with tempfile.TemporaryDirectory() as d:
+            return run_main(args, table, d)
+
+    def assert_refused(self, args, table, word):
+        rc, out, err, fake = self.run_cmd(args, table)
+        self.assertEqual(rc, 1, (out, err))
+        self.assertIn(word, err)
+        paths = [c[1] for c in fake.calls]
+        self.assertNotIn("178414/media", paths)
+        self.assertFalse([p for p in paths if p.endswith("/insights")])
+
+    def test_each_operation_runs_when_check_passes(self):
+        for args in (["media"], ["insights", "M1"], ["track", "--now", "2026-12-22T23:00:00+00:00"]):
+            rc, out, err, _ = self.run_cmd(args, good_table())
+            self.assertEqual(rc, 0, (args, out, err))
+
+    def test_an_invalid_token_stops_every_operation(self):
+        for args in (["media"], ["insights", "M1"], ["track"]):
+            self.assert_refused(args, good_table(debug_token=debug(valid=False)), "not valid")
+
+    def test_an_expired_token_stops_every_operation(self):
+        for args in (["media"], ["insights", "M1"], ["track"]):
+            self.assert_refused(args, good_table(debug_token=debug(expires=1600000000)), "expired")
+
+    def test_expired_data_access_stops_every_operation(self):
+        for args in (["media"], ["insights", "M1"], ["track"]):
+            self.assert_refused(args, good_table(debug_token=debug(data_expires=1600000000)), "data access")
+
+    def test_the_wrong_account_stops_every_operation(self):
+        wrong = {"178414": {"id": "178414", "username": "someone_else"}}
+        for args in (["media"], ["insights", "M1"], ["track"]):
+            self.assert_refused(args, good_table(**wrong), "shiftdesoc")
+
+    def test_an_ambiguous_token_stops_every_operation(self):
+        two = {"debug_token": debug(targets=("111", "178414"))}
+        for args in (["media"], ["insights", "M1"], ["track"]):
+            self.assert_refused(args, good_table(**two), "ambiguous")
+
+    def test_insights_and_track_need_the_insights_scope_but_media_does_not(self):
+        no_ins = good_table(debug_token=debug(scopes=["instagram_basic"]))
+        self.assert_refused(["insights", "M1"], no_ins, "instagram_manage_insights")
+        self.assert_refused(["track"], no_ins, "instagram_manage_insights")
+        rc, _, err, _ = self.run_cmd(["media"], no_ins)
+        self.assertEqual(rc, 0, err)
+
+    def test_every_operation_needs_the_basic_scope(self):
+        no_basic = good_table(debug_token=debug(scopes=["instagram_manage_insights"]))
+        for args in (["media"], ["insights", "M1"], ["track"]):
+            self.assert_refused(args, no_basic, "instagram_basic")
+
+    def test_a_refused_track_leaves_the_store_untouched(self):
+        with tempfile.TemporaryDirectory() as d:
+            before = None
+            rc, _, _, _ = run_main(["track", "--now", "2026-12-22T23:00:00+00:00"], good_table(debug_token=debug(valid=False)), d)
+            after = an.load_store(str(Path(d) / "store.json"))
+            self.assertEqual(rc, 1)
+            self.assertEqual(after["posts"]["p1"]["snapshots"], {})
+
+    def test_check_itself_still_requires_all_five_scopes(self):
+        r, _ = Check().run_check({"debug_token": debug(scopes=["instagram_basic"]), "178414": {"id": "178414", "username": "shiftdesoc"}})
+        self.assertFalse(r["ok"])
+
+    def test_the_account_used_is_the_validated_one_and_the_source_never_indexes_targets(self):
+        src = (SCRIPTS / "shift-instagram-meta.py").read_text()
+        self.assertNotIn("targets[0]", src)
 
 
 if __name__ == "__main__":

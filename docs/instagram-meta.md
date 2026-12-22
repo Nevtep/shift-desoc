@@ -18,7 +18,7 @@ Then verify, which prints no secret:
 
     python3 /workspace/shift/hermes-bootstrap/scripts/shift-instagram-meta.py check
 
-Expected: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expiry and the days left. Any missing scope or an expired token is named and the exit code is 1.
+Expected: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expiry and the days left. Any missing scope, an invalid or expired token, expired data access, a token that reaches no account, more than one account (ambiguous, none is picked) or an account whose username is not `shiftdesoc` is named and the exit code is 1.
 
 ## Commands
 
@@ -28,6 +28,8 @@ Expected: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expir
 | `media [--limit N]` | recent media: permalink, `media_product_type`, timestamp, caption, `is_shared_to_feed` (null when Meta does not return it) |
 | `insights MEDIA_ID` | the metrics of one media; `null` = Meta refused that metric (HTTP 400, code 100) or did not return it, `0` = a real zero. A rate limit, server error, network failure or token problem is never recorded as a missing metric, and neither is a media for which Meta returned no metric at all (data not ready, deleted media, media from before the account conversion): `track` reports the error, exits 1 and the window stays due. A window is recorded only when at least one metric came back |
 | `track [--now ISO]` | records the due 24 h, 72 h, 7 d and 30 d snapshots in the analytics store, for the posts whose `url` matches an Instagram permalink |
+
+`media`, `insights` and `track` run `check` first and refuse (exit 1, nothing requested, nothing written) when it fails: a healthy token and the @shiftdesoc account are always required, plus `instagram_basic` for `media` and `instagram_basic` and `instagram_manage_insights` for `insights` and `track`. The other three scopes are only required by `check` itself.
 
 `track` does not run by itself: no cron was added. Posts without an Instagram permalink in the store are reported as `unmatched`, never guessed.
 
