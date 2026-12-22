@@ -92,6 +92,7 @@ for _ in $(seq 50); do [[ -e "$WORK/held" ]] && break; sleep 0.1; done
 run "$WORK/busy.out" restore "$B" --yes
 check "restore refuses while another process has the store open" test "$rc" != 0
 check "restore explains that the gateway must be stopped" grep -qi 'stop the gateway' "$WORK/busy.out"
+check "a refused restore of a healthy store leaves no copy behind" test -z "$(find "$HERMES_HOME/.engram" -name 'replaced-*')"
 check "a refused restore changes nothing" test "$(sql "$DB" 'select count(*) from observations')" = 3
 kill "$holder"; wait "$holder" 2>/dev/null || true; holder=""
 
@@ -140,6 +141,28 @@ with open(sys.argv[1], "r+b") as f:
 PY
 hard "WAL damaged"
 
+# An empty engram.db held open by a process: opening it makes SQLite drop the WAL, so a refusal must keep the copy.
+H="$WORK/h5"; damaged_store "$H"; : > "$H/.engram/engram.db"; cp "$H/.engram/engram.db-wal" "$WORK/wal.before"
+python3 - "$H/.engram/engram.db" "$WORK/held5" <<'PY' &
+import fcntl, struct, sys, time
+f = open(sys.argv[1], "r+b")
+fcntl.lockf(f, fcntl.LOCK_SH | fcntl.LOCK_NB, 510, 0x40000000 + 2)   # the lock of a SQLite reader
+open(sys.argv[2], "w").close(); time.sleep(60)
+PY
+holder=$!
+for _ in $(seq 50); do [[ -e "$WORK/held5" ]] && break; sleep 0.1; done
+rc=0; HERMES_HOME="$H" bash "$SCRIPT" restore "$B" --yes > "$WORK/held5.out" 2>&1 || rc=$?
+kill "$holder"; wait "$holder" 2>/dev/null || true; holder=""
+check "empty store in use: restore refuses" test "$rc" = 1
+check "empty store in use: the WAL still exists byte for byte" bash -c "find '$H/.engram' -name engram.db-wal -exec cmp -s {} '$WORK/wal.before' \\; -print | grep -q ."
+check "empty store in use: a kept copy is announced" bash -c "[[ -e '$H/.engram/engram.db-wal' ]] || grep -q 'as-found' '$WORK/held5.out'"
+
+if [[ "$(id -u)" != 0 ]]; then
+  H="$WORK/h6"; damaged_store "$H"; chmod 000 "$H/.engram/engram.db-wal"
+  rc=0; HERMES_HOME="$H" bash "$SCRIPT" restore "$B" --yes > "$WORK/h6.out" 2>&1 || rc=$?
+  check "a copy that fails half way is removed and the store is not touched" test "$rc" != 0 -a -z "$(find "$H/.engram" -name 'replaced-*' -o -name '*.restore-*')" -a -e "$H/.engram/engram.db-wal"
+fi
+
 # A backup that is corrupt but matches its checksum, and one that fails half way.
 mkdir "$WORK/rotten"
 python3 - "$B/engram.db" "$WORK/rotten" <<'PY'
@@ -148,6 +171,19 @@ b = bytearray(open(sys.argv[1], "rb").read()); b[4096:] = b"\x5a" * (len(b) - 40
 out = pathlib.Path(sys.argv[2]); (out / "engram.db").write_bytes(b)
 (out / "SHA256SUMS").write_text(hashlib.sha256(b).hexdigest() + "  engram.db\n")
 PY
+mkdir "$WORK/subtle"   # every page reads fine; only the integrity check sees the NULL in a NOT NULL column
+python3 - "$WORK/subtle" <<'PY'
+import hashlib, pathlib, sqlite3, sys
+out = pathlib.Path(sys.argv[1]); c = sqlite3.connect(out / "engram.db")
+c.execute("create table observations (id integer primary key, title text)"); c.execute("create table sessions (id text)")
+c.execute("insert into observations values (1, null)"); c.commit()
+c.execute("pragma writable_schema=on")
+c.execute("update sqlite_master set sql = 'create table observations (id integer primary key, title text not null)' where name = 'observations'")
+c.commit(); c.close()
+(out / "SHA256SUMS").write_text(hashlib.sha256((out / "engram.db").read_bytes()).hexdigest() + "  engram.db\n")
+PY
+run "$WORK/subtle.out" verify "$WORK/subtle"; check "verify runs the integrity check" test "$rc" = 1
+check "and names it" grep -q 'integrity check' "$WORK/subtle.out"
 run "$WORK/rotten.out" verify "$WORK/rotten"; check "verify rejects a corrupt database whose checksum matches" test "$rc" != 0
 mkdir -p "$WORK/h4/.engram"; printf 'garbage that is long enough to be read as a header, and is not one' > "$WORK/h4/.engram/engram.db"
 HERMES_HOME="$WORK/h4" run "$WORK/half.out" backup

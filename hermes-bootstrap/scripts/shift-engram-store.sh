@@ -126,6 +126,15 @@ def release_live():
         con.close()
 
 
+def untouched(raw):
+    """Whether the files that hold data are still what was copied (the -shm is only an index that SQLite rebuilds)."""
+    for name in ("engram.db", "engram.db-wal", "engram.db-journal"):
+        now, then = STORE / name, raw / name
+        if now.exists() != then.exists() or (now.exists() and sha256(now) != sha256(then)):
+            return False
+    return True
+
+
 def restore(folder):
     observations, sessions = verify(folder)
     STORE.mkdir(mode=0o700, exist_ok=True)
@@ -141,10 +150,18 @@ def restore(folder):
                 for name in FILES:
                     if (STORE / name).exists():
                         shutil.copyfile(STORE / name, raw / name)
+            except BaseException:
+                shutil.rmtree(aside)   # an incomplete copy; the store has not been opened yet
+                raise
+            try:
                 if LIVE.exists():
                     release_live()
             except SystemExit:
-                shutil.rmtree(aside)   # refused before changing anything: the copy is not needed
+                # Refusing is not proof that nothing changed: SQLite may already have dropped or folded the -wal.
+                if untouched(raw):
+                    shutil.rmtree(aside)
+                else:
+                    print(f"the store changed while it was being opened; its files as they were are in {raw}", file=sys.stderr)
                 raise
             print(f"previous store: {aside}", flush=True)
             # Every file goes, engram.db last: a -wal left behind would be replayed over the restored store.
