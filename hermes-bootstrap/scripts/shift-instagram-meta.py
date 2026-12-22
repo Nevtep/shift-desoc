@@ -7,8 +7,9 @@
     shift-instagram-meta.py track [--now ISO]  record the 24h, 72h, 7d and 30d snapshots that are due, in the analytics store
 
 Read only by construction: `Meta.request` refuses any method but GET, and nothing here publishes, schedules or answers
-anyone. The token is read from the environment (META_ACCESS_TOKEN, optionally META_APP_ID and META_APP_SECRET, also from
-$HERMES_HOME/.env), travels in an Authorization header and is never printed (the one exception is Meta's `debug_token`, which takes it as
+anyone. The token (META_ACCESS_TOKEN) is read from the environment or $HERMES_HOME/.env; the credentials of the app that
+issued it (META_APP_ID and META_APP_SECRET, needed by Meta to inspect it) from $HERMES_HOME/.meta-app.env, a file Hermes does
+not load into its own process. The token travels in an Authorization header and is never printed (the one exception is Meta's `debug_token`, which takes it as
 `input_token`). No network is used by the tests.
 """
 import argparse
@@ -121,6 +122,11 @@ def check(m, required=REQUIRED_SCOPES):
     report["debug_with"] = how
     report["type"] = d.get("type")
     report["application"] = d.get("application")
+    report["app_id"] = d.get("app_id")
+    if m.app_id and not d.get("app_id"):
+        problems.append("Meta did not say which app issued the token, so META_APP_ID is not confirmed")
+    elif m.app_id and str(d["app_id"]) != m.app_id:
+        problems.append(f"the token was issued by app {d['app_id']}, not by META_APP_ID")
     granted = d.get("scopes") or sorted({g.get("scope") for g in d.get("granular_scopes", []) if g.get("scope")})
     report["scopes"] = sorted(granted)
     report["missing_scopes"] = [s for s in required if s not in granted]
@@ -247,10 +253,10 @@ def track(m, store, account_id, now):
     return report
 
 
-def _env_file(home):
+def _env_file(home, name=".env"):
     values = {}
     try:
-        for line in (Path(home) / ".env").read_text().splitlines():
+        for line in (Path(home) / name).read_text().splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
                 k = k.strip()
@@ -261,13 +267,37 @@ def _env_file(home):
     return values
 
 
+def _settings(environ):
+    """The environment wins over the files; the app credentials come from their own file."""
+    home = environ.get("HERMES_HOME", "/opt/data")
+    app = {k: v for k, v in _env_file(home, ".meta-app.env").items() if k in ("META_APP_ID", "META_APP_SECRET")}
+    return {**_env_file(home), **app, **{k: v for k, v in environ.items() if k.startswith("META_")}}
+
+
+def _credentials_problem(token, app_id, secret):
+    """Why the credentials cannot be used, or None. Never echoes a value: two of them may have been swapped, and an invalid
+    header value would otherwise reach a traceback."""
+    for name, value in (("META_ACCESS_TOKEN", token), ("META_APP_SECRET", secret)):
+        if value and not re.fullmatch(r"[!-~]+", value):
+            return f"{name} has a space, a line break or a character that cannot be part of a credential"
+    if bool(app_id) != bool(secret):
+        return f"{'META_APP_SECRET' if app_id else 'META_APP_ID'} is not set (the App ID and the App Secret go together)"
+    if app_id and not (app_id.isascii() and app_id.isdigit()):
+        return "META_APP_ID must be the numeric App ID"
+    return None
+
+
 def main(argv, environ=None, transport=_urllib_transport):
     environ = os.environ if environ is None else environ
-    env = {**_env_file(environ.get("HERMES_HOME", "/opt/data")), **{k: v for k, v in environ.items() if k.startswith("META_")}}
+    env = _settings(environ)
     token = env.get("META_ACCESS_TOKEN")
     if not token:
         print("refused: META_ACCESS_TOKEN is not set (install it in the server environment file, see docs/instagram-meta.md)",
               file=sys.stderr)
+        return 2
+    problem = _credentials_problem(token, env.get("META_APP_ID"), env.get("META_APP_SECRET"))
+    if problem:
+        print(f"refused: {problem}, see docs/instagram-meta.md", file=sys.stderr)
         return 2
     m = Meta(token, env.get("META_APP_ID"), env.get("META_APP_SECRET"), transport)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

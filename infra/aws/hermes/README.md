@@ -56,7 +56,9 @@ then `update.sh`.
 `META_ACCESS_TOKEN` (Meta Graph API token for the read-only Instagram adapter) uses
 the same path: put it in your local `.env.hermes`, run `put-secrets.sh --dry-run`,
 then `put-secrets.sh`, then `update.sh`. Only the `init` service receives it; bootstrap
-writes it to the 0600 `/opt/data/.env`. See `docs/instagram-meta.md`.
+writes it to the 0600 `/opt/data/.env`. `META_APP_ID` and `META_APP_SECRET` (the app that
+issued the token) use the same path and end in the 0600 `/opt/data/.meta-app.env`, which
+Hermes does not load. See `docs/instagram-meta.md`.
 
 ## Engram memory
 

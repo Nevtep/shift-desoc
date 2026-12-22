@@ -102,6 +102,70 @@ class Safety(unittest.TestCase):
         self.assertEqual(cm.exception.code, 190)
 
 
+class AppCredentials(unittest.TestCase):
+    """The app credentials must be complete, well formed and those of the app that issued the token."""
+
+    SECRET = "APP-SECRET-SENTINEL"
+
+    def run_main(self, app, table=None):
+        fake = Fake(table if table is not None else
+                    {"debug_token": debug(), "178414": {"id": "178414", "username": "shiftdesoc"}})
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = ig.main(["check"], environ={"META_ACCESS_TOKEN": TOKEN, "HERMES_HOME": d, **app}, transport=fake)
+        return rc, out.getvalue() + err.getvalue(), fake
+
+    def test_the_right_pair_passes_and_reports_the_app_of_the_token(self):
+        rc, text, fake = self.run_main({"META_APP_ID": "111", "META_APP_SECRET": self.SECRET})
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(json.loads(text)["app_id"], "111")
+        self.assertEqual(fake.calls[0][3]["Authorization"], f"Bearer 111|{self.SECRET}")
+
+    def test_a_token_of_another_app_is_named_and_fails(self):
+        rc, text, _ = self.run_main({"META_APP_ID": "222", "META_APP_SECRET": self.SECRET})
+        self.assertEqual(rc, 1)
+        self.assertIn("the token was issued by app 111, not by META_APP_ID", text)
+
+    def test_an_answer_that_does_not_name_the_app_does_not_pass(self):
+        body = debug()
+        del body["data"]["app_id"]
+        rc, text, _ = self.run_main({"META_APP_ID": "111", "META_APP_SECRET": self.SECRET},
+                                    {"debug_token": body, "178414": {"id": "178414", "username": "shiftdesoc"}})
+        self.assertEqual(rc, 1)
+        self.assertIn("Meta did not say which app issued the token", text)
+
+    def test_a_value_that_cannot_be_a_header_is_refused_and_not_echoed(self):
+        for name in ("META_ACCESS_TOKEN", "META_APP_SECRET"):
+            for bad in ("SENTINEL\rX", "SENTINEL\nX", "SENTINEL X", "SENTINEL\u00e9"):
+                rc, text, fake = self.run_main({"META_APP_ID": "111", "META_APP_SECRET": self.SECRET, name: bad})
+                self.assertEqual(rc, 2, text)
+                self.assertIn(f"{name} has a space, a line break or a character", text)
+                self.assertNotIn("SENTINEL", text.replace(self.SECRET, ""))
+                self.assertEqual(fake.calls, [])
+
+    def test_half_a_pair_is_refused_without_calling_meta(self):
+        for app, missing in (({"META_APP_ID": "111"}, "META_APP_SECRET"), ({"META_APP_SECRET": self.SECRET}, "META_APP_ID")):
+            rc, text, fake = self.run_main(app)
+            self.assertEqual(rc, 2, text)
+            self.assertIn(f"{missing} is not set", text)
+            self.assertEqual(fake.calls, [])
+            self.assertNotIn(self.SECRET, text)
+
+    def test_an_app_id_that_is_not_a_number_is_refused_and_not_echoed(self):
+        rc, text, fake = self.run_main({"META_APP_ID": self.SECRET, "META_APP_SECRET": "111"})   # swapped by mistake
+        self.assertEqual(rc, 2)
+        self.assertIn("META_APP_ID must be the numeric App ID", text)
+        self.assertNotIn(self.SECRET, text)
+        self.assertEqual(fake.calls, [])
+
+    def test_a_wrong_secret_error_never_prints_the_secret(self):
+        table = {"debug_token": (400, {"error": {"message": f"Error validating 111|{self.SECRET} for {TOKEN}", "code": 190}})}
+        rc, text, _ = self.run_main({"META_APP_ID": "111", "META_APP_SECRET": self.SECRET}, table)
+        self.assertEqual(rc, 1)
+        self.assertNotIn(self.SECRET, text)
+        self.assertNotIn(TOKEN, text)
+
+
 class Check(unittest.TestCase):
     def run_check(self, table, secret=True):
         m, fake = meta(table, secret)
@@ -317,6 +381,20 @@ class AuditFindings(unittest.TestCase):
             env = ig._env_file(d)
         self.assertEqual(env["META_ACCESS_TOKEN"], "abc")
         self.assertEqual(env["META_APP_ID"], "1")
+
+    def test_the_app_credentials_are_read_from_their_own_file_and_win_over_env(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".env").write_text("META_ACCESS_TOKEN=abc\nMETA_APP_ID=1\n")
+            (Path(d) / ".meta-app.env").write_text("META_APP_ID=2\nMETA_APP_SECRET=s\nMETA_ACCESS_TOKEN=ignored\n")
+            env = ig._settings({"HERMES_HOME": d})
+        self.assertEqual((env["META_ACCESS_TOKEN"], env["META_APP_ID"], env["META_APP_SECRET"]), ("abc", "2", "s"))
+
+    def test_without_the_app_file_the_token_file_still_works(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".env").write_text("META_ACCESS_TOKEN=abc\n")
+            env = ig._settings({"HERMES_HOME": d})
+        self.assertEqual(env["META_ACCESS_TOKEN"], "abc")
+        self.assertNotIn("META_APP_SECRET", env)
 
     def test_scopes_come_from_granular_scopes_when_the_scopes_field_is_absent(self):
         body = debug()
