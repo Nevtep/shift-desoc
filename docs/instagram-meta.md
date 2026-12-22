@@ -22,7 +22,7 @@ They must be those of the app that issued the token, "Mycelia for Shift": Meta A
 
 They are required in practice: a Unified Login token cannot inspect itself (on 2026-12-22 Meta answered `(#100) You must provide an app access token, or a user access token that is an owner or developer of the app`). The adapter sends `APP_ID|APP_SECRET` in the Authorization header, never in the URL.
 
-The adapter refuses (exit 2, no call to Meta) when only one of the two is set or when the App ID is not a number. `check` fails when Meta says the token belongs to another app, and reports `app_id`, `application` and `debug_with: app token` when it is right.
+The adapter refuses (exit 2, no call to Meta) when only one of the two is set, when the App ID is not a number or when a value has a space or a line break. `check` fails when Meta says the token belongs to another app or does not say which one, and reports `app_id`, `application` and `debug_with: app token` when it is right.
 
 Expected from `check`: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expiry and the days left. Any missing scope, an invalid or expired token, expired data access, a token that reaches no account, more than one account (ambiguous, none is picked) or an account whose username is not `shiftdesoc` is named and the exit code is 1.
 

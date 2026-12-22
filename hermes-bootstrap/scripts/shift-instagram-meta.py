@@ -123,7 +123,9 @@ def check(m, required=REQUIRED_SCOPES):
     report["type"] = d.get("type")
     report["application"] = d.get("application")
     report["app_id"] = d.get("app_id")
-    if m.app_id and d.get("app_id") and str(d["app_id"]) != m.app_id:
+    if m.app_id and not d.get("app_id"):
+        problems.append("Meta did not say which app issued the token, so META_APP_ID is not confirmed")
+    elif m.app_id and str(d["app_id"]) != m.app_id:
         problems.append(f"the token was issued by app {d['app_id']}, not by META_APP_ID")
     granted = d.get("scopes") or sorted({g.get("scope") for g in d.get("granular_scopes", []) if g.get("scope")})
     report["scopes"] = sorted(granted)
@@ -272,8 +274,12 @@ def _settings(environ):
     return {**_env_file(home), **app, **{k: v for k, v in environ.items() if k.startswith("META_")}}
 
 
-def _app_problem(app_id, secret):
-    """Why the app credentials cannot be used, or None. Never echoes a value: the two may have been swapped."""
+def _credentials_problem(token, app_id, secret):
+    """Why the credentials cannot be used, or None. Never echoes a value: two of them may have been swapped, and an invalid
+    header value would otherwise reach a traceback."""
+    for name, value in (("META_ACCESS_TOKEN", token), ("META_APP_SECRET", secret)):
+        if value and not re.fullmatch(r"[!-~]+", value):
+            return f"{name} has a space, a line break or a character that cannot be part of a credential"
     if bool(app_id) != bool(secret):
         return f"{'META_APP_SECRET' if app_id else 'META_APP_ID'} is not set (the App ID and the App Secret go together)"
     if app_id and not (app_id.isascii() and app_id.isdigit()):
@@ -289,7 +295,7 @@ def main(argv, environ=None, transport=_urllib_transport):
         print("refused: META_ACCESS_TOKEN is not set (install it in the server environment file, see docs/instagram-meta.md)",
               file=sys.stderr)
         return 2
-    problem = _app_problem(env.get("META_APP_ID"), env.get("META_APP_SECRET"))
+    problem = _credentials_problem(token, env.get("META_APP_ID"), env.get("META_APP_SECRET"))
     if problem:
         print(f"refused: {problem}, see docs/instagram-meta.md", file=sys.stderr)
         return 2

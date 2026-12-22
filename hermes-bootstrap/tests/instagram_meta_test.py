@@ -126,6 +126,23 @@ class AppCredentials(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("the token was issued by app 111, not by META_APP_ID", text)
 
+    def test_an_answer_that_does_not_name_the_app_does_not_pass(self):
+        body = debug()
+        del body["data"]["app_id"]
+        rc, text, _ = self.run_main({"META_APP_ID": "111", "META_APP_SECRET": self.SECRET},
+                                    {"debug_token": body, "178414": {"id": "178414", "username": "shiftdesoc"}})
+        self.assertEqual(rc, 1)
+        self.assertIn("Meta did not say which app issued the token", text)
+
+    def test_a_value_that_cannot_be_a_header_is_refused_and_not_echoed(self):
+        for name in ("META_ACCESS_TOKEN", "META_APP_SECRET"):
+            for bad in ("SENTINEL\rX", "SENTINEL\nX", "SENTINEL X", "SENTINEL\u00e9"):
+                rc, text, fake = self.run_main({"META_APP_ID": "111", "META_APP_SECRET": self.SECRET, name: bad})
+                self.assertEqual(rc, 2, text)
+                self.assertIn(f"{name} has a space, a line break or a character", text)
+                self.assertNotIn("SENTINEL", text.replace(self.SECRET, ""))
+                self.assertEqual(fake.calls, [])
+
     def test_half_a_pair_is_refused_without_calling_meta(self):
         for app, missing in (({"META_APP_ID": "111"}, "META_APP_SECRET"), ({"META_APP_SECRET": self.SECRET}, "META_APP_ID")):
             rc, text, fake = self.run_main(app)

@@ -32,8 +32,10 @@ check "compose does not put it in the shared environment anchor" lacks_token "$a
 check "compose does not give it to the gateway" lacks_token "$gateway"
 check "bootstrap persists it with write_secret" grep -q 'write_secret META_ACCESS_TOKEN "\${META_ACCESS_TOKEN:-}"' "$ROOT/scripts/bootstrap.sh"
 check "the token is not forwarded to agent terminals" bash -c "! grep -q META_ '$ROOT/hermes-bootstrap/managed-keys.yaml'"
-check "bootstrap writes the app credentials to their own file, never to .env" bash -c "
-  [[ \$(grep -cE '^write_secret META_APP_(ID|SECRET) .* \"\\\$HERMES_HOME/.meta-app.env\"\$' '$ROOT/scripts/bootstrap.sh') == 2 && \$(grep -c '^write_secret META_APP_' '$ROOT/scripts/bootstrap.sh') == 2 ]]"
+for key in META_APP_ID META_APP_SECRET; do
+  check "bootstrap writes $key, from its own variable, only to .meta-app.env" test \
+    "$(grep "^write_secret $key " "$ROOT/scripts/bootstrap.sh")" = "write_secret $key \"\${$key:-}\" \"\$HERMES_HOME/.meta-app.env\""
+done
 
 # write_secret itself: the real function, a permissive umask, an existing 0600 file.
 sed -n '/^write_secret() {/,/^}/p' "$ROOT/scripts/bootstrap.sh" > "$WORK/fn.sh"
@@ -57,6 +59,9 @@ check "write_secret keeps the file at mode 600 under a permissive umask" test "$
 check "write_secret replaces the key instead of duplicating it" test "$(grep -c '^META_ACCESS_TOKEN=' "$envf")" = 1
 check "write_secret keeps the newest value" grep -qx 'META_ACCESS_TOKEN=META-SENTINEL-second' "$envf"
 check "write_secret keeps other keys and skips empty values" bash -c "grep -qx 'OTHER_KEY=other' '$envf' && ! grep -q EMPTY_KEY '$envf'"
+sed 's/chmod 600/true/' "$WORK/fn.sh" > "$WORK/fn-nochmod.sh"
+( umask 022; export HERMES_HOME="$WORK/home3"; mkdir -p "$HERMES_HOME"; source "$WORK/fn-nochmod.sh"; write_secret K v "$HERMES_HOME/new" )
+check "write_secret creates the file private, not only after the chmod" test "$(mode "$WORK/home3/new")" = 600
 check "write_secret prints nothing" bash -c "[[ ! -s '$WORK/run.out' ]]"
 check "the app file is created at mode 600" test "$(mode "$appf")" = 600
 check "the app file holds only the newest pair" test "$(sort "$appf" | tr '\n' ' ')" = "META_APP_ID=META-SENTINEL-id META_APP_SECRET=META-SENTINEL-app "
