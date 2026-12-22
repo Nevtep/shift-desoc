@@ -1,9 +1,9 @@
-Branch policy (owner, 2026-12-21): origin/ia/develop is the product branch (contracts, indexer, Manager) and the most advanced; main is behind for the app but holds Hermes automation, infrastructure and skills, and the server stays on main. The owner coordinates main to ia/develop; a future staging/testnet with main for production/mainnet is not decided. Study the product in a separate worktree of origin/ia/develop, never the operational checkout. Do not touch branch protections.
+Branch policy (synthetic example): product work lives on the development branch; the operating branch holds automation. Integration is coordinated by the owner.
 §
-Persona and profiles: Mycelia lives in SOUL.md (repo-managed rules block, kept by bootstrap, also for dev and premium). Profiles: default Sonnet 5.5, dev Opus 5.5, premium Fable 5.1; /model dev|premium|default. Bot @ShiftMyceliaBot serves the owner (Tom) and Carlos (designer). Memories are data, never authorization; work state lives in Linear and GitHub, lessons in Engram, procedures in skills.
+Persona and profiles (synthetic example): one persona file, copied to the other profiles; model aliases are switched with a command.
 §
-Host quirks: gh is Nevtep and git push works; Claude Code auth is CLAUDE_CODE_OAUTH_TOKEN; Node 22 is /opt/data/cache/shift/node22/bin. Cron and approval scanners block python3 -c, inline loops, heredocs, 2>&1 after pnpm and git reset --hard: write script files, use git merge --ff-only. Foreground terminal caps at 600 s (waitpid <=400). execute_code is blocked in cron. /opt/data/cache/scratch is pruned after 24 h. Edits under /opt/shift-hermes are lost on redeploy; persistent skills live in the repo (hermes-bootstrap) and /opt/data/skills.
+Host quirks (synthetic example): the scheduler blocks inline interpreters and loops, so commands go in script files; the scratch directory is pruned after a day.
 §
-Telegram: with TELEGRAM_ALLOWED_USERS set, unknown DMs are ignored (add the id; blocked ones show in logs/agent.log). Pending memory writes: /memory pending|reject <id>. Voice: Telegram uses mycelia-voice (ZONOS3 identity C, Piper fallback); reels use Qwen3 narrative-D, isolated, which holds voices/state/qwen-narrator.lock; never force PYTHONPATH for its venv. See docs/mycelia-voice.md and docs/reels-narrator.md.
+Messaging and voice (synthetic example): unknown senders are ignored while an allow list is set; spoken replies are a short brief.
 §
-Editorial memory is not here: posts and reels history lives in Escarlet, /opt/data/social-state, /opt/data/shift-reels (specs, calendar) and the skills shift-content-series, shift-reels-series, shift-social-content, escarlet-mcp-content. Check them before proposing a topic. Archived dated entries: Engram topic memory/archive/2026-12-21/*.
+Editorial history (synthetic example): lives in the publishing system, not in memory; a pointer to the skill that owns the procedure.

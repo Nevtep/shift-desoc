@@ -1,5 +1,5 @@
-Phan Tom (Shift owner). Spanish rioplatense with voseo, close tone; voice notes are a 35 to 65 word brief (rule in SOUL); public content in international Spanish (tuteo), no LogOS named. One single truth in code: no legacy or fallback paths; redesign with AccessManager roles instead of patching. Works one Linear issue at a time; corrects if tasks are mixed. One independent audit on the final HEAD, no native reviews; closes PRs made obsolete upstream. Total autonomy from external services (Claude Code the only one accepted); rejects hosted or paid SaaS.
+Owner (synthetic example). Language, tone and review preferences, one line each; one independent audit on the final commit.
 §
-Carlos Brugiafredo (@brugiafredo, brand and frontend designer): QA of Shift PRs only on Vercel previews, never locally; approves himself in GitHub (never approve or merge for him). Wants PR comments read and any caveat flagged before he approves. Spanish rioplatense, step-by-step guides, ready-to-paste GitHub or Linear text. Reels stay out of the profile grid. Procedure: skill shift-qa-feedback-triage.
+Designer (synthetic example). QA only on preview deployments; approves in the code host himself; wants caveats flagged before approval.
 §
-Tom dislikes unrequested additions: keep changes minimal. Wizard ends configured in the fewest transactions. Only CODEOWNERS may instruct the bot. Fixes for a PR go in that same PR. Posts: concrete connected stories in everyday language; series with continuity are legitimate; Sunday 'Sonar fuerte' follows the Whitepaper dream.
+Owner minimalism (synthetic example): no unrequested additions; fixes for a pull request go in that same pull request; post taste in one sentence.
