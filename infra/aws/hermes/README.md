@@ -89,8 +89,53 @@ discard that never-sent chunk so it stops blocking later syncs
 (`python3 infra/aws/hermes/engram-sanitize.py --src .engram --discard <chunk>`),
 and run the sync again.
 
+### Upgrade Engram
+
+`ENGRAM_VERSION` in SSM wins over the default in the compose file, so merging a new
+pin changes nothing on the host until the parameter changes too.
+
+1. Back up the store, with Hermes running, and keep the directory it prints:
+
+   ```bash
+   docker exec -u hermes shift-hermes bash /workspace/shift/hermes-bootstrap/scripts/shift-engram-store.sh backup
+   ```
+
+   Never copy `engram.db` by itself: recent memories live in `engram.db-wal`.
+2. Set `ENGRAM_VERSION` in your local `.env.hermes`, run `put-secrets.sh --dry-run`
+   (it shows `would update ENGRAM_VERSION (old -> new)`), then `put-secrets.sh`.
+3. `update.sh main`.
+4. Verify, with the directory of step 1. `check` fails if any memory of the backup is
+   gone:
+
+   ```bash
+   docker exec -u hermes shift-hermes engram version
+   docker exec -u hermes shift-hermes bash /opt/data/scripts/shift-engram-store.sh check <dir>
+   ```
+
+### Roll Engram back
+
+First go back to the previous version and keep the store: set the old `ENGRAM_VERSION`
+in `.env.hermes`, `put-secrets.sh`, `update.sh`. Nothing learned since the upgrade is
+lost. Rehearsed for 3.8.0 -> 3.4.0 on a copy of the real store (2026-12-22): 3.4.0
+reads and writes it, and 3.8.0 then reads what 3.4.0 saved. Engram itself does not
+promise downgrades, so rehearse it again for other versions.
+
+Restore the backup only if the store itself is damaged or the old version cannot open
+it: **every memory saved after the backup leaves the live store**. On the host
+(`connect.sh shell`), with the gateway stopped:
+
+```bash
+sudo shift-hermes stop gateway
+sudo docker run --rm --network none -u 10000:10000 -v shift-hermes_hermes_data:/opt/data --entrypoint bash shift-hermes:local /opt/data/scripts/shift-engram-store.sh restore <dir> --yes
+sudo shift-hermes start gateway
+```
+
+It verifies the backup first, refuses while anything has the store open, and moves the
+current store to `/opt/data/.engram/replaced-<time>/` instead of deleting it.
+
 Tests: `bash infra/aws/hermes/tests/engram-sanitize.test.sh` (set `ENGRAM_BIN`
-for the real-import case) and `bash infra/aws/hermes/tests/sync-engram.test.sh`.
+for the real-import case), `bash infra/aws/hermes/tests/sync-engram.test.sh` and
+`bash hermes-bootstrap/tests/engram-store.test.sh` (also takes `ENGRAM_BIN`).
 
 ## Operators (SSH with sudo)
 
