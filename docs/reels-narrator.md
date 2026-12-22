@@ -34,6 +34,8 @@ Measured on the host (4 ARM CPUs, 15 GB): 37 s of audio in about 5 min, peak 11.
 | Reference voice and its text | `/opt/data/voices/mycelia/v1/qwen/ref/C-s11.wav`, `/opt/data/voices/mycelia/v3/narrative-D/config_REF_TEXT.py` |
 | Approved sample, script, parameters, original generator | `/opt/data/voices/mycelia/v3/narrative-D/` (read only, `MANIFEST.sha256`) |
 
+`reels_env.py prepare` lists these together with the rest of the render (ffmpeg, node, browser, music, logo, faster-whisper, ECAPA) and the fix for each.
+
 If any of them is missing the narrator raises and the reel is `needs_human`. Check without loading a model:
 `python3 hermes-bootstrap/reels/scripts/qwen_narrator.py check` (verifies the reference, its text and the approved sample by sha256).
 

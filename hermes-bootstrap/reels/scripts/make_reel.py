@@ -6,7 +6,7 @@ Uso:
   python3 scripts/make_reel.py spec.json --preview 60,200,400      # solo cuadros sueltos
   python3 scripts/make_reel.py spec.json --validate-only
 
-Salida (por defecto /opt/data/outputs/reels/<slug>/): reel.mp4, cover.png, manifest.json, render.log
+Salida (por defecto <datos>/outputs/reels/<slug>/, ver reels_env.py): reel.mp4, cover.png, manifest.json, render.log
 El render completo tarda ~10 a 15 min: correrlo en segundo plano (nohup) y revisar manifest.json.
 """
 import argparse, glob, json, os, re, shutil, subprocess, sys, time
@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import narration  # noqa: E402  (voz, tiempos, subtitulos y mezcla)
 import logo_check  # noqa: E402  (el cierre debe mostrar el logo oficial)
+import reels_env  # noqa: E402  (todas las rutas fuera de git, en un solo lugar)
 FPS = 30
 BANNED = ['\u2014', '\u2013']  # raya y semirraya: prohibidas por el Brand Kit y por Diseño
 
@@ -208,12 +209,7 @@ def validate(spec, base):
 
 
 def browser():
-    cands = sorted(glob.glob('/opt/hermes/.playwright/chromium_headless_shell-*/chrome-headless-shell-linux-arm64/chrome-headless-shell')) + sorted(glob.glob('/opt/hermes/.playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell'))
-    if os.environ.get('REEL_BROWSER'):
-        return os.environ['REEL_BROWSER']
-    if not cands:
-        die('no encontre chrome-headless-shell; definir REEL_BROWSER')
-    return cands[-1]
+    return reels_env.browser()
 
 
 def run(cmd, log=None, cwd=ROOT):
@@ -284,7 +280,7 @@ def main():
         return
 
     slug = spec['slug']
-    out = a.out or f'/opt/data/outputs/reels/{slug}'
+    out = a.out or str(reels_env.paths().outputs / slug)
     os.makedirs(out, exist_ok=True)
     log = os.path.join(out, 'render.log')
     open(log, 'w').close()

@@ -181,9 +181,12 @@ def check_mix(video):
 
 
 # ---------------------------------------------------------------- identity and provenance
-def ecapa_similarity(reference, wav, spk_dir="/opt/data/cache/voice-lab/mycelia"):
+def ecapa_similarity(reference, wav, spk_dir=None):
     """Cosine of ECAPA embeddings, with the speaker-verification environment kept in the voice lab."""
     import os
+    sys.path.insert(0, str(HERE))
+    import reels_env
+    spk_dir = spk_dir or str(reels_env.paths().spk_dir)
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}   # its own environment
     r = subprocess.run([f"{spk_dir}/.venv-spk/bin/python", f"{spk_dir}/spk.py", "pair", str(reference), str(wav)],
                        capture_output=True, text=True, timeout=300, env=env)
