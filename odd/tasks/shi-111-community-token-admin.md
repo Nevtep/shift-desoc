@@ -1,5 +1,7 @@
 # SHI-111 CommunityToken admin
 
+> Superseded (2026-12-16): the core has no CommunityToken; the community token is the optional CommunityTokenAddon, an unbacked token paid only when a WORK SBT is issued, see odd/tasks/shi-330-community-token-addon.md
+
 Objective: Manager route `/communities/:id/economy/token` with token state, indexed summary/events and admin forms. Branch: feat/SHI-111/community-token. Runner: vitest.
 
 ## Specs

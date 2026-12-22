@@ -1,5 +1,7 @@
 # SHI-299 Draw the engagement jury from the Manager and store 2^128-range juror ids safely in the indexer
 
+> Superseded (2026-12-19): there is no selectJurors and no Draw jury button; submitting work or an appeal requests a VRF number and JuryRandomness assigns the jury (the 2^128 appeal-id indexer specs still apply), see odd/tasks/shi-348-jury-randomness.md
+
 - Objective: a Manager "Draw jury" action so `Engagements.selectJurors` actually gets triggered, and an indexer that survives the `1 << 128` appeal selection ids.
 - Linear: SHI-299 (I12; findings V01, V03; decisions S12, S13). Branch: `fix/SHI-299/engagement-jury-draw` from `ia/develop`.
 - Delivery strategy: `ask-on-risk`; one PR, work-unit commits per task; the indexer unit (T1-T3) lands first and alone because SHI-309 needs it.

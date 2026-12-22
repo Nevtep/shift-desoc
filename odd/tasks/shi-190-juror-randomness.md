@@ -1,4 +1,7 @@
 # SHI-190 Juror selection randomness (commit to a future block)
+
+> Superseded (2026-12-19): juries are drawn with a Chainlink VRF number through JuryRandomness, not from a future block hash, and there is no selectJurors, see odd/tasks/shi-348-jury-randomness.md
+
 Branch fix/SHI-190/juror-randomness. Runner: forge test. Delivery: ask-on-risk.
 
 ## Specs

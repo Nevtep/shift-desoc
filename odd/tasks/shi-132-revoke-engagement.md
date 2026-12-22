@@ -1,4 +1,7 @@
 # SHI-132 Revoke an engagement from the Manager
+
+> Superseded (2026-12-17): engagement revocation was removed and Engagements has no revoke function, so there is no Revoke action, see contract commit 5a0cf736
+
 Branch: feat/SHI-132/revoke-engagement (off ia/develop). Runner: vitest (web).
 
 ## Specs

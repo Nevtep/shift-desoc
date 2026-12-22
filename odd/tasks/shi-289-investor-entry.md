@@ -1,5 +1,7 @@
 # SHI-289 Investor entry: USDC straight to the treasury Safe plus investment SBT with weight (I06)
 
+> Superseded (2026-12-18): money goes into an escrowed round in InvestmentCohortManager and reaches the treasury at close or on milestone release, and investors can withdraw if the round fails, see odd/tasks/shi-333-investor-revenue-share.md
+
 Objective: let an investor enter a cohort in one transaction: their USDC is transferred DIRECTLY to the community treasury Safe (the `treasury` address, always a Safe) and the same call issues an investment SBT whose `weight` is proportional to the capital. No investor withdrawal exists. Risk is stated plainly, with no guaranteed return.
 Branch: `feat/SHI-289/investor-entry` from `ia/develop`, cut AFTER SHI-281 (I05) is merged. Delivery strategy: ask-on-risk; high-risk tasks get their own ~400-line slice. Test runner: `forge test` (`pnpm forge:test`).
 Status: IMPLEMENTED except T4 caps (deferred) and T5 wiring notes (below); previously: SPEC ONLY, revised 2026-12-14 after the owner dropped the "treasury surplus in CommunityToken" model (see L6). Order: **I05 -> I06 (this) -> I07**; I09 (SHI-294) and I30 (SHI-293) come after.

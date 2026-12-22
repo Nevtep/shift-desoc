@@ -1,5 +1,7 @@
 # SHI-114 Commerce disputes admin
 
+> Superseded (2026-12-14): CommerceDisputes has no community jury; a buyer claims an order and an unsettled claim can go to an optional external ERC-792 arbitrator, see odd/tasks/shi-295-commerce-arbitration-hook.md
+
 Objective: admins and jurors see commerce disputes, run the jury path and finalize or cancel. Branch: feat/SHI-114/commerce-disputes (stacked on SHI-220). Runner: vitest.
 
 ## Specs

@@ -1,5 +1,7 @@
 # SHI-292 `cohortTag` directs the investor-pool share; wire or hide cohort priority params (I07)
 
+> Superseded (2026-12-18): offers carry a ProjectFactory project id and RevenueRouter.routeRevenue(token, amount, projectId) pays that project's cohorts by their fixed share; cohort tags and priority schemes are gone, see odd/tasks/shi-333-investor-revenue-share.md
+
 Objective: make an offer's `cohortTag` real. A tagged sale still goes through the community waterfall; the investor-pool share goes to the tagged cohort first, spillover to the others after it recovers. Wire `COHORT_PRIORITY_SCHEME` and `MAX_INVESTOR_COHORTS_ACTIVE`, or hide them.
 Branch: `feat/SHI-292/cohort-tag` from `ia/develop`, cut after SHI-281 (I05), SHI-289 (I06) and the A1 storefront work SHI-288 (I03) are merged. Delivery strategy: ask-on-risk, own ~400-line slice for the money path. Test runner: `forge test` (`pnpm forge:test`).
 Status: IMPLEMENTED except T5/T6 (see L5). Order: **I05 -> I06 -> I07 (this)**.

@@ -1,5 +1,7 @@
 # SHI-223 (3/3) CommunityToken emergency withdrawal UI
 
+> Superseded (2026-12-16): there is no backed CommunityToken and no emergency withdrawal; the optional CommunityTokenAddon holds no reserve, see odd/tasks/shi-330-community-token-addon.md
+
 Objective: admins request and execute emergency withdrawals and see each request's state and delay. Branch: feat/SHI-223/token-emergency. Runner: vitest.
 
 ## Specs

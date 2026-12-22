@@ -1,5 +1,7 @@
 # SHI-293 Staged release of invested capital by milestones validated by investors/verifiers (I30)
 
+> Superseded (2026-12-18): one round is one cohort with several milestones, and a milestone passes unless investors object and win before an ERC-792 arbitrator; there are no per-tranche cohorts or investor votes, see odd/tasks/shi-333-investor-revenue-share.md
+
 Objective: an optional cohort feature. Cohorts that opt into staged release do NOT send capital to the treasury Safe at entry: the USDC stays in an escrow held by the cohort contract and is released tranche by tranche to the Safe, one tranche per approved milestone validated by the investors (and optionally a verifier/attestor). It protects investors without guaranteeing any return and replaces the removed "1 spend/week, 10%" TreasuryAdapter claim.
 Branch: `feat/SHI-293/staged-capital-release` from `ia/develop`, cut after SHI-289 (I06) merges. Delivery strategy: ask-on-risk, own ~400-line commit slices. Test runner: `forge test` (`pnpm forge:test`).
 Status: IMPLEMENTED except T5 pause/access-matrix part (freeze wiring); previously SPEC ONLY, revised 2026-12-14 after the owner dropped the CommunityToken-surplus model (L5). Order: **I05 -> I06 -> I07**; I09 (SHI-294) after the Safe path; **I30 (this) after I06, independent of I07/I09**. **Recommendation: contingency redeploy R2 and "Planned" in the docs unless the owner decides at the freeze gate that R1 waits for it** (OQ2).

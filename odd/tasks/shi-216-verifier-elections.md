@@ -1,4 +1,7 @@
 # SHI-216 Verifier elections
+
+> Superseded (2026-12-12): elections run on chain in VerifierElection (createElection, applyAsCandidate, vote, finalize), so the "not on chain" page no longer applies, see odd/tasks/shi-225-verifier-election-lifecycle.md
+
 Branch: feat/SHI-216/verifier-elections (off ia/develop). Runners: vitest (web, indexer).
 
 ## Specs

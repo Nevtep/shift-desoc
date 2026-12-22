@@ -1,4 +1,7 @@
 # SHI-51 CommerceDisputes juror integration
+
+> Superseded (2026-12-14): commerce disputes have no community jurors; a buyer claims an order and an unsettled claim can go to an optional external ERC-792 arbitrator, see odd/tasks/shi-295-commerce-arbitration-hook.md
+
 Branch imp/SHI-51/commerce-disputes-jury (stacked on SHI-54/131: needs VerifierManager.selectJurorsExcluding). Runner: forge test.
 
 ## Specs
