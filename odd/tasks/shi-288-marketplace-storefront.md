@@ -1,5 +1,7 @@
 # SHI-288 Marketplace as the community storefront (I03)
 
+> Superseded (2026-12-16): the store is StoreCatalog plus Marketplace, paid in USDC or another accepted currency; the admin or store-manager position holders create offers and the seller is the community treasury or whoever delivered, see odd/tasks/usdc-direct-ration-model.md
+
 Linear: SHI-288 (Improvement, Shift Protocol, `domain:contracts`, `workflow:needs-spec`). Delivery branch: `imp/SHI-288/marketplace-storefront` cut AFTER SHI-280 merges (same C1 files). Delivery strategy: `ask-on-risk`, work-unit commits, high-risk slices alone. Test runner: Foundry (`pnpm forge:test`); web `pnpm --filter @shift/web test:unit`; indexer `check:events`/`check:compat`.
 Batch position: C1 step 2 of `I01 -> I03 -> I04 -> I35 -> I02 -> I08`. Sources: triage S1, rows D-03, D-09, ECO-07, N-01, Engram `decisions/commerce-community-token`.
 

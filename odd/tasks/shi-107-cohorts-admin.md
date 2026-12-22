@@ -1,4 +1,7 @@
 # SHI-107 Cohorts admin (Economy entry, create/toggle, cohort state)
+
+> Superseded (2026-12-18): a cohort is one escrowed investment round with milestones, opened with InvestmentCohortManager.createRound, and the manager has no setCohortActive, see odd/tasks/shi-333-investor-revenue-share.md
+
 Branch feat/SHI-107/cohorts-admin. Runner: vitest (web, indexer). Delivery: ask-on-risk, PR against ia/develop.
 
 ## Specs

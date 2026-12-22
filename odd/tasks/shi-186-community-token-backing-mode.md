@@ -1,4 +1,7 @@
 # SHI-186 Community token backing mode chosen at deploy
+
+> Superseded (2026-12-16): the core has no CommunityToken and no backing modes; the community token is the optional CommunityTokenAddon, an unbacked token paid only when a WORK SBT is issued, see odd/tasks/shi-330-community-token-addon.md
+
 Branch imp/SHI-186/community-token-backing-mode. Runner: forge test. Delivery: ask-on-risk.
 
 ## Specs

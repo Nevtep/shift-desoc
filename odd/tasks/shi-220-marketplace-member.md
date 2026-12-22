@@ -1,5 +1,7 @@
 # SHI-220 Marketplace for members
 
+> Superseded (2026-12-16): the store has no third-party sellers; offers live in StoreCatalog, created by the admin or store-manager position holders, and order claims go through CommerceDisputes, see odd/tasks/usdc-direct-ration-model.md
+
 Objective: sellers and buyers run the Marketplace flows from the Manager. Branch: feat/SHI-220/marketplace-member. Runner: vitest.
 
 ## Specs

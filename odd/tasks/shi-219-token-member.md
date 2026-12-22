@@ -1,5 +1,7 @@
 # SHI-219 CommunityToken as a member
 
+> Superseded (2026-12-16): there is no backed CommunityToken to mint or redeem; the optional CommunityTokenAddon is unbacked and pays only when a WORK SBT is issued, see odd/tasks/shi-330-community-token-addon.md
+
 Objective: members mint and redeem the community token from the Manager with previews. Branch: feat/SHI-219/token-member. Runner: vitest.
 
 ## Specs

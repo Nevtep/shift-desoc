@@ -1,5 +1,7 @@
 # SHI-291 Mint and pay an offer in one transaction (I02)
 
+> Superseded (2026-12-16): there is no community token to mint; Marketplace.purchase takes USDC or another accepted currency directly, see odd/tasks/usdc-direct-ration-model.md
+
 Linear: SHI-291 (Feature, Shift Protocol, `domain:contracts`, `workflow:needs-spec`). Delivery branch: `feat/SHI-291/mint-and-pay-offer` cut AFTER SHI-295 merges. Delivery strategy: `ask-on-risk`, work-unit commits, high-risk slice alone. Test runner: Foundry (`pnpm forge:test`); web `pnpm --filter @shift/web test:unit`; indexer `check:events`/`check:compat`.
 Batch position: C1 step 5 of `I01 -> I03 -> I04 -> I35 -> I02 -> I08`. Depends on SHI-280 (backed token, decimals parity) and SHI-288 (single payment token). Sources: triage S2, S6; issue I02.
 

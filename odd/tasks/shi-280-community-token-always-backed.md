@@ -1,5 +1,7 @@
 # SHI-280 Community token is always USDC-backed and redeems 1:1 (I01)
 
+> Superseded (2026-12-16): the core has no CommunityToken; a community can install the optional CommunityTokenAddon, an unbacked token paid only when a WORK SBT is issued, see odd/tasks/shi-330-community-token-addon.md
+
 Linear: SHI-280 (Bug, Shift Protocol, `domain:contracts`, `workflow:needs-spec`). Delivery branch: `fix/SHI-280/community-token-always-backed` (PR against `ia/develop`). Delivery strategy: `ask-on-risk`, work-unit commits, high-risk slices alone. Test runner: Foundry (`pnpm forge:test`); web `pnpm --filter @shift/web test:unit`; indexer `check:events`/`check:compat`.
 Batch position: C1 step 1 of `I01 -> I03 -> I04 -> I35 -> I02 -> I08`. Sources: `odd/audits/2026-12-gap-audit-triage.md` (S2, S16, rows CR-17, ECO-18, ECO-19, N-02, N-05), Engram `decisions/commerce-community-token`.
 

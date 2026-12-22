@@ -1,5 +1,7 @@
 # SHI-319 Manager for the new commerce, token and investor model (admin offers, mint+pay checkout, investor deposit, integrity view)
 
+> Superseded (2026-12-16): the core has no CommunityToken, so there is no mint-and-pay checkout or backed-token page; the store takes USDC or another accepted currency, see odd/tasks/usdc-direct-ration-model.md and odd/tasks/shi-330-community-token-addon.md
+
 - Objective: the Manager exposes the redesigned economy: admin-created offers, single-token checkout with atomic mint+pay, investor deposit with plain risk wording, guest reservation cancel, and a reserve/treasury/router integrity view.
 - Linear: SHI-319 (I16; finding ECO-21 view part; decisions S1, S2, S3, S6). Branch: `feat/SHI-319/manager-new-economy` from `ia/develop`, cut only after the R1 ABIs are on `ia/develop` (see Interface contract).
 - Delivery strategy: `ask-on-risk`; slices of ~400 lines: (A) offers admin, (B) checkout, (C) investor deposit, (D) integrity view, (E) reservation cancel and wording cleanup.

@@ -1,4 +1,7 @@
 # SHI-108 Investment issuance and participation
+
+> Superseded (2026-12-14): there is no admin investment issuance; an investor calls InvestmentCohortManager.invest and receives the investment SBT in the same call (into an escrowed round since SHI-333), see odd/tasks/shi-333-investor-revenue-share.md
+
 Branch feat/SHI-108/investments. Builds on SHI-107 (cohort_investments projection, ModuleCallForm).
 
 ## Specs

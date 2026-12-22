@@ -1,4 +1,7 @@
 # SHI-54 Engagements revocation side effects
+
+> Superseded (2026-12-17): engagement revocation was removed, so Engagements has no revoke function, no Revoked status and no revocation side effects, see contract commit 5a0cf736
+
 Branch imp/SHI-54/engagement-revocation-effects (stacked on SHI-133). Runner: forge test.
 
 ## Specs

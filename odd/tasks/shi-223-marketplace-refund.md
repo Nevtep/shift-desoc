@@ -1,5 +1,7 @@
 # SHI-223 (2/3) Marketplace refund path
 
+> Superseded (2026-12-14): there is no seller-only refund flow; settleOrder is permissionless and refunds come from CommerceDisputes claims or cancelFromProduct, see odd/tasks/shi-290-order-settlement-dispute-wiring.md and odd/tasks/usdc-direct-ration-model.md
+
 Objective: make the real refund and settlement rules visible and correct in the Manager and the docs. Branch: feat/SHI-223/marketplace-refund. Runner: vitest.
 
 ## Specs
