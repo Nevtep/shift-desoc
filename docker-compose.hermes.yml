@@ -72,7 +72,7 @@ services:
         HERMES_IMAGE_TAG: ${HERMES_IMAGE_TAG:-v2026.9.24}
         CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.294}
         PNPM_VERSION: ${PNPM_VERSION:-9.15.9}
-        ENGRAM_VERSION: ${ENGRAM_VERSION:-3.4.0}
+        ENGRAM_VERSION: ${ENGRAM_VERSION:-3.8.0}
         GENTLE_AI_VERSION: ${GENTLE_AI_VERSION:-4.2.0}
 
     image: shift-hermes:local
@@ -95,9 +95,12 @@ services:
 
     environment:
       <<: *shift-env
-      # Only init needs it: bootstrap.sh writes it to the 0600 $HERMES_HOME/.env, where the Instagram adapter reads it. The
-      # gateway and everything it spawns do not receive it as an environment variable.
+      # Only init receives these. bootstrap.sh writes the token to the 0600 $HERMES_HOME/.env (which Hermes loads into its
+      # process and its terminals) and the app credentials to the 0600 $HERMES_HOME/.meta-app.env, which only the Instagram
+      # adapter reads.
       META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
 
     volumes:
       - hermes_data:/opt/data

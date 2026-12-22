@@ -4,19 +4,29 @@
 
 ## Install the token (the owner, from their own machine, never through Telegram or chat)
 
-The token uses the secrets mechanism Shift already has; there is no second one. Path: your local `.env.hermes` -> `infra/aws/hermes/put-secrets.sh` (AWS SSM Parameter Store, SecureString under `/shift/hermes/META_ACCESS_TOKEN`) -> `update.sh` renders the root-only `.env.hermes` on the host -> `docker-compose.hermes.yml` gives it to the `init` service only -> `scripts/bootstrap.sh` writes it to the 0600 `/opt/data/.env`, which is where the adapter reads it. The gateway container does not receive it as an environment variable.
+The token uses the secrets mechanism Shift already has; there is no second one. Path: your local `.env.hermes` -> `infra/aws/hermes/put-secrets.sh` (AWS SSM Parameter Store, SecureString under `/shift/hermes/META_ACCESS_TOKEN`) -> `update.sh` renders the root-only `.env.hermes` on the host -> `docker-compose.hermes.yml` gives it to the `init` service only -> `scripts/bootstrap.sh` writes it to the 0600 `/opt/data/.env`, which is where the adapter reads it. Compose does not give it to the gateway container, but Hermes itself loads `/opt/data/.env` into its process and passes it to the agent's terminals, so the agent can use the token.
 
-1. In your local `.env.hermes` (mode 600, never committed) set the line `META_ACCESS_TOKEN=<token>`. Paste it with your editor; do not type it in a shell command, a chat or a ticket.
-2. `infra/aws/hermes/put-secrets.sh --dry-run` shows `would create  META_ACCESS_TOKEN` (or `would update`) and writes nothing. The value is never printed, not even on update.
+`META_APP_ID` and `META_APP_SECRET` follow the same path with one difference at the end: bootstrap writes them to `/opt/data/.meta-app.env` (0600), which Hermes does not load; only the adapter reads it. The app secret can act for the whole Meta app, so it must not sit in the environment of every agent terminal. The limit of this: the agent runs as the same Linux user and could open the file; on the host, root can see the values with `docker inspect shift-hermes-init`.
+
+1. In your local `.env.hermes` (mode 600, never committed) set the lines `META_ACCESS_TOKEN=<token>`, `META_APP_ID=<App ID>` and `META_APP_SECRET=<App secret>`, without quotes. Paste them with your editor; do not type them in a shell command, a chat or a ticket.
+2. `infra/aws/hermes/put-secrets.sh --dry-run` shows `would create` (or `would update`, `unchanged`) for each of the three keys and writes nothing. No value is ever printed, not even on update.
 3. `infra/aws/hermes/put-secrets.sh` writes only the new or changed key.
 4. `infra/aws/hermes/update.sh` pulls, re-renders `.env.hermes` from SSM and restarts the stack. That is an infrastructure operation: it is yours or Claudio's to run, not the agent's.
 5. Verify, which prints no secret: `python3 /workspace/shift/hermes-bootstrap/scripts/shift-instagram-meta.py check`.
 
 Rotation is the same: change the line, `put-secrets.sh`, `update.sh`.
 
-Optional, for the stronger check: `META_APP_ID` and `META_APP_SECRET`. They are NOT in the `put-secrets.sh` allow list, so they are not uploaded; without them the token inspects itself and `check` says so (`debug_with: token itself`). Adding them is a separate change.
+### Which app credentials
 
-Expected from `check`: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expiry and the days left. Any missing scope, an invalid or expired token, expired data access, a token that reaches no account, more than one account (ambiguous, none is picked) or an account whose username is not `shiftdesoc` is named and the exit code is 1.
+They must be those of the app that issued the token, "Mycelia for Shift": Meta App Dashboard > that app > App settings > Basic > App ID and App secret. The "Instagram app ID" and "Instagram app secret" of the Instagram Login setup are a different pair for a different kind of token; do not use them.
+
+They are required in practice: a Unified Login token cannot inspect itself (on 2026-12-22 Meta answered `(#100) You must provide an app access token, or a user access token that is an owner or developer of the app`). The adapter sends `APP_ID|APP_SECRET` in the Authorization header, never in the URL.
+
+The adapter refuses (exit 2, no call to Meta) when only one of the two is set, when the App ID is not a number or when a value has a space or a line break. `check` fails when Meta says the token belongs to another app or does not say which one, and reports `app_id`, `application` and `debug_with: app token` when it is right.
+
+Expected from `check`: `ok: true`, the five scopes, `account.username: shiftdesoc`, the expiry and the days left. Any missing scope, an invalid or expired token, expired data access, a token that reaches no account, a list of accounts that cannot be read whole, more than one account (ambiguous, none is picked) or an account whose username is not `shiftdesoc` is named and the exit code is 1.
+
+Where the account comes from (`account_source`): Meta lists the account in `granular_scopes[].target_ids` of `debug_token`, but leaves that list out when the scope covers every asset shared with the app. Only then, and only for a valid token with `instagram_basic`, `check` asks `GET /me/assigned_instagram_accounts`. Both ways go through the same rules: exactly one account, read back by its id, with username `shiftdesoc`.
 
 Until the stack is updated the adapter fails closed: without the variable it refuses to run and names it.
 
@@ -39,4 +49,8 @@ Limits: `track` matches posts to the newest 100 media by exact permalink, so old
 
 Checked against Meta's current documentation (2026-12-21): Unified Login uses a Business Integration System User token on `graph.facebook.com`; the token is inspected with `GET /debug_token` (`is_valid`, `type`, `expires_at` where 0 means it does not expire, `data_access_expires_at`, `scopes`); there is no `ig_refresh_token` for that token type (it belongs to Instagram Login on `graph.instagram.com`); reel metrics include `views`, `reach`, `saved`, `shares`, `comments`, `likes`, `ig_reels_avg_watch_time` (milliseconds); data can lag up to 48 hours.
 
-Not verified, because there is no token on the server: the real scopes and expiry of the owner's token, that `granular_scopes` lists the account for this token type, that `media_product_type` and `is_shared_to_feed` come back for it (Meta's field table marks `media_product_type` as available for Facebook Login), and which reel metrics Meta returns for this account. The unit tests use a fake HTTP layer. The first real `check` is the QA of SHI-372.
+Checked on the server with the owner's token on 2026-12-22 (GET only): Meta accepts it, the issuing app is "Mycelia for Shift" and the five scopes are granted (`me/permissions`).
+
+Checked on the server with the app credentials on 2026-12-22 (GET only): `debug_token` returns `app_id` for this token type, the token does not expire, `granular_scopes` comes back without `target_ids`, `/me/assigned_instagram_accounts` returns only @shiftdesoc, `media_product_type` comes back, `is_shared_to_feed` does not (it stays null for the feed posts read), and the feed metrics come back with real values.
+
+Not verified: which reel metrics Meta returns for this account. The unit tests use a fake HTTP layer. The QA of SHI-372 is a real `check`, `media` and `insights` on the server.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# put-secrets.sh with a stubbed `aws`: META_ACCESS_TOKEN is uploaded as a SecureString, and the value never appears in any
+# put-secrets.sh with a stubbed `aws`: the three META_ keys are uploaded as SecureString, and no value appears in any
 # output, argv or leftover temp file (dry run, create, unchanged, update, failing put). SHI-372. No AWS access.
 #
 #   bash infra/aws/hermes/tests/put-secrets.test.sh
@@ -38,7 +38,8 @@ chmod +x "$WORK/bin/aws"
 echo '{"Parameters":[]}' > "$WORK/state/current.json"
 
 ENVF="$WORK/env.hermes"
-write_env() { printf 'META_ACCESS_TOKEN=%s\nMETA_APP_SECRET=%s\nTZ=America/Argentina/Cordoba\n' "$1" "$APP_SECRET" > "$ENVF"; }
+APP_ID="META-SENTINEL-1234-appid"
+write_env() { printf 'META_ACCESS_TOKEN=%s\nMETA_APP_ID=%s\nMETA_APP_SECRET=%s\nMETA_OTHER=META-SENTINEL-other\nTZ=America/Argentina/Cordoba\n' "$1" "$APP_ID" "$APP_SECRET" > "$ENVF"; }
 run() { # run <outfile> [args]; never fails the test shell
   local out="$1"; shift
   PATH="$WORK/bin:$PATH" STUB_STATE="$WORK/state" TMPDIR="$WORK/tmp" bash "$HERE/put-secrets.sh" "$@" "$ENVF" > "$out" 2>&1 || echo "exit=$?" >> "$out"
@@ -56,7 +57,10 @@ run "$WORK/create.out"
 check "the token is created as a SecureString with the exact value" bash -c "[[ \"\$(jq -r '.Parameters[]|select(.Name==\"/shift/hermes/META_ACCESS_TOKEN\")|.Type' '$WORK/state/current.json')\" == SecureString ]]"
 check "the stored value is the token" test "$(stored META_ACCESS_TOKEN)" = "$TOKEN"
 check "create output never prints the token" no_secret_in "$WORK/create.out"
-check "the app secret is not an allowed key and is never uploaded" bash -c "! jq -e '.Parameters[]|select(.Name|test(\"META_APP_SECRET\"))' '$WORK/state/current.json' >/dev/null"
+check "the app id and the app secret are stored exactly" test "$(stored META_APP_ID)|$(stored META_APP_SECRET)" = "$APP_ID|$APP_SECRET"
+check "every META_ parameter is a SecureString" test "$(jq '[.Parameters[]|select((.Name|test("/META_")) and .Type != "SecureString")]|length' "$WORK/state/current.json")" = 0
+check "an unlisted META_ key is never uploaded" test -z "$(stored META_OTHER)"
+check "dry run names the app credentials" bash -c "grep -q 'would create .*META_APP_ID' '$WORK/dry.out' && grep -q 'would create .*META_APP_SECRET' '$WORK/dry.out'"
 check "no secret in the aws argv" no_secret_in "$WORK/state/argv.log"
 
 run "$WORK/same.out"

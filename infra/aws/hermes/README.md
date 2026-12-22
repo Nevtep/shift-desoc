@@ -56,7 +56,9 @@ then `update.sh`.
 `META_ACCESS_TOKEN` (Meta Graph API token for the read-only Instagram adapter) uses
 the same path: put it in your local `.env.hermes`, run `put-secrets.sh --dry-run`,
 then `put-secrets.sh`, then `update.sh`. Only the `init` service receives it; bootstrap
-writes it to the 0600 `/opt/data/.env`. See `docs/instagram-meta.md`.
+writes it to the 0600 `/opt/data/.env`. `META_APP_ID` and `META_APP_SECRET` (the app that
+issued the token) use the same path and end in the 0600 `/opt/data/.meta-app.env`, which
+Hermes does not load. See `docs/instagram-meta.md`.
 
 ## Engram memory
 
@@ -89,8 +91,58 @@ discard that never-sent chunk so it stops blocking later syncs
 (`python3 infra/aws/hermes/engram-sanitize.py --src .engram --discard <chunk>`),
 and run the sync again.
 
+### Upgrade Engram
+
+`ENGRAM_VERSION` in SSM wins over the default in the compose file, so merging a new
+pin changes nothing on the host until the parameter changes too.
+
+1. On the host (`connect.sh shell`), with Hermes running, back up the store and keep the
+   directory it prints after `backup:`. This runs the script from `origin/main`, so it
+   works before the update and does not touch the checkout:
+
+   ```bash
+   sudo docker exec -u hermes -w /workspace/shift shift-hermes bash -o pipefail -c 'git fetch -q origin main && git show origin/main:hermes-bootstrap/scripts/shift-engram-store.sh | bash -s backup'
+   ```
+
+   Never copy `engram.db` by itself: recent memories live in `engram.db-wal`.
+2. On your machine, set `ENGRAM_VERSION` in your local `.env.hermes`, run `put-secrets.sh --dry-run`
+   (it shows `would update ENGRAM_VERSION (old -> new)`), then `put-secrets.sh`.
+3. `update.sh main`, also from your machine.
+4. On the host, verify with the directory of step 1. `check` fails if a memory or a
+   session of the backup is missing, or a memory was deleted or emptied:
+
+   ```bash
+   sudo docker exec -u hermes shift-hermes engram version
+   sudo docker exec -u hermes shift-hermes bash /opt/data/scripts/shift-engram-store.sh check <dir>
+   ```
+5. Before the next `sync-engram.sh`, upgrade `engram` on your machine to the same version.
+
+### Roll Engram back
+
+First go back to the previous version and keep the store: set the old `ENGRAM_VERSION`
+in `.env.hermes`, `put-secrets.sh`, `update.sh`. Nothing learned since the upgrade is
+lost. Rehearsed for 3.8.0 -> 3.4.0 on a copy of the real store (2026-12-22): 3.4.0
+reads and writes it, and 3.8.0 then reads what 3.4.0 saved. Engram itself does not
+promise downgrades, so rehearse it again for other versions.
+
+Restore the backup only if the store itself is damaged or the old version cannot open
+it: **every memory saved after the backup leaves the live store**. On the host
+(`connect.sh shell`), with the gateway stopped:
+
+```bash
+sudo shift-hermes stop gateway
+sudo docker run --rm --network none -u 10000:10000 -v shift-hermes_hermes_data:/opt/data --entrypoint bash shift-hermes:local /opt/data/scripts/shift-engram-store.sh restore <dir> --yes
+sudo shift-hermes start gateway
+```
+
+`start` also runs `init` again. The restore verifies the backup first, refuses when it
+finds the store open, checks the result, and keeps the current store in
+`/opt/data/.engram/replaced-<time>/` instead of deleting it (`as-found/` holds every file
+exactly as it was, which is what a recovery of a damaged store needs).
+
 Tests: `bash infra/aws/hermes/tests/engram-sanitize.test.sh` (set `ENGRAM_BIN`
-for the real-import case) and `bash infra/aws/hermes/tests/sync-engram.test.sh`.
+for the real-import case), `bash infra/aws/hermes/tests/sync-engram.test.sh` and
+`bash hermes-bootstrap/tests/engram-store.test.sh` (also takes `ENGRAM_BIN`).
 
 ## Operators (SSH with sudo)
 

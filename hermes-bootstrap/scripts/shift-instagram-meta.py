@@ -7,8 +7,9 @@
     shift-instagram-meta.py track [--now ISO]  record the 24h, 72h, 7d and 30d snapshots that are due, in the analytics store
 
 Read only by construction: `Meta.request` refuses any method but GET, and nothing here publishes, schedules or answers
-anyone. The token is read from the environment (META_ACCESS_TOKEN, optionally META_APP_ID and META_APP_SECRET, also from
-$HERMES_HOME/.env), travels in an Authorization header and is never printed (the one exception is Meta's `debug_token`, which takes it as
+anyone. The token (META_ACCESS_TOKEN) is read from the environment or $HERMES_HOME/.env; the credentials of the app that
+issued it (META_APP_ID and META_APP_SECRET, needed by Meta to inspect it) from $HERMES_HOME/.meta-app.env, a file Hermes does
+not load into its own process. The token travels in an Authorization header and is never printed (the one exception is Meta's `debug_token`, which takes it as
 `input_token`). No network is used by the tests.
 """
 import argparse
@@ -109,6 +110,18 @@ class Meta:
         return self.request("GET", "debug_token", {"input_token": self._token}), "token itself"
 
 
+def assigned_accounts(m):
+    """Ids of the Instagram accounts assigned to the token. Refuses a list it cannot read whole: a partial one could make an
+    ambiguous token look like it reaches a single account."""
+    body = m.get("me/assigned_instagram_accounts", {"fields": "id", "limit": 100})
+    rows, paging = body.get("data"), body.get("paging") or {}
+    if not isinstance(paging, dict) or not isinstance(rows, list) or not all(isinstance(r, dict) and r.get("id") for r in rows):
+        raise MetaError("unexpected answer")
+    if paging.get("next"):
+        raise MetaError("the list is incomplete")
+    return [str(r["id"]) for r in rows]
+
+
 def check(m, required=REQUIRED_SCOPES):
     """The full health report. `ok` is true only when the token is valid and not expired, data access has not expired, every
     scope in `required` is granted and the token reaches exactly one account and that account is @shiftdesoc."""
@@ -121,6 +134,11 @@ def check(m, required=REQUIRED_SCOPES):
     report["debug_with"] = how
     report["type"] = d.get("type")
     report["application"] = d.get("application")
+    report["app_id"] = d.get("app_id")
+    if m.app_id and not d.get("app_id"):
+        problems.append("Meta did not say which app issued the token, so META_APP_ID is not confirmed")
+    elif m.app_id and str(d["app_id"]) != m.app_id:
+        problems.append(f"the token was issued by app {d['app_id']}, not by META_APP_ID")
     granted = d.get("scopes") or sorted({g.get("scope") for g in d.get("granular_scopes", []) if g.get("scope")})
     report["scopes"] = sorted(granted)
     report["missing_scopes"] = [s for s in required if s not in granted]
@@ -142,10 +160,22 @@ def check(m, required=REQUIRED_SCOPES):
             problems.append("data access has expired")
     if report["missing_scopes"]:
         problems.append("missing scopes: " + ", ".join(report["missing_scopes"]))
-    targets = sorted({t for g in d.get("granular_scopes", []) if g.get("scope") == "instagram_basic" for t in g.get("target_ids", [])})
+    # Meta leaves `target_ids` out when the scope covers every asset shared with the app, so a missing list is not "no
+    # account": the assigned accounts have to be asked for. An empty list that Meta does send is taken at its word.
+    listed = [g["target_ids"] for g in d.get("granular_scopes", []) if g.get("scope") == "instagram_basic" and g.get("target_ids") is not None]
+    targets, unread = {str(t) for ids in listed for t in ids}, None
+    report["account_source"] = "granular_scopes"
+    if not listed and d.get("is_valid") and "instagram_basic" in granted:
+        report["account_source"] = "assigned_instagram_accounts"
+        try:
+            targets = set(assigned_accounts(m))
+        except MetaError as e:
+            unread = f"the assigned accounts could not be read: {e}"
     report["account"] = None
-    report["reachable_accounts"] = len(targets)
-    if not targets:
+    report["reachable_accounts"] = None if unread else len(targets)
+    if unread:
+        problems.append(unread)
+    elif not targets:
         problems.append("no Instagram account is reached by instagram_basic")
     elif len(targets) > 1:
         problems.append(f"ambiguous: the token reaches {len(targets)} Instagram accounts; it must reach only @{EXPECTED_USERNAME}")
@@ -247,10 +277,10 @@ def track(m, store, account_id, now):
     return report
 
 
-def _env_file(home):
+def _env_file(home, name=".env"):
     values = {}
     try:
-        for line in (Path(home) / ".env").read_text().splitlines():
+        for line in (Path(home) / name).read_text().splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
                 k = k.strip()
@@ -261,13 +291,37 @@ def _env_file(home):
     return values
 
 
+def _settings(environ):
+    """The environment wins over the files; the app credentials come from their own file."""
+    home = environ.get("HERMES_HOME", "/opt/data")
+    app = {k: v for k, v in _env_file(home, ".meta-app.env").items() if k in ("META_APP_ID", "META_APP_SECRET")}
+    return {**_env_file(home), **app, **{k: v for k, v in environ.items() if k.startswith("META_")}}
+
+
+def _credentials_problem(token, app_id, secret):
+    """Why the credentials cannot be used, or None. Never echoes a value: two of them may have been swapped, and an invalid
+    header value would otherwise reach a traceback."""
+    for name, value in (("META_ACCESS_TOKEN", token), ("META_APP_SECRET", secret)):
+        if value and not re.fullmatch(r"[!-~]+", value):
+            return f"{name} has a space, a line break or a character that cannot be part of a credential"
+    if bool(app_id) != bool(secret):
+        return f"{'META_APP_SECRET' if app_id else 'META_APP_ID'} is not set (the App ID and the App Secret go together)"
+    if app_id and not (app_id.isascii() and app_id.isdigit()):
+        return "META_APP_ID must be the numeric App ID"
+    return None
+
+
 def main(argv, environ=None, transport=_urllib_transport):
     environ = os.environ if environ is None else environ
-    env = {**_env_file(environ.get("HERMES_HOME", "/opt/data")), **{k: v for k, v in environ.items() if k.startswith("META_")}}
+    env = _settings(environ)
     token = env.get("META_ACCESS_TOKEN")
     if not token:
         print("refused: META_ACCESS_TOKEN is not set (install it in the server environment file, see docs/instagram-meta.md)",
               file=sys.stderr)
+        return 2
+    problem = _credentials_problem(token, env.get("META_APP_ID"), env.get("META_APP_SECRET"))
+    if problem:
+        print(f"refused: {problem}, see docs/instagram-meta.md", file=sys.stderr)
         return 2
     m = Meta(token, env.get("META_APP_ID"), env.get("META_APP_SECRET"), transport)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

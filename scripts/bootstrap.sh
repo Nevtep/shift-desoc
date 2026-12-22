@@ -105,15 +105,17 @@ done
 # Secrets are supplied through Compose and copied into Hermes' persistent env.
 touch "$HERMES_HOME/.env"
 chmod 600 "$HERMES_HOME/.env"
+# write_secret KEY VALUE [FILE]: FILE defaults to .env, which Hermes loads into its own process and its terminals.
 write_secret() {
-  local key="$1" value="${2:-}"
+  local key="$1" value="${2:-}" file="${3:-$HERMES_HOME/.env}"
   [[ -z "$value" ]] && return 0
   # The replacement file is created 0600 under any umask; otherwise the mv would loosen the mode of every secret in .env.
   ( umask 077
-    grep -v "^${key}=" "$HERMES_HOME/.env" > "$HERMES_HOME/.env.next" || true
-    printf '%s=%s\n' "$key" "$value" >> "$HERMES_HOME/.env.next" )
-  chmod 600 "$HERMES_HOME/.env.next"
-  mv "$HERMES_HOME/.env.next" "$HERMES_HOME/.env"
+    touch "$file"
+    grep -v "^${key}=" "$file" > "$file.next" || true
+    printf '%s=%s\n' "$key" "$value" >> "$file.next" )
+  chmod 600 "$file.next"
+  mv "$file.next" "$file"
 }
 write_secret GITHUB_TOKEN "${GITHUB_TOKEN:-}"
 write_secret GH_TOKEN "${GITHUB_TOKEN:-}"
@@ -123,6 +125,9 @@ write_secret LINEAR_API_KEY "${LINEAR_API_KEY:-}"
 write_secret ANTHROPIC_API_KEY "${ANTHROPIC_API_KEY:-}"
 write_secret CLAUDE_CODE_OAUTH_TOKEN "${CLAUDE_CODE_OAUTH_TOKEN:-}"
 write_secret META_ACCESS_TOKEN "${META_ACCESS_TOKEN:-}"
+# The app secret can mint tokens for the whole Meta app: it stays out of .env, only the Instagram adapter reads this file.
+write_secret META_APP_ID "${META_APP_ID:-}" "$HERMES_HOME/.meta-app.env"
+write_secret META_APP_SECRET "${META_APP_SECRET:-}" "$HERMES_HOME/.meta-app.env"
 write_secret ESCARLET_MCP_URL "${ESCARLET_MCP_URL:-}"
 write_secret ESCARLET_MCP_TOKEN "${ESCARLET_MCP_TOKEN:-}"
 write_secret TELEGRAM_BOT_TOKEN "${TELEGRAM_BOT_TOKEN:-}"
