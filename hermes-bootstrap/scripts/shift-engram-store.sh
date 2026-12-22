@@ -3,11 +3,14 @@
 #
 #   shift-engram-store.sh backup              consistent copy in $HERMES_HOME/backups/engram/<UTC time>/; prints its path
 #   shift-engram-store.sh verify <dir>        checksum and integrity of a backup
-#   shift-engram-store.sh check <dir>         the live store is healthy and still holds every memory of that backup
-#   shift-engram-store.sh restore <dir> --yes puts the backup back; the current store is moved aside, never deleted
+#   shift-engram-store.sh check <dir>         the live store is healthy and lost nothing of that backup (run it right after
+#                                             an upgrade: a memory deleted on purpose later also counts as lost)
+#   shift-engram-store.sh restore <dir> --yes puts the backup back; the current store is kept aside, never deleted: every
+#                                             file as it was found in as-found/, next to the same store in a single file
 #
 # The store runs in WAL mode: recent memories live in engram.db-wal, so copying engram.db alone loses them. The copy goes
-# through SQLite's backup API, which is safe while Hermes runs. `restore` needs the gateway stopped and refuses otherwise.
+# through SQLite's backup API, which is safe while Hermes runs. Stop the gateway before `restore`: it refuses when it finds the store open, but
+# SQLite gives no way to see an idle connection to an empty store or to one that is not in WAL mode.
 # Run it as the hermes user. It prints counts and paths, never the content of a memory.
 set -euo pipefail
 umask 077
@@ -19,6 +22,7 @@ from pathlib import Path
 HOME = Path(os.environ["HERMES_HOME"])
 STORE = HOME / ".engram"
 LIVE = STORE / "engram.db"
+FILES = ("engram.db", "engram.db-wal", "engram.db-shm", "engram.db-journal")
 
 
 def die(message, code=1):
@@ -80,29 +84,44 @@ def backup():
     print(f"observations={len(observations)} sessions={sessions}")
 
 
+def readable(con):
+    """Ids of the memories that can still be read: not deleted and, where the store has the column, not empty."""
+    columns = {r[1] for r in con.execute("pragma table_info(observations)")}
+    where = [c for c, needed in (("deleted_at is null", "deleted_at"), ("content != ''", "content")) if needed in columns]
+    return {r[0] for r in con.execute("select id from observations" + (" where " + " and ".join(where) if where else ""))}
+
+
 def check(folder):
-    old, _ = verify(folder)
-    con = read_only(LIVE)
+    old, old_sessions = verify(folder)
+    saved, live = read_only(folder / "engram.db", immutable=True), read_only(LIVE)
     try:
-        now, sessions = ids(con)
+        now, sessions = ids(live)
+        missing, unreadable = len(old - now), len((readable(saved) & now) - readable(live))
     finally:
-        con.close()
-    missing = len(old - now)
-    print(f"observations: backup={len(old)} live={len(now)} missing={missing}; live sessions={sessions}; integrity ok")
-    sys.exit(1 if missing else 0)
+        saved.close()
+        live.close()
+    print(f"observations: backup={len(old)} live={len(now)} missing={missing} deleted_or_emptied={unreadable}; "
+          f"sessions: backup={old_sessions} live={sessions}; integrity ok")
+    sys.exit(1 if missing or unreadable or sessions < old_sessions else 0)
+
+
+def in_use(reason):
+    die(f"the Engram store is in use or cannot be opened ({reason}): stop the gateway first")
 
 
 def release_live():
-    """Leaving WAL mode needs the store to itself, also across containers, so it fails if anything has it open. It also
-    folds the -wal into engram.db, which makes the copy that is moved aside complete."""
+    """Leaving WAL mode needs the store to itself, also across containers, so it fails if anything has it open. It rewrites
+    the files (that folds the -wal into engram.db), so it only runs once an untouched copy of them exists."""
     con = sqlite3.connect(LIVE, timeout=2)
     try:
         if con.execute("pragma journal_mode=delete").fetchone()[0] != "delete":
-            die("the Engram store is in use: stop the gateway first")
+            in_use("still in WAL mode")
+        con.execute("begin exclusive")
+        con.rollback()
     except sqlite3.OperationalError as e:
-        die(f"the Engram store is in use or cannot be opened ({e}): stop the gateway first")
+        in_use(e)
     except sqlite3.DatabaseError as e:
-        print(f"warning: the current store is damaged ({e}); it is moved aside as it is", file=sys.stderr)
+        print(f"warning: the current store is damaged ({e})", file=sys.stderr)
     finally:
         con.close()
 
@@ -110,22 +129,37 @@ def release_live():
 def restore(folder):
     observations, sessions = verify(folder)
     STORE.mkdir(mode=0o700, exist_ok=True)
-    fresh = STORE / f"engram.db.restore-{os.getpid()}"
-    shutil.copyfile(folder / "engram.db", fresh)
+    fresh, aside = STORE / f"engram.db.restore-{os.getpid()}", STORE / f"replaced-{stamp()}"
     try:
+        shutil.copyfile(folder / "engram.db", fresh)
         if sha256(fresh) != sha256(folder / "engram.db"):
             die("the copy does not match the backup")
-        if LIVE.exists():
-            release_live()
-            aside = STORE / f"replaced-{stamp()}"
-            aside.mkdir(mode=0o700)
-            for name in ("engram.db-wal", "engram.db-shm", "engram.db"):
+        if any((STORE / name).exists() for name in FILES):
+            raw = aside / "as-found"
+            raw.mkdir(mode=0o700, parents=True)
+            try:
+                for name in FILES:
+                    if (STORE / name).exists():
+                        shutil.copyfile(STORE / name, raw / name)
+                if LIVE.exists():
+                    release_live()
+            except SystemExit:
+                shutil.rmtree(aside)   # refused before changing anything: the copy is not needed
+                raise
+            print(f"previous store: {aside}", flush=True)
+            # Every file goes, engram.db last: a -wal left behind would be replayed over the restored store.
+            for name in reversed(FILES):
                 if (STORE / name).exists():
                     os.replace(STORE / name, aside / name)
-            print(f"previous store: {aside}")
         os.replace(fresh, LIVE)
     finally:
         fresh.unlink(missing_ok=True)
+    con = read_only(LIVE)
+    try:
+        if ids(con) != (observations, sessions):
+            die(f"the restored store does not match the backup; the previous one is in {aside}")
+    finally:
+        con.close()
     print(f"restored: observations={len(observations)} sessions={sessions}")
 
 

@@ -34,12 +34,12 @@ import os, sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 c.execute("pragma journal_mode=wal")
 c.execute("pragma wal_autocheckpoint=0")
-c.execute("create table observations (id integer primary key, title text)")
+c.execute("create table observations (id integer primary key, title text, content text default 'text', deleted_at text)")
 c.execute("create table sessions (id text primary key)")
 c.execute("insert into sessions values ('s1')")
 c.commit()
 c.execute("pragma wal_checkpoint(truncate)")
-c.executemany("insert into observations values (?, ?)", [(1, "one"), (2, "two"), (3, "three")])
+c.executemany("insert into observations (id, title) values (?, ?)", [(1, "one"), (2, "two"), (3, "three")])
 c.commit()
 os._exit(0)
 PY
@@ -57,7 +57,7 @@ check "backup files are private" test "$(mode "$B")/$(mode "$B/engram.db")" = 70
 check "backup leaves the live store untouched" test "$(sql "$DB" 'select count(*) from observations')" = 3
 run "$WORK/verify.out" verify "$B"; check "verify accepts a good backup" test "$rc" = 0
 
-sql "$DB" "insert into observations values (4, 'four')"
+sql "$DB" "insert into observations (id, title) values (4, 'four')"
 run "$WORK/check.out" check "$B"
 check "check passes when the live store holds everything in the backup" test "$rc" = 0
 check "check reports both counts" grep -q 'backup=3 live=4 missing=0' "$WORK/check.out"
@@ -65,6 +65,15 @@ sql "$DB" "delete from observations where id = 2"
 run "$WORK/lost.out" check "$B"
 check "check fails when a memory of the backup is gone" test "$rc" = 1
 check "check says how many are missing" grep -q 'missing=1' "$WORK/lost.out"
+
+sql "$DB" "insert into observations (id, title) values (2, 'two')"
+for change in "update observations set deleted_at = 'now' where id = 1" "update observations set content = '' where id = 1" "delete from sessions"; do
+  sql "$DB" "$change"
+  run "$WORK/quiet.out" check "$B"; check "check notices: $change" test "$rc" = 1
+  sql "$DB" "update observations set deleted_at = null, content = 'text'"; sql "$DB" "insert or ignore into sessions values ('s1')"
+done
+run "$WORK/check2.out" check "$B"; check "check passes again once nothing is lost" test "$rc" = 0
+sql "$DB" "delete from observations where id = 2"
 
 cp -R "$B" "$WORK/bad"; printf 'x' >> "$WORK/bad/engram.db"
 run "$WORK/bad.out" verify "$WORK/bad"; check "verify rejects a modified backup" test "$rc" != 0
@@ -97,6 +106,53 @@ check "the backup is still valid after the restore" bash "$SCRIPT" verify "$B"
 printf 'not a database, not even close to one' > "$DB"; rm -f "$DB-wal" "$DB-shm"
 run "$WORK/corrupt.out" restore "$B" --yes
 check "a corrupt live store can be restored" test "$rc" = 0 -a "$(sql "$DB" 'select count(*) from observations')" = 3
+
+# Hard cases of a damaged store, each with 20 memories that live only in the WAL.
+damaged_store() { # <home>: a db with 1 memory and a WAL with 20 more, left by a process that died
+  mkdir -p "$1/.engram"; python3 - "$1/.engram/engram.db" <<'PY'
+import os, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("pragma journal_mode=wal"); c.execute("pragma wal_autocheckpoint=0")
+c.execute("create table observations (id integer primary key, title text, content text, deleted_at text)")
+c.execute("create table sessions (id text primary key)")
+c.execute("insert into observations values (1000, 'base', 'x', null)"); c.commit()
+c.execute("pragma wal_checkpoint(truncate)")
+for i in range(20):
+    c.execute("insert into observations values (?, 'wal', ?, null)", (2000 + i, "y" * 9000)); c.commit()
+os._exit(0)
+PY
+}
+hard() { # <name>: restores the good backup over $H and checks the outcome
+  cp "$H/.engram/engram.db-wal" "$WORK/wal.before"
+  rc=0; HERMES_HOME="$H" bash "$SCRIPT" restore "$B" --yes > "$WORK/hard.out" 2>&1 || rc=$?
+  check "$1: restore succeeds" test "$rc" = 0
+  titles="$(sql "$H/.engram/engram.db" "select group_concat(title) from observations" 2>&1 || true)"
+  check "$1: the live store is exactly the backup" test "$titles" = "one,two,three"
+  check "$1: the original WAL is kept byte for byte" bash -c "find '$H/.engram' -mindepth 2 -name engram.db-wal -exec cmp -s {} '$WORK/wal.before' \\; -print | grep -q ."
+}
+H="$WORK/h1"; damaged_store "$H"; rm "$H/.engram/engram.db"; hard "engram.db missing, WAL left behind"
+H="$WORK/h2"; damaged_store "$H"; : > "$H/.engram/engram.db"; hard "engram.db empty"
+H="$WORK/h3"; damaged_store "$H"
+python3 - "$H/.engram/engram.db-wal" <<'PY'
+import sys
+with open(sys.argv[1], "r+b") as f:
+    f.seek(32 + 24 + 100); f.write(b"\xff" * 64)   # inside the first frame: SQLite drops every frame from here on
+PY
+hard "WAL damaged"
+
+# A backup that is corrupt but matches its checksum, and one that fails half way.
+mkdir "$WORK/rotten"
+python3 - "$B/engram.db" "$WORK/rotten" <<'PY'
+import hashlib, pathlib, sys
+b = bytearray(open(sys.argv[1], "rb").read()); b[4096:] = b"\x5a" * (len(b) - 4096)
+out = pathlib.Path(sys.argv[2]); (out / "engram.db").write_bytes(b)
+(out / "SHA256SUMS").write_text(hashlib.sha256(b).hexdigest() + "  engram.db\n")
+PY
+run "$WORK/rotten.out" verify "$WORK/rotten"; check "verify rejects a corrupt database whose checksum matches" test "$rc" != 0
+mkdir -p "$WORK/h4/.engram"; printf 'garbage that is long enough to be read as a header, and is not one' > "$WORK/h4/.engram/engram.db"
+HERMES_HOME="$WORK/h4" run "$WORK/half.out" backup
+check "a backup that fails half way is removed" test "$rc" != 0 -a -z "$(ls -A "$WORK/h4/backups/engram")"
+
 rm -f "$DB"*
 run "$WORK/none.out" backup; check "backup fails when there is no store" test "$rc" != 0
 check "a failed backup leaves no directory behind" test "$(find "$HERMES_HOME/backups/engram" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = 1

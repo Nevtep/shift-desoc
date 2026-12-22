@@ -94,23 +94,26 @@ and run the sync again.
 `ENGRAM_VERSION` in SSM wins over the default in the compose file, so merging a new
 pin changes nothing on the host until the parameter changes too.
 
-1. Back up the store, with Hermes running, and keep the directory it prints:
+1. On the host (`connect.sh shell`), with Hermes running, back up the store and keep the
+   directory it prints after `backup:`. This runs the script from `origin/main`, so it
+   works before the update and does not touch the checkout:
 
    ```bash
-   docker exec -u hermes shift-hermes bash /workspace/shift/hermes-bootstrap/scripts/shift-engram-store.sh backup
+   sudo docker exec -u hermes -w /workspace/shift shift-hermes bash -o pipefail -c 'git fetch -q origin main && git show origin/main:hermes-bootstrap/scripts/shift-engram-store.sh | bash -s backup'
    ```
 
    Never copy `engram.db` by itself: recent memories live in `engram.db-wal`.
-2. Set `ENGRAM_VERSION` in your local `.env.hermes`, run `put-secrets.sh --dry-run`
+2. On your machine, set `ENGRAM_VERSION` in your local `.env.hermes`, run `put-secrets.sh --dry-run`
    (it shows `would update ENGRAM_VERSION (old -> new)`), then `put-secrets.sh`.
-3. `update.sh main`.
-4. Verify, with the directory of step 1. `check` fails if any memory of the backup is
-   gone:
+3. `update.sh main`, also from your machine.
+4. On the host, verify with the directory of step 1. `check` fails if a memory or a
+   session of the backup is missing, or a memory was deleted or emptied:
 
    ```bash
-   docker exec -u hermes shift-hermes engram version
-   docker exec -u hermes shift-hermes bash /opt/data/scripts/shift-engram-store.sh check <dir>
+   sudo docker exec -u hermes shift-hermes engram version
+   sudo docker exec -u hermes shift-hermes bash /opt/data/scripts/shift-engram-store.sh check <dir>
    ```
+5. Before the next `sync-engram.sh`, upgrade `engram` on your machine to the same version.
 
 ### Roll Engram back
 
@@ -130,8 +133,10 @@ sudo docker run --rm --network none -u 10000:10000 -v shift-hermes_hermes_data:/
 sudo shift-hermes start gateway
 ```
 
-It verifies the backup first, refuses while anything has the store open, and moves the
-current store to `/opt/data/.engram/replaced-<time>/` instead of deleting it.
+`start` also runs `init` again. The restore verifies the backup first, refuses when it
+finds the store open, checks the result, and keeps the current store in
+`/opt/data/.engram/replaced-<time>/` instead of deleting it (`as-found/` holds every file
+exactly as it was, which is what a recovery of a damaged store needs).
 
 Tests: `bash infra/aws/hermes/tests/engram-sanitize.test.sh` (set `ENGRAM_BIN`
 for the real-import case), `bash infra/aws/hermes/tests/sync-engram.test.sh` and
