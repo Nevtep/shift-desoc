@@ -79,8 +79,7 @@ show what Shift does today.
    - `en desarrollo`: exists on `origin/ia/develop` only.
    - `disponible en testnet`: exists on `origin/testnet`.
    - `desplegado en producción`: only with evidence of a production deployment
-     (`--production-evidence`). Today there is none, so never write
-     `ya está en producción` or an equivalent.
+     (`--production-evidence`). Today there is none, so never write `ya está en producción` or an equivalent.
    - No evidence in the code: drop the claim.
 3. The wording must match the class: `en desarrollo`, `ya se puede probar en
    testnet`. Mixed claims take the least mature class.

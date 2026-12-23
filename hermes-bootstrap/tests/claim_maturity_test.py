@@ -92,6 +92,7 @@ class ClaimMaturityTest(unittest.TestCase):
         r = self.cm.check(self.repo, "src/Vault.sol", "contract Vault")
         self.assertIsNone(r["branches"]["origin/testnet"])
         self.assertEqual(r["class"], "en desarrollo")
+        self.assertEqual(r["missing"], ["origin/testnet"])
 
     def test_regex_and_multiple_lines(self):
         commit(self.repo, "origin/ia/develop", {"src/Treasury.sol": "contract Treasury {}\n// Treasury again\n"})
@@ -107,6 +108,65 @@ class ClaimMaturityTest(unittest.TestCase):
         self.assertIn("origin/testnet: src/Vault.sol:2", text)
         self.assertIn("origin/main: not found", text)
         self.assertIn("class: disponible en testnet", text)
+
+    def test_main_only_hit_with_junk_evidence_is_not_production(self):
+        for bad in ("x", "yes it is deployed", "http://insecure.example", "abc", "#", "12345g7"):
+            r = self.cm.check(self.repo, "src/Old.sol", "contract Old", production_evidence=bad)
+            self.assertNotEqual(r["class"], "desplegado en producción", bad)
+
+    def test_production_evidence_accepts_url_commit_or_pr(self):
+        for good in ("https://example.org/deploy/1", "abc1234", "a" * 40, "#281"):
+            r = self.cm.check(self.repo, "src/Old.sol", "contract Old", production_evidence=good)
+            self.assertEqual(r["class"], "desplegado en producción", good)
+
+    def test_valid_evidence_without_claim_on_main_is_not_production(self):
+        r = self.cm.check(self.repo, "src/Vault.sol", "contract Vault", production_evidence="https://e.org/d")
+        self.assertEqual(r["class"], "disponible en testnet")
+
+    def test_cli_rejects_invalid_evidence(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = self.cm.main([str(self.repo), "src/Old.sol", "contract Old", "--production-evidence", "trust me"])
+        self.assertEqual(code, 2)
+        self.assertIn("production-evidence", err.getvalue())
+
+    def _run(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = self.cm.main([str(self.repo), *args])
+        return code, out.getvalue()
+
+    def test_missing_testnet_with_develop_hit_is_provisional_exit_3(self):
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/testnet")
+        code, text = self._run("src/Treasury.sol", "contract Treasury")
+        self.assertEqual(code, 3)
+        self.assertIn("clase provisional: falta origin/testnet, ejecuta git fetch origin", text)
+        self.assertNotIn("class: en desarrollo", text)
+
+    def test_nothing_found_with_missing_ref_is_provisional_exit_3(self):
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/testnet")
+        code, text = self._run("src/Treasury.sol", "contract Nope")
+        self.assertEqual(code, 3)
+        self.assertIn("clase provisional: falta origin/testnet", text)
+
+    def test_missing_ref_that_cannot_change_class_is_not_provisional(self):
+        # found on testnet already: a missing develop cannot lower it
+        git(self.repo, "update-ref", "-d", "refs/remotes/origin/ia/develop")
+        code, text = self._run("src/Vault.sol", "contract Vault")
+        self.assertEqual(code, 0)
+        self.assertIn("class: disponible en testnet", text)
+
+    def test_all_refs_present_and_nothing_found_stays_exit_1(self):
+        code, text = self._run("src/Vault.sol", "nope")
+        self.assertEqual(code, 1)
+        self.assertNotIn("provisional", text)
+
+    def test_matches_per_branch_are_capped_at_5(self):
+        commit(self.repo, "origin/ia/develop", {"src/Treasury.sol": "".join(f"// Treasury {i}\n" for i in range(8))})
+        code, text = self._run("src/Treasury.sol", "Treasury")
+        self.assertIn("src/Treasury.sol:5", text)
+        self.assertNotIn("src/Treasury.sol:6", text)
+        self.assertIn("... 3 more", text)
 
     def test_cli_exit_1_without_evidence(self):
         with contextlib.redirect_stdout(io.StringIO()):

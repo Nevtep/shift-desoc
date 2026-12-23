@@ -12,8 +12,10 @@ of REPO, prints file:line per branch and the class:
     sin evidencia en el código  not found anywhere: drop or change the claim
 
 origin/main is future production: being on main is reported but never means "desplegado en producción".
+--production-evidence must be an https URL, a commit sha (7-40 hex) or a PR reference (#123).
 Local refs only, no network: run `git fetch origin` first. Exit 0 when a class was assigned, 1 without
-evidence, 2 on usage or git errors.
+evidence, 2 on usage or git errors, 3 when a missing ref (no git fetch) could change the class: the class
+line then reads `clase provisional: falta <ref>, ejecuta git fetch origin`.
 """
 import re
 import subprocess
@@ -22,6 +24,8 @@ import sys
 BRANCHES = ("origin/ia/develop", "origin/testnet", "origin/main")
 NOT_FOUND = "sin evidencia en el código"
 LINE = re.compile(r"^(.*?):(\d+):")
+EVIDENCE = re.compile(r"^(https://\S+|[0-9a-f]{7,40}|#\d+)$")
+MAX_SHOWN = 5
 
 
 def _git(repo, *args):
@@ -44,6 +48,8 @@ def _search(repo, ref, path, pattern):
 
 
 def check(repo, path, pattern, production_evidence=None):
+    if production_evidence is not None and not EVIDENCE.match(production_evidence):
+        production_evidence = None  # not a URL, commit or PR reference: never enough for production
     found = {ref: _search(repo, ref, path, pattern) for ref in BRANCHES}
     on = {ref: bool(hits) for ref, hits in found.items()}
     if not any(on.values()):
@@ -56,7 +62,18 @@ def check(repo, path, pattern, production_evidence=None):
         cls = "en desarrollo"
     else:  # only on main: staged for future production, no testnet or develop evidence
         cls = NOT_FOUND
-    return {"class": cls, "branches": found, "production_evidence": production_evidence}
+    missing = [ref for ref, hits in found.items() if hits is None]
+    # a missing ref only matters when it could have changed the class
+    if cls == NOT_FOUND:
+        provisional = bool(missing)
+    elif cls == "en desarrollo":
+        provisional = "origin/testnet" in missing or (bool(production_evidence) and "origin/main" in missing)
+    elif cls == "disponible en testnet":
+        provisional = bool(production_evidence) and "origin/main" in missing
+    else:
+        provisional = False
+    return {"class": cls, "branches": found, "production_evidence": production_evidence,
+            "missing": missing, "provisional": provisional}
 
 
 def main(argv=None):
@@ -66,8 +83,9 @@ def main(argv=None):
         i = argv.index("--production-evidence")
         evidence = argv[i + 1] if i + 1 < len(argv) else None
         del argv[i:i + 2]
-        if not evidence:
-            print("--production-evidence needs a value", file=sys.stderr)
+        if not evidence or not EVIDENCE.match(evidence):
+            print("--production-evidence needs an https URL, a commit sha (7-40 hex) or a PR reference (#123)",
+                  file=sys.stderr)
             return 2
     if len(argv) != 3:
         print(__doc__, file=sys.stderr)
@@ -83,7 +101,11 @@ def main(argv=None):
         elif not hits:
             print(f"{ref}: not found")
         else:
-            print(f"{ref}: " + ", ".join(hits))
+            more = len(hits) - MAX_SHOWN
+            print(f"{ref}: " + ", ".join(hits[:MAX_SHOWN]) + (f"\n  ... {more} more" if more > 0 else ""))
+    if result["provisional"]:
+        print(f"clase provisional: falta {', '.join(result['missing'])}, ejecuta git fetch origin")
+        return 3
     print(f"class: {result['class']}")
     return 1 if result["class"] == NOT_FOUND else 0
 
