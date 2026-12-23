@@ -24,7 +24,7 @@ Non-goals: deploy, restart, IAM, infrastructure, editorial cron jobs, Developmen
 ## Log
 - L1 2026-12-23, owner: the seven quotes above, plus "No implementes cambios adicionales de infraestructura, IAM ni despliegues sin mi autorización. Coordinaremos el reinicio después de SHI-373."
 - 2026-12-23 design: a bundled `backend` plugin, because it loads without `config.yaml` and its files belong to root. The hook refuses instead of using the approval of Hermes, which holds the conversation, is skipped by `yolo` and accepts "Always". Grants live in memory: a file could be forged by the agent.
-- 2026-12-23 replay over about 11,500 real tool calls, read only: the first version stopped 384, of which about 290 were scheduled work. After reading scripts by exact path, following variables and allowing scratch folders it stops 97: 48 in scheduled jobs, 34 of them already blocked by Hermes. The new ones are `env | grep ESCARLET` (11), which does print a token, editing a versioned reel script (2) and reading the GitHub token from `.env` (1, also blocked before by Hermes).
+- 2026-12-23 replay over about 11,500 real tool calls, read only: the first version stopped 384, of which 269 were scheduled work. After reading scripts by exact path, following variables and allowing scratch folders it stops 97: 48 in scheduled jobs, 33 of them already blocked by Hermes. The other 15 are `env | grep ESCARLET` (11), which does print a token, editing a versioned reel script (2) and `git branch -D` that Hermes had not caught (2).
 - 2026-12-23 cron history: 148 text matches, 33 only quote the message, 115 real blocks in 95 of 295 sessions between October and December.
 
 | Cause | Blocks | Verdict |
