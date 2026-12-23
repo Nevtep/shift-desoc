@@ -56,10 +56,71 @@ The publisher uses its own version constant; the read adapter keeps the version 
 
 ### Turning it on (owner or Claudio, after the merge; this change does not do it)
 
-- `SHIFT_REEL_APPROVER_ID` is not a secret: add it to `/opt/data/.env` (Hermes loads that file for the gateway and for the scripts). Without it the plugin stays inactive and `advance` refuses.
-- `META_PUBLISH_ENABLED=true` goes in the same file only for the first controlled publication, with the owner present, and goes back to `false` afterwards unless the owner decides otherwise.
-- The publisher has no cron in this change. After the first controlled publication the owner decides whether to schedule `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py advance` every few minutes; it is a no-op while the flag is off.
+The numbered runbook below is the exact procedure. Nothing in it runs from this repository, from CI or from the agent.
+
 - `bootstrap.sh` copies the plugin to a temporary directory and swaps it into `$HERMES_HOME/plugins/reel-approval` and enables it on every boot; every step warns instead of aborting the boot and a failure leaves the previous plugin. The gateway loads it at start, so it takes effect after the next restart that Claudio already runs for the image rebuild.
+
+## Runbook 1. Enable (after the image rebuild)
+
+Who: the owner or Claudio. Not the agent. Where the values live, from `scripts/bootstrap.sh`: `/opt/data/.env` (0600) is on the persistent data volume; `bootstrap.sh` only touches the keys it is given by Compose (`write_secret` deletes that one `KEY=` line and appends the new one) and never truncates the file, and `update.sh` renders the host's `.env.hermes` from SSM, a different file. So a line added by hand to `/opt/data/.env` survives a reboot and an `update.sh`. Neither `SHIFT_REEL_APPROVER_ID` nor `META_PUBLISH_ENABLED` is in `bootstrap.sh`, `docker-compose.hermes.yml` or SSM today. Whether they should stay as hand-edited lines on the volume or move to Compose `environment` / the SSM path (so that they are versioned and survive a lost volume) is an owner / Claudio decision, to confirm; this runbook uses the volume file because it is the one the code already reads (`shift-instagram-publish.py` falls back to `/opt/data/.env` for `SHIFT_REEL_APPROVER_ID`).
+
+1. Rebuild and restart the stack the way Claudio already does for the image rebuild (`infra/aws/hermes/update.sh`, which pulls, re-renders `.env.hermes` and restarts the stack). That boot installs the `reel-approval` plugin and enables it. There is no other restart command in this repository docs; Claudio restarts the stack as in the image rebuild.
+2. Add the owner's numeric Telegram id (not a secret) to `/opt/data/.env`, no quotes, one line:
+   ```
+   SHIFT_REEL_APPROVER_ID=8333518753
+   META_PUBLISH_ENABLED=false
+   ```
+   Write `META_PUBLISH_ENABLED=false` explicitly so the state is visible; the code treats anything other than the exact string `true` as off. Do not put a token in that command line or in a chat.
+3. Restart the stack again as in step 1 so the gateway loads the plugin with the id (the gateway reads the environment at start).
+4. `META_PUBLISH_ENABLED` stays `false` until the first controlled publication (Runbook 4). Value before: `false`. Value during that one run: `true`. Value after: `false`.
+5. Whether the cron and the one-shot `advance` run see the flag from `/opt/data/.env` (Hermes loads that file into its own process and its terminals) or only from the process environment is to confirm: Runbook 3 step 8 checks it with the flag off, and Runbook 4 checks it again with the flag on before the cron is resumed.
+
+## Runbook 2. Install the publisher cron (created paused)
+
+Who: the owner or Claudio. The versioned definition is `hermes-bootstrap/cron/shift-reel-publisher.cron.md`; the script it runs is `hermes-bootstrap/scripts/shift-reel-publisher-tick.sh` (installed to `/opt/data/scripts` on boot), which runs `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py advance` and prints nothing for a tick that only waits or for the flag-off refusal.
+
+```
+hermes cron create '*/5 * * * *' --name 'Shift reel publisher' --no-agent --script shift-reel-publisher-tick.sh --deliver telegram --paused --paused-reason 'until the first controlled publication (SHI-373)'
+hermes cron list
+```
+
+- `--no-agent` is the real flag in `hermes cron create --help`: no LLM, no tokens, the script's stdout is delivered verbatim and empty stdout is silent.
+- Every 5 minutes is `*/5 * * * *`. `hermes cron create` has no timezone option; the container runs with `TZ=America/Argentina/Cordoba` (`docker-compose.hermes.yml`) and this expression does not depend on the zone.
+- `--paused` creates it disabled. It stays paused until Runbook 4. Verify `hermes cron list` shows it paused and note its job id.
+
+## Runbook 3. Verify after the rebuild (no secret is printed by any step)
+
+1. `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-meta.py check`. Expected: `"ok": true`, the account is `shiftdesoc`, `missing_scopes` is empty. The five scopes this check requires are `instagram_basic`, `instagram_content_publish`, `instagram_manage_insights`, `instagram_manage_comments`, `instagram_manage_messages`; the publisher requires `instagram_basic` and `instagram_content_publish` (`PUBLISH_SCOPES`). Meta requires the publishing permission (`instagram_business_content_publish` in Meta's Instagram API with Instagram Login naming, `instagram_content_publish` in the names the code compares; which of the two names the installed token reports is to confirm) for publishing. If `check` shows it missing, this is a BLOCKER: do not go further. The owner regenerates the token with that permission and Claudio reinstalls it through the existing SSM path of `docs/instagram-meta.md`.
+2. `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py check`. Expected: JSON with `"ok": true` and no `problems`; exit code 0. Read-only.
+3. `python3 /opt/shift-hermes/bootstrap/scripts/shift-reel-approval.py list`. Expected: runs without error (an empty list on a clean install).
+4. `hermes plugins list`. Expected: `reel-approval` shown as enabled. If it is not: `hermes plugins enable reel-approval` and restart as in Runbook 1.
+5. Make a throwaway video under `/opt/data/outputs` (any short mp4, for example `/opt/data/outputs/test-reel-runbook.mp4`) and a caption file `/opt/data/outputs/test-reel-runbook.txt`, then request approval with a test key and a slot in the future (for example one day ahead; the slot must have a zone and be before the approval would expire):
+   ```
+   python3 /opt/shift-hermes/bootstrap/scripts/shift-reel-approval.py request --key runbook-test-1 --video /opt/data/outputs/test-reel-runbook.mp4 --caption-file /opt/data/outputs/test-reel-runbook.txt --title 'Prueba de runbook' --series 'prueba' --duration 15 --slot 2026-12-30T16:00:00-03:00 --qc-ok
+   ```
+   Expected: the owner gets the Telegram message from the plugin with the video (or the text fallback), the caption, title, series, duration, slot and the three buttons Aprobar, Solicitar cambios, Rechazar. If it does not arrive within a few minutes, check `hermes plugins list` and `SHIFT_REEL_APPROVER_ID`.
+6. Tap **Rechazar**. Expected: the keyboard disappears and the request is cancelled.
+7. `python3 /opt/shift-hermes/bootstrap/scripts/shift-reel-approval.py list` shows `runbook-test-1` as rejected (the exact state word is to confirm). Do NOT tap Aprobar on a test request.
+8. With the flag `false`: `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py advance`. Expected: it prints that `META_PUBLISH_ENABLED is not true` and nothing is sent. Nothing was published: `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py status` lists no `runbook-test-1` published event (it prints `key version last-event` per line).
+
+## Runbook 4. First controlled publication (owner present)
+
+1. The owner is at the phone, the prerequisites of Runbook 3 are all green, the real reel has passed the quality control and the cron from Runbook 2 is still paused.
+2. Request approval for the real reel (`shift-reel-approval.py request ...` as in Runbook 3 step 5, with the real key, video, caption and a slot a few minutes ahead, inside the 2 h window). The owner reads the video and caption in Telegram and taps **Aprobar**.
+3. Set the flag for this run only: edit `/opt/data/.env`, change the line to `META_PUBLISH_ENABLED=true` and restart the stack as in Runbook 1 step 1 (the gateway and the cron read the environment at start).
+4. Run once by hand and watch it: `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py advance`. Before the slot it prints a `wait` state and sends nothing; at the slot it publishes. Note the quota number printed in the ledger/`status` output and the Telegram notice (the quota is read from `content_publishing_limit` before the publication; the exact place the number is printed is to confirm). Only after this manual run works, `hermes cron resume <job id>` so the cron takes over.
+5. Check on the profile: the owner opens @shiftdesoc and looks at the Reels tab and the main grid. The reel is created with `share_to_feed=false`: it should be in the Reels tab, but Meta does not guarantee its absence from the grid (see above). The AI label ("AI info") must be visible, since `is_ai_generated=true` is sent on every reel; whether the label really appears is to confirm. Open the permalink from the Telegram notice.
+6. Check the registration for metrics: `python3 /opt/shift-hermes/bootstrap/scripts/shift-social-analytics.py due` lists the new post's windows (the id is the media id). Then, as the daily job does, `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-meta.py track` (read-only) and report `registered`, `unmatched`, `not_yet`.
+7. `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py status` shows the key ending in `verified` / `registered`.
+8. Put the flag back: `META_PUBLISH_ENABLED=false` in `/opt/data/.env` and restart as in Runbook 1 step 1. If the owner decides to keep publishing, that is a separate decision recorded in the issue, with the cron running and the flag `true`.
+
+## Runbook 5. Rollback
+
+1. Stop new writes: `META_PUBLISH_ENABLED=false` in `/opt/data/.env` and restart as in Runbook 1 step 1. The code then sends no POST; a reel already published is still read back and registered.
+2. Stop the schedule: `hermes cron pause <job id>` (find the id with `hermes cron list`). To remove it entirely, `hermes cron remove <job id>`.
+3. Delete nothing: keep `/opt/data/instagram-publish/ledger.jsonl` and `/opt/data/instagram-publish/approvals.db` as they are. They are the only record of what was sent and approved; `media_publish` is sent at most once per key because of them.
+4. Read the state with `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py status` (one line per key and version: key, first 8 characters of the version, last event) and `shift-reel-approval.py list`.
+5. `needs_human` means the publisher could not decide what happened (the outcome of `media_publish` is unknown, the permalink could not be read in 48 h, the quota could not be read or is used up, or the ledger is damaged). It never resends. A person looks at Instagram and the ledger. To ask for a new attempt, request approval again with a **new** `--key`; a new approval of identical content under the same key never sends it again. A `failed` reel (definite Meta refusal) needs a new key too.
 
 ## What was not verified yet
 
