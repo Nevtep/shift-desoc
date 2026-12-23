@@ -41,7 +41,7 @@ Until the stack is updated the adapter fails closed: without the variable it ref
 
 `media`, `insights` and `track` run `check` first and refuse (exit 1, nothing requested, nothing written) when it fails: a healthy token and the @shiftdesoc account are always required, plus `instagram_basic` for `media` and `instagram_basic` and `instagram_manage_insights` for `insights` and `track`. The other three scopes are only required by `check` itself.
 
-`track` does not run by itself: no cron was added. Posts without an Instagram permalink in the store are reported as `unmatched`, never guessed.
+`track` does not run by itself: no cron was added. A post without an Instagram permalink is matched to exactly one media by the start of its caption (`caption_start`, or the series name when absent) and a publication time within 6 hours; the permalink and Meta's real time are then stored. Zero or several matches are reported as `unmatched`, never guessed. X posts are never read. A window read more than 6 hours after it ended is stored with `late: true` and reported as `lectura tardía`. The versioned cron text is `hermes-bootstrap/cron/shift-daily-measurements.prompt.md`.
 
 Limits: `track` matches posts to the newest 100 media by exact permalink, so older posts or a different URL form are reported `unmatched` (never guessed). `check` reports the publish, comments and messages scopes but this adapter never uses them.
 

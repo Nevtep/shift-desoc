@@ -721,5 +721,171 @@ class OperationsRespectCheck(unittest.TestCase):
         self.assertNotIn("targets[0]", src)
 
 
+# --- SHI-384: the measurement run reads Instagram only from the adapter -------------------------------------------------
+
+def caption_store(**over):
+    s = an.new_store()
+    post = {"id": "e1:instagram", "format": "carousel", "series": "Cripto sin miedo", "topic": "Lección 2: la frase de recuperación",
+            "caption_start": "Cripto sin miedo, lección 2.", "published_at": "2026-12-22T12:23:35Z"}
+    post.update(over)
+    an.add_post(s, post)
+    an.add_post(s, {"id": "e1:x", "format": "x_image", "series": "Cripto sin miedo", "published_at": "2026-12-22T12:23:35Z"})
+    return s
+
+
+def media_row(mid, caption, ts, link=None):
+    return {"id": mid, "permalink": link or f"https://www.instagram.com/p/{mid}/", "media_product_type": "FEED", "timestamp": ts,
+            "caption": caption}
+
+
+def caption_table(rows):
+    return {"178414/media": {"data": rows},
+            "M9/insights": {"data": [{"name": "reach", "values": [{"value": 40}]}, {"name": "views", "values": [{"value": 90}]}]}}
+
+
+REAL = media_row("M9", "Cripto sin miedo, lección 2. Al crear una billetera...", "2026-12-22T12:24:22+0000")
+OTHER_DAY = media_row("M8", "Paso a paso, capítulo 3 de la cooperativa", "2026-12-21T12:22:51+0000")
+
+
+class MatchWithoutPermalink(unittest.TestCase):
+    NOW = "2026-12-23T13:00:00+00:00"
+
+    def run_track(self, s, rows, now=None):
+        m, fake = meta(caption_table(rows))
+        return ig.track(m, s, "178414", now or self.NOW), fake
+
+    def test_a_post_without_url_is_matched_by_the_start_of_the_caption_and_gets_permalink_and_real_time(self):
+        s = caption_store()
+        report, _ = self.run_track(s, [OTHER_DAY, REAL])
+        self.assertEqual(report["recorded"], [("e1:instagram", "24h")])
+        self.assertEqual(report["unmatched"], [])
+        post = s["posts"]["e1:instagram"]
+        self.assertEqual(post["url"], "https://www.instagram.com/p/M9/")
+        self.assertEqual(an.parse(post["published_at"]), an.parse("2026-12-22T12:24:22+00:00"))
+        self.assertEqual(post["snapshots"]["24h"]["metrics"]["reach"], 40)
+
+    def test_two_media_that_match_stay_unmatched_and_nothing_is_stored(self):
+        s = caption_store()
+        twin = media_row("M10", "Cripto sin miedo, lección 2. Otra", "2026-12-22T12:30:00+0000")
+        report, fake = self.run_track(s, [REAL, twin])
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+        self.assertEqual(report["recorded"], [])
+        self.assertIsNone(s["posts"]["e1:instagram"]["url"])
+        self.assertEqual(s["posts"]["e1:instagram"]["published_at"], "2026-12-22T12:23:35Z")
+        self.assertFalse([c for c in fake.calls if "insights" in c[1]])
+
+    def test_a_caption_match_outside_six_hours_is_not_a_match(self):
+        s = caption_store()
+        far = media_row("M9", "Cripto sin miedo, lección 2. Al crear", "2026-12-22T19:00:00+0000")
+        report, _ = self.run_track(s, [far])
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+        self.assertIsNone(s["posts"]["e1:instagram"]["url"])
+
+    def test_no_caption_match_stays_unmatched(self):
+        s = caption_store()
+        report, _ = self.run_track(s, [OTHER_DAY])
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+
+    def test_case_accents_and_punctuation_do_not_break_the_match_but_only_forty_characters_count(self):
+        s = caption_store(caption_start="CRIPTO sin miedo — Lección 2")
+        report, _ = self.run_track(s, [REAL])
+        self.assertEqual(report["recorded"], [("e1:instagram", "24h")])
+        long_start = "Cripto sin miedo, lección 2. Al crear una billetera y algo que el caption no dice"
+        s2 = caption_store(caption_start=long_start)
+        report2, _ = self.run_track(s2, [media_row("M9", long_start[:60] + " distinto", "2026-12-22T12:24:22+0000")])
+        self.assertEqual(report2["recorded"], [("e1:instagram", "24h")])
+
+    def test_without_caption_start_the_series_name_is_the_key(self):
+        s = caption_store(caption_start=None)
+        report, _ = self.run_track(s, [REAL])
+        self.assertEqual(report["recorded"], [("e1:instagram", "24h")])
+
+    def test_a_post_with_an_url_is_never_matched_by_caption(self):
+        s = caption_store(url="https://www.instagram.com/p/OTHER/")
+        report, _ = self.run_track(s, [REAL])
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+        self.assertEqual(s["posts"]["e1:instagram"]["url"], "https://www.instagram.com/p/OTHER/")
+
+    def test_x_windows_are_never_read_from_instagram(self):
+        s = caption_store()
+        report, _ = self.run_track(s, [REAL])
+        self.assertNotIn(("e1:x", "24h"), report["recorded"] + report["unmatched"])
+        self.assertEqual(s["posts"]["e1:x"]["snapshots"], {})
+        self.assertIsNone(s["posts"]["e1:x"]["url"])
+
+    def test_if_the_real_time_moves_the_window_past_now_nothing_is_read_yet(self):
+        s = caption_store()
+        report, fake = self.run_track(s, [REAL], now="2026-12-23T12:24:00+00:00")
+        self.assertEqual(report["recorded"], [])
+        self.assertEqual(report["unmatched"], [])
+        self.assertEqual(report["not_yet"], [("e1:instagram", "24h")])
+        self.assertFalse([c for c in fake.calls if "insights" in c[1]])
+
+    def test_the_store_field_is_optional_and_kept(self):
+        s = caption_store()
+        self.assertEqual(s["posts"]["e1:instagram"]["caption_start"], "Cripto sin miedo, lección 2.")
+        self.assertIsNone(s["posts"]["e1:x"]["caption_start"])
+
+
+class LateReads(unittest.TestCase):
+    def test_taken_at_is_the_real_read_time_and_an_on_time_read_is_not_late(self):
+        s = caption_store()
+        now = "2026-12-23T13:00:00+00:00"
+        m, _ = meta(caption_table([REAL]))
+        ig.track(m, s, "178414", now)
+        snap = s["posts"]["e1:instagram"]["snapshots"]["24h"]
+        self.assertEqual(snap["taken_at"], now)
+        self.assertFalse(snap["late"])
+        self.assertEqual(an.parse(snap["window_ends_at"]), an.parse("2026-12-23T12:24:22+00:00"))
+
+    def test_a_read_days_after_the_window_is_marked_late(self):
+        s = caption_store()
+        m, _ = meta(caption_table([REAL]))
+        ig.track(m, s, "178414", "2026-12-26T10:00:00+00:00")
+        snap = s["posts"]["e1:instagram"]["snapshots"]["24h"]
+        self.assertTrue(snap["late"])
+        self.assertEqual(snap["taken_at"], "2026-12-26T10:00:00+00:00")
+
+    def test_main_uses_the_real_clock_for_taken_at(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = {"META_ACCESS_TOKEN": TOKEN, "HERMES_HOME": d, "SHIFT_ANALYTICS_STORE": str(Path(d) / "store.json")}
+            an.save_store(caption_store(published_at="2026-12-01T12:00:00Z"), env["SHIFT_ANALYTICS_STORE"])
+            table = good_table(**{"178414/media": {"data": [dict(REAL, timestamp="2026-12-01T12:00:30+0000")]}, "M9/insights": caption_table([])["M9/insights"]})
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = ig.main(["track"], environ=env, transport=Fake(table))
+            self.assertEqual(rc, 0)
+            snap = an.load_store(env["SHIFT_ANALYTICS_STORE"])["posts"]["e1:instagram"]["snapshots"]["24h"]
+            self.assertTrue(snap["late"])
+            self.assertGreater(an.parse(snap["taken_at"]), an.parse("2026-12-23T00:00:00+00:00"))
+
+    def test_the_adapter_source_still_has_no_write_vocabulary(self):
+        src = (SCRIPTS / "shift-instagram-meta.py").read_text()
+        for word in ("media_publish", "/comments", "/messages", "replies"):
+            self.assertNotIn(word, src)
+
+
+class CronAndSkill(unittest.TestCase):
+    def skill(self):
+        return (wt_root() / "content-skills" / "shift-social-analytics" / "SKILL.md").read_text()
+
+    def prompt(self):
+        return (wt_root() / "cron" / "shift-daily-measurements.prompt.md").read_text()
+
+    def test_the_skill_no_longer_says_there_is_no_token_and_names_the_adapter_flow(self):
+        text = self.skill()
+        self.assertNotIn("No Instagram Graph API token exists", text)
+        for part in ("shift-instagram-meta.py check", "shift-instagram-meta.py track", "shift-social-analytics.py due",
+                     "no hay acceso a estadísticas de X", "lectura tardía"):
+            self.assertIn(part, text, part)
+
+    def test_the_cron_prompt_is_versioned_and_runs_check_then_track_then_due(self):
+        text = self.prompt()
+        a, b, c = (text.index(x) for x in ("shift-instagram-meta.py check", "shift-instagram-meta.py track", "shift-social-analytics.py due"))
+        self.assertTrue(a < b < c)
+        for part in ("no hay acceso a estadísticas de X", "lectura tardía", "NO ejecutes `track`"):
+            self.assertIn(part, text, part)
+        self.assertNotIn("EAA", text)
+
+
 if __name__ == "__main__":
     unittest.main()

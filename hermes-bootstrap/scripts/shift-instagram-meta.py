@@ -18,10 +18,11 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HOST = "https://graph.facebook.com"
@@ -247,24 +248,69 @@ def _analytics():
     return mod
 
 
+MATCH_CHARS = 40
+MATCH_HOURS = 6
+
+
+def _norm(text):
+    text = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+
+def _caption_matches(an, post, media, items):
+    """The one media that starts like the post and was published within MATCH_HOURS of it, or None when there are zero
+    or several. The key is the post's `caption_start` or, when the record has none, its series name."""
+    key = _norm(post.get("caption_start") or post.get("series"))[:MATCH_CHARS]
+    if not key:
+        return None
+    claimed = {(p.get("url") or "").rstrip("/") for p in items}
+    found = []
+    for item in media:
+        if not item.get("permalink") or item["permalink"].rstrip("/") in claimed or not item.get("timestamp"):
+            continue
+        if not _norm(item.get("caption"))[:MATCH_CHARS].startswith(key):
+            continue
+        try:
+            gap = abs(an.parse(item["timestamp"]) - an.parse(post["published_at"]))
+        except ValueError:
+            continue
+        if gap <= timedelta(hours=MATCH_HOURS):
+            found.append(item)
+    return found[0] if len(found) == 1 else None
+
+
 def track(m, store, account_id, now):
-    """Records the due windows of posts whose url matches an Instagram permalink. Posts that cannot be matched are
-    reported, never guessed."""
+    """Records the due windows of Instagram posts. A post is matched by its permalink or, when it has none, by exactly
+    one media whose caption starts like the post, published within 6 hours; the permalink and Meta's real time are then
+    stored. Posts that cannot be matched are reported, never guessed. X posts are never read here. `now` is the real
+    time of the read and is stored as taken_at."""
     an = _analytics()
-    due = an.due_snapshots(store, now)
-    report = {"recorded": [], "unmatched": [], "errors": []}
+    due = an.due_snapshots(store, now, "instagram")
+    report = {"recorded": [], "unmatched": [], "not_yet": [], "errors": []}
     if not due:
         return report
     try:
-        media = {i["permalink"].rstrip("/"): i for i in list_media(m, account_id, limit=100) if i.get("permalink")}
+        list_media_cache = list_media(m, account_id, limit=100)
+        media = {i["permalink"].rstrip("/"): i for i in list_media_cache if i.get("permalink")}
     except MetaError as e:
         report["errors"].append(str(e))
         return report
+    all_media = list_media_cache
     for post_id, window in due:
-        url = (store["posts"][post_id].get("url") or "").rstrip("/")
+        post = store["posts"][post_id]
+        url = (post.get("url") or "").rstrip("/")
         item = media.get(url)
+        if item is None and not url:
+            item = _caption_matches(an, post, all_media, list(store["posts"].values()))
+            if item is not None:
+                post["url"] = item["permalink"]
+                if an.parse(item["timestamp"]) != an.parse(post["published_at"]):
+                    post["published_at"] = an.parse(item["timestamp"]).isoformat()
         if item is None:
             report["unmatched"].append((post_id, window))
+            continue
+        if an.parse(post["published_at"]) + an.WINDOWS[window] > an.parse(now):
+            report["not_yet"].append((post_id, window))
             continue
         try:
             metrics, unavailable = media_insights(m, item["id"], item["media_product_type"])
@@ -272,7 +318,7 @@ def track(m, store, account_id, now):
             report["errors"].append(f"{post_id} {window}: {e}")
             continue
         returned = {k: v for k, v in metrics.items() if v is not None}   # the store fills the rest with null
-        if an.try_snapshot(store, post_id, window, returned, source="insights", unavailable=unavailable):
+        if an.try_snapshot(store, post_id, window, returned, source="insights", taken_at=now, unavailable=unavailable):
             report["recorded"].append((post_id, window))
     return report
 

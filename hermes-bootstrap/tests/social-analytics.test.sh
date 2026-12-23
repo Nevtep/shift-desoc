@@ -100,6 +100,32 @@ check "cli: report prints no disponible" bash -c "$CLI report --now 2026-12-28T2
 check "cli: two writers do not lose a post" bash -c "for i in 1 2 3 4 5 6; do $CLI add-post --json \"{\\\"id\\\":\\\"w\$i\\\",\\\"format\\\":\\\"reel\\\",\\\"series\\\":\\\"S\\\",\\\"published_at\\\":\\\"2026-12-21T22:00:00+00:00\\\"}\" >/dev/null & done; wait; python3 -c 'import json;print(len(json.load(open(\"$SHIFT_ANALYTICS_STORE\"))[\"posts\"]))' | grep -q '^7$'"
 unset SHIFT_ANALYTICS_STORE
 
+# 9. SHI-384: channels, late reads, caption_start
+CH='s = a.new_store(); a.add_post(s, {"id": "e1:instagram", "format": "carousel", "series": "S", "caption_start": "Hola mundo", "published_at": "2026-12-21T12:00:00+00:00"}); a.add_post(s, {"id": "e1:x", "format": "x_image", "series": "S", "published_at": "2026-12-21T12:00:00+00:00"})'
+check "add-post keeps the optional caption_start" pre CH "s['posts']['e1:instagram']['caption_start'] == 'Hola mundo' and s['posts']['e1:x']['caption_start'] is None"
+check "due without a channel still lists everything" pre CH "a.due_snapshots(s, '2026-12-22T13:00:00+00:00') == [('e1:instagram', '24h'), ('e1:x', '24h')]"
+check "due for instagram leaves X out" pre CH "a.due_snapshots(s, '2026-12-22T13:00:00+00:00', channel='instagram') == [('e1:instagram', '24h')]"
+check "due for x lists only X" pre CH "a.due_snapshots(s, '2026-12-22T13:00:00+00:00', channel='x') == [('e1:x', '24h')]"
+check "a post id without suffix is instagram" pre SETUP "a.due_snapshots(s, '2026-12-22T22:30:00+00:00', channel='instagram') == [('p1', '24h')]"
+check "a read close to the window end is not late" pre CH "(a.record_snapshot(s, 'e1:instagram', '24h', {'reach': 5}, source='insights', taken_at='2026-12-22T13:00:00+00:00'), s['posts']['e1:instagram']['snapshots']['24h']['late'] is False and s['posts']['e1:instagram']['snapshots']['24h']['window_ends_at'] == '2026-12-22T12:00:00+00:00')[-1]"
+check "a read days after the window is late" pre CH "(a.record_snapshot(s, 'e1:instagram', '24h', {'reach': 5}, source='insights', taken_at='2026-12-25T13:00:00+00:00'), s['posts']['e1:instagram']['snapshots']['24h']['late'] is True)[-1]"
+LATE="$CH; a.record_snapshot(s, 'e1:instagram', '24h', {'reach': 777}, source='insights', taken_at='2026-12-25T13:00:00+00:00')"
+check "report says lectura tardía for a late read" pre LATE "'lectura tardía' in a.render_report(s, '2026-12-26T00:00:00+00:00')"
+check "a late read is not averaged as the value at the window" pre LATE "a.summarize(s, '2026-12-26T00:00:00+00:00')['by_series']['S']['reach'] is None"
+check "report shows the late total with its read time" pre LATE "'777' in a.render_report(s, '2026-12-26T00:00:00+00:00') and '2026-12-25' in a.render_report(s, '2026-12-26T00:00:00+00:00')"
+check "an old snapshot without late flags is derived, not broken" pre CH "(s['posts']['e1:instagram']['snapshots'].update({'24h': {'taken_at': '2026-12-22T13:00:00+00:00', 'source': 'manual', 'metrics': {m: None for m in a.METRICS}}}), a.render_report(s, '2026-12-26T00:00:00+00:00'))[-1] is not None"
+check "report separates X as no disponible with the reason" pre CH "'no hay acceso a estadísticas de X' in a.render_report(s, '2026-12-22T13:00:00+00:00')"
+check "report pending count is instagram only" pre CH "'Mediciones pendientes de tomar (Instagram): 1' in a.render_report(s, '2026-12-22T13:00:00+00:00')"
+export SHIFT_ANALYTICS_STORE="$WORK/ch.json"
+rm -f "$SHIFT_ANALYTICS_STORE"
+$CLI add-post --json '{"id":"z:instagram","format":"carousel","series":"S","published_at":"2026-12-21T12:00:00+00:00"}' >/dev/null
+$CLI add-post --json '{"id":"z:x","format":"x_image","series":"S","published_at":"2026-12-21T12:00:00+00:00"}' >/dev/null
+check "cli: due defaults to instagram only" bash -c "[ \"\$($CLI due --now 2026-12-22T13:00:00+00:00 2>/dev/null)\" = '[[\"z:instagram\", \"24h\"]]' ]"
+check "cli: due says X is not available on stderr" bash -c "$CLI due --now 2026-12-22T13:00:00+00:00 2>&1 >/dev/null | grep -q 'no hay acceso a estadísticas de X'"
+check "cli: due --channel all lists both" bash -c "$CLI due --channel all --now 2026-12-22T13:00:00+00:00 | grep -q 'z:x'"
+check "cli: add-post stores caption_start" bash -c "$CLI add-post --json '{\"id\":\"q:instagram\",\"format\":\"carousel\",\"series\":\"S\",\"caption_start\":\"Hola\",\"published_at\":\"2026-12-21T12:00:00+00:00\"}' >/dev/null && grep -q '\"caption_start\": \"Hola\"' $SHIFT_ANALYTICS_STORE"
+unset SHIFT_ANALYTICS_STORE
+
 echo
 if [[ "$failures" -ne 0 ]]; then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all social-analytics checks passed"
