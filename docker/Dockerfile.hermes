@@ -89,6 +89,10 @@ RUN set -eux; \
     forge --version
 
 COPY hermes-bootstrap /opt/shift-hermes/bootstrap
+# The owner gate (docs/hermes-owner-gate.md) lives with the plugins of the image, which belong to root: the agent cannot edit it,
+# and a bundled `backend` plugin loads in every profile without a line in config.yaml.
+COPY --chown=root:root hermes-bootstrap/plugins/shift-owner-gate /opt/hermes/plugins/shift-owner-gate
+RUN chmod -R u=rwX,go=rX /opt/hermes/plugins/shift-owner-gate
 COPY scripts/bootstrap.sh /opt/shift-hermes/scripts/bootstrap.sh
 COPY scripts/install-loop.sh /opt/shift-hermes/scripts/install-loop.sh
 COPY scripts/doctor.sh /opt/shift-hermes/scripts/doctor.sh
