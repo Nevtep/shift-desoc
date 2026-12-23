@@ -1,6 +1,6 @@
 # Guía de integración para desarrolladores
 
-Esta guía explica cómo leer datos de Shift desde el indexador y qué funciones de los contratos llama una integración para cohortes e ingresos. Todo lo que aparece aquí se comprobó contra `apps/indexer/src` y `contracts/modules` en `ia/develop`. Cuando esta página y el código no coincidan, manda el código; las páginas de contratos en [docs/ES/contracts](../contracts/) describen el comportamiento con más detalle.
+Esta guía explica cómo leer datos de Shift desde el indexador y qué funciones de los contratos llama una integración para cohortes e ingresos. Todo lo que aparece aquí se comprobó contra `apps/indexer/src` y `contracts/modules` en `testnet`. Cuando esta página y el código no coincidan, manda el código; las páginas de contratos en [docs/ES/contracts](../contracts/) describen el comportamiento con más detalle.
 
 > **Advertencia de riesgo.** Las cohortes tienen una **meta de retorno**, no un rendimiento garantizado. Los inversores recuperan una participación fija de las ventas futuras en la moneda de inversión hasta alcanzar la meta, y pueden perder el importe completo. No presente los datos de una cohorte en una integración como un rendimiento prometido.
 
