@@ -272,28 +272,51 @@ class Store:
             return {"ok": True, "answer": "Aprobado. Se publica esta versión exacta en el horario acordado.", "request_id": request_id,
                     "status": "approved"}
 
-    def handle_text(self, user_id, chat_id, text):
+    def handle_text(self, user_id, chat_id, text, reply_to=None):
+        """The owner's message after Solicitar cambios. It is taken only when it is a Telegram reply to a message of a request
+        waiting for changes, or when exactly one request is waiting and it asked less than 24 h ago. Otherwise None."""
         if int(user_id) != self.approver_id or int(chat_id) != self.approver_id:
             return None
+        now = self.clock()
         with self._tx() as c:
-            req = c.execute("select * from requests where status = 'awaiting_changes' order by id desc limit 1").fetchone()
+            waiting = [dict(r) for r in c.execute("select * from requests where status = 'awaiting_changes' and ? < expires_at order by id",
+                                                  (now,)).fetchall()]
+            req = None
+            if reply_to is not None:
+                for r in waiting:
+                    if c.execute("select 1 from outbox where request_id = ? and message_id = ?", (r["id"], int(reply_to))).fetchone():
+                        req = r
+            elif len(waiting) == 1 and now - (waiting[0]["decided_at"] or 0) <= DAY:
+                req = waiting[0]
             if req is None:
                 return None
-            c.execute("insert into changes (request_id, text, at) values (?,?,?)", (req["id"], text, self.clock()))
+            c.execute("insert into changes (request_id, text, at) values (?,?,?)", (req["id"], text, now))
             c.execute("update requests set status = 'changes_received' where id = ?", (req["id"],))
-            return {"request_id": req["id"], "change": text,
+            return {"request_id": req["id"], "change": text, "version": req["version"],
                     "context": {k: req[k] for k in ("key", "title", "series", "caption", "video_path", "slot", "version")}}
+
+    def changes(self):
+        """What the daily agent regenerates from: requests in changes_received with the owner's text. A new `request` for
+        the key supersedes the old one and removes it from this list."""
+        with self._tx() as c:
+            rows = c.execute("select r.id, r.key, r.version, r.title, r.series, r.caption, r.video_path, r.slot, r.expires_at, "
+                             "(select text from changes where request_id = r.id order by id desc limit 1) as text, "
+                             "(select at from changes where request_id = r.id order by id desc limit 1) as changed_at "
+                             "from requests r where r.status = 'changes_received' order by r.id").fetchall()
+        return [{"request_id": r["id"], "key": r["key"], "version": r["version"], "text": r["text"], "title": r["title"],
+                 "series": r["series"], "caption": r["caption"], "video_path": r["video_path"], "slot": r["slot"],
+                 "expires_at": r["expires_at"], "changed_at": r["changed_at"]} for r in rows]
 
     # -- time ---------------------------------------------------------------------------------------------------------
     def tick(self):
         """Expire, remind once, and re-propose when an approved slot passed. Cheap and idempotent: no LLM, no process waiting."""
         now, done = self.clock(), {"expired": 0, "reminded": 0, "reproposed": 0}
         with self._tx() as c:
-            for r in c.execute("select * from requests where status = 'pending'").fetchall():
+            for r in c.execute("select * from requests where status in ('pending', 'awaiting_changes', 'changes_received')").fetchall():
                 if now >= r["expires_at"]:
                     self._retire(c, r["id"], "expired", "expired", "Esta solicitud venció sin respuesta. No se publicó nada.")
                     done["expired"] += 1
-                elif r["reminded_at"] is None and now >= r["created_at"] + self.reminder_hours * HOUR:
+                elif r["status"] == "pending" and r["reminded_at"] is None and now >= r["created_at"] + self.reminder_hours * HOUR:
                     msg = self.render(dict(r))
                     c.execute("update requests set reminded_at = ? where id = ?", (now, r["id"]))
                     c.execute("insert into outbox (request_id, kind, text, buttons, video_path, created_at) values (?,?,?,?,?,?)",
@@ -431,6 +454,7 @@ def main(argv, environ=None, clock=time.time):
     rn.add_argument("--key", required=True)
     rn.add_argument("--slot", required=True)
     sub.add_parser("tick")
+    sub.add_parser("changes", help="requests whose owner asked for changes, with his text, as JSON for the agent to regenerate")
     sub.add_parser("list")
     try:
         args = ap.parse_args(argv)
@@ -446,6 +470,9 @@ def main(argv, environ=None, clock=time.time):
         store = _store_from(environ, clock)
         if args.cmd == "tick":
             print(json.dumps({"changed": store.tick()}, default=str))
+            return 0
+        if args.cmd == "changes":
+            print(json.dumps(store.changes(), ensure_ascii=False, default=str))
             return 0
         if args.cmd == "request":
             if not args.qc_ok:

@@ -157,6 +157,43 @@ class Changes(Base):
         run(plugin.deliver(self.bot, self.store))
         return self.bot.sent
 
+    def owner_text(self, text, reply_to=None):
+        msg = SimpleNamespace(text=text, chat_id=OWNER, reply_to_message=SimpleNamespace(message_id=reply_to) if reply_to else None)
+        return SimpleNamespace(message=msg, effective_user=SimpleNamespace(id=OWNER))
+
+    def notices(self):
+        return [o["text"] for o in self.store.pending_outbox() if o["kind"] == "notice"]
+
+    def test_the_owner_is_told_the_change_was_noted_only_when_a_text_was_captured(self):
+        self.tap("c")
+        run(plugin.on_text(self.owner_text("más corto"), None, self.store))
+        self.assertTrue(any("Anotado, preparo una nueva versión" in n for n in self.notices()))
+        self.assertEqual([c["text"] for c in self.store.changes()], ["más corto"])
+
+    def test_nothing_is_confirmed_when_no_request_is_waiting(self):
+        run(plugin.on_text(self.owner_text("hola"), None, self.store))
+        self.assertFalse(any("Anotado" in n for n in self.notices()))
+
+    def test_nothing_is_confirmed_to_a_stranger_or_for_an_unrelated_reply(self):
+        self.tap("c")
+        stranger = SimpleNamespace(message=SimpleNamespace(text="x", chat_id=STRANGER, reply_to_message=None), effective_user=SimpleNamespace(id=STRANGER))
+        run(plugin.on_text(stranger, None, self.store))
+        self.clock.now = T0 + 30 * HOUR
+        run(plugin.on_text(self.owner_text("tarde"), None, self.store))
+        self.assertFalse(any("Anotado" in n for n in self.notices()))
+
+    def test_a_reply_to_the_request_message_is_captured_by_its_message_id(self):
+        run(plugin.deliver(self.bot, self.store))
+        self.tap("c")
+        other = self.store.create_request(key="k2", video_path=self.video, caption="Otro", title="T2", series="S", duration_s=5.0,
+                                          slot=SLOT, qc_ok=True)
+        q = Query(f"rv:c:{other['id']}:{other['nonce']}", OWNER, OWNER)
+        run(plugin.on_callback(SimpleNamespace(callback_query=q, update_id=9), None, self.store))
+        run(plugin.on_text(self.owner_text("sin reply"), None, self.store))
+        self.assertEqual(self.store.changes(), [])
+        run(plugin.on_text(self.owner_text("para el primero", reply_to=101 + 1), None, self.store))
+        self.assertEqual([c["key"] for c in self.store.changes()], ["k"])
+
     def test_a_message_when_no_change_was_requested_is_left_alone(self):
         owner = SimpleNamespace(message=SimpleNamespace(text="hola", chat_id=OWNER), effective_user=SimpleNamespace(id=OWNER))
         run(plugin.on_text(owner, None, self.store))

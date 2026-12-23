@@ -266,6 +266,75 @@ class RejectAndChanges(Base):
             self.store.valid_approval(KEY, self.video, req["caption"])
 
 
+class ChangesHandoff(Base):
+    """Solicitar cambios: the text is kept with the request version and the daily agent collects it with `changes`."""
+
+    def ask(self, key=KEY, caption="Una historia\n\n#Shift"):
+        req = self.make(key=key, caption=caption)
+        self.tap("c", req)
+        return req
+
+    def test_the_text_is_kept_with_the_version_and_listed_by_changes(self):
+        req = self.ask()
+        self.store.handle_text(OWNER, OWNER, "Más corto el final")
+        got = self.store.changes()
+        self.assertEqual(len(got), 1)
+        self.assertEqual((got[0]["key"], got[0]["version"], got[0]["text"]), (KEY, req["version"], "Más corto el final"))
+        self.assertEqual(got[0]["request_id"], req["id"])
+
+    def test_a_new_request_for_the_key_consumes_the_change(self):
+        self.ask()
+        self.store.handle_text(OWNER, OWNER, "Más corto")
+        self.make(caption="Una historia más corta\n\n#Shift")
+        self.assertEqual(self.store.changes(), [])
+
+    def test_with_two_requests_waiting_only_a_reply_to_the_request_message_is_captured(self):
+        a = self.ask(key="reel:a")
+        b = self.ask(key="reel:b")
+        self.store.mark_sent(self.store.pending_outbox()[0]["id"], message_id=501)
+        self.assertIsNone(self.store.handle_text(OWNER, OWNER, "sin respuesta a nada"))
+        self.assertEqual(self.store.changes(), [])
+        self.assertEqual(self.store.handle_text(OWNER, OWNER, "para el a", reply_to=501)["request_id"], a["id"])
+        self.assertEqual([c["key"] for c in self.store.changes()], ["reel:a"])
+        self.assertEqual(self.store.get(b["id"])["status"], "awaiting_changes")
+
+    def test_a_reply_to_some_other_message_is_not_captured(self):
+        self.ask()
+        self.assertIsNone(self.store.handle_text(OWNER, OWNER, "hola", reply_to=999))
+        self.assertEqual(self.store.changes(), [])
+
+    def test_a_single_waiting_request_takes_the_text_only_within_24_hours(self):
+        self.ask()
+        self.clock.now = T0 + 25 * HOUR
+        self.assertIsNone(self.store.handle_text(OWNER, OWNER, "tarde"))
+        self.assertEqual(self.store.get(self.store.latest(KEY)["id"])["status"], "awaiting_changes")
+
+    def test_a_single_waiting_request_takes_the_text_inside_24_hours(self):
+        self.ask()
+        self.clock.now = T0 + 23 * HOUR
+        self.assertIsNotNone(self.store.handle_text(OWNER, OWNER, "a tiempo"))
+
+    def test_waiting_for_changes_and_received_changes_expire_like_a_pending_request(self):
+        a = self.ask(key="reel:a")
+        b = self.ask(key="reel:b")
+        self.store.mark_sent(self.store.pending_outbox()[0]["id"], message_id=7)
+        self.store.handle_text(OWNER, OWNER, "cambio", reply_to=7)
+        self.clock.now = T0 + 7 * DAY + 1
+        self.assertEqual(self.store.tick()["expired"], 2)
+        self.assertEqual({self.store.get(a["id"])["status"], self.store.get(b["id"])["status"]}, {"expired"})
+        self.assertEqual(self.store.changes(), [])
+
+    def test_a_text_after_expiry_is_not_captured(self):
+        self.ask()
+        self.clock.now = T0 + 7 * DAY + 1
+        self.assertIsNone(self.store.handle_text(OWNER, OWNER, "tarde"))
+
+    def test_a_stranger_text_is_never_stored(self):
+        self.ask()
+        self.assertIsNone(self.store.handle_text(OTHER, OTHER, "hola"))
+        self.assertEqual(self.store.changes(), [])
+
+
 class Invalidation(Base):
     def test_a_caption_change_invalidates_an_earlier_approval(self):
         req = self.make()

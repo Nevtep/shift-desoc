@@ -81,7 +81,10 @@ async def on_text(update, context, store):
     """The owner's next message after Solicitar cambios. It is recorded and the message still reaches the agent."""
     if store is None or update.message is None or update.effective_user is None:
         return
-    store.handle_text(update.effective_user.id, update.message.chat_id, update.message.text or "")
+    replied = getattr(getattr(update.message, "reply_to_message", None), "message_id", None)
+    got = store.handle_text(update.effective_user.id, update.message.chat_id, update.message.text or "", reply_to=replied)
+    if got:    # only a text that was captured for a waiting request is confirmed; the rest is a normal message for the agent
+        store.notice(got["request_id"], "Anotado, preparo una nueva versión.")
 
 
 async def deliver(bot, store):

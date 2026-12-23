@@ -80,6 +80,20 @@ class Cli(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertIn("time zone", err)
 
+    def test_changes_prints_the_owner_text_for_the_agent_and_request_clears_it(self):
+        run(self.base + ["--qc-ok"], self.env)
+        rc, out, _ = run(["changes"], self.env)
+        self.assertEqual((rc, json.loads(out)), (0, []))
+        store = ra._store_from(self.env, lambda: T0)
+        req = store.latest("reel:2026-12-28")
+        store.handle_callback(f"rv:c:{req['id']}:{req['nonce']}", user_id=8333518753, chat_id=8333518753, update_id=1)
+        store.handle_text(8333518753, 8333518753, "Hacelo más corto")
+        rc, out, _ = run(["changes"], self.env)
+        got = json.loads(out)
+        self.assertEqual((got[0]["key"], got[0]["version"], got[0]["text"]), ("reel:2026-12-28", 1, "Hacelo más corto"))
+        run(self.base + ["--qc-ok"], self.env)
+        self.assertEqual(json.loads(run(["changes"], self.env)[1]), [])
+
     def test_renew_only_after_expiry(self):
         run(self.base + ["--qc-ok"], self.env)
         rc, _, err = run(["renew", "--key", "reel:2026-12-28", "--slot", SLOT_ISO], self.env)
