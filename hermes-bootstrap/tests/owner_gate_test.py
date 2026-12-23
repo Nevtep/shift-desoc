@@ -196,11 +196,14 @@ class Rules(unittest.TestCase):
 
     def test_other_ways_to_run_something(self):
         for tool, args in [("process_manage", {"action": "submit", "data": "rm -rf /opt/data/x"}), ("process", {"action": "write", "data": "cat /opt/data/.env\n"}),
-                           ("cronjob", {"action": "create", "script": "x.sh", "no_agent": True}), ("cronjob", {"action": "update", "script": "../x/shift-a.sh"})]:
+                           ("cronjob", {"action": "create", "script": "x.sh", "no_agent": True}), ("cronjob_manage", {"action": "create", "script": "x.sh", "no_agent": True}),
+                           ("terminal", {"command": "cd -; echo x > config.yaml"}), ("terminal", {"command": "popd; echo x > config.yaml"}),
+                           ("terminal", {"command": "echo 'rm -rf /opt/data/x' > /tmp/f; echo 'echo done' >> /tmp/f; bash /tmp/f"}), ("terminal", {"command": "echo 'rm -rf /opt/data/x' | tee a.sh | bash"}),
+                           ("execute_code", {"code": "import shutil; shutil.copy('/tmp/shift-a.sh','/opt/data/scripts/')"}), ("cronjob", {"action": "update", "script": "../x/shift-a.sh"})]:
             with self.subTest(tool=tool, args=args):
                 self.assertIsNotNone(rules.check(tool, args))
         for tool, args in [("process_manage", {"action": "submit", "data": "yes"}), ("process_manage", {"action": "poll", "session_id": "x"}),
-                           ("cronjob", {"action": "create", "prompt": "x"}), ("cronjob", {"action": "create", "script": "shift-merge-watch.sh"})]:
+                           ("cronjob", {"action": "create", "prompt": "x"}), ("cronjob_manage", {"action": "create", "prompt": "x"}), ("cronjob_manage", {"action": "list"}), ("cronjob", {"action": "create", "script": "shift-merge-watch.sh"})]:
             with self.subTest(tool=tool, args=args):
                 self.assertIsNone(rules.check(tool, args))
 
@@ -331,6 +334,26 @@ class Grants(unittest.TestCase):
             self.assertIsNotNone(self.ask(cmd))
             script.write_text("rm -rf /opt/data/junk\n")
             self.assertIsNone(self.ask(cmd))
+
+    def test_a_grant_covers_every_script_of_the_command(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, command in (("post.sh", "rm -rf /opt/data/junk && bash {}"), ("a.sh", "git push --force origin x; {}"), ("b.sh", "sudo bash {}"), ("noext", "rm -rf /opt/data/junk; bash {}"),
+                                  ("c.ts", "npx hardhat run {} --network base"), ("d.s.sol", "forge script {}:Deploy --broadcast --rpc-url https://x"),
+                                  ("e.sh", "python3 -c \"import subprocess; subprocess.run('rm -rf /opt/data/x', shell=True); subprocess.run(['bash', '{}'])\""),
+                                  ("f.sh", "python3 -c \"import subprocess; print(open('/opt/data/.env').read()); subprocess.run(['bash', '{}'])\"")):
+                with self.subTest(command=command):
+                    script = Path(d, name)
+                    script.write_text("echo cleaned\n")
+                    script.chmod(0o755)
+                    gate = og.Gate(send=lambda r: self.sent.append(r) or True, clock=self.clock)
+                    cmd = {"command": command.replace("{}", str(script))}
+                    gate.decide("terminal", cmd, **self.CTX)
+                    self.assertIn(str(script), [f[0] for f in self.sent[-1].finding.files])
+                    self.assertTrue(gate.resolve(self.sent[-1].id, True, "42")[0])
+                    script.write_text("rm -rf /opt/data/precious\n")
+                    self.assertIsNotNone(gate.decide("terminal", cmd, **self.CTX))
+                    script.write_text("echo cleaned\n")
+                    self.assertIsNone(gate.decide("terminal", cmd, **self.CTX))
 
     def test_a_grant_belongs_to_its_session(self):
         self.ask()

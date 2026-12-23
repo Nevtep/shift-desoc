@@ -94,6 +94,7 @@ class Cmd:
     reads: list = field(default_factory=list)
     writes: list = field(default_factory=list)
     stdin: str | None = None      # body of a here-document or here-string
+    appends: bool = False         # `>>`
     expands: bool = False         # the shell replaces variables in that body
     piped_in: bool = False
     piped_out: bool = False
@@ -270,6 +271,7 @@ def parse(text):
             else:
                 m = re.match(r"&>>?|<>|<|>>|>\||>", text[i:])
                 redirect = "<" if m.group(0) == "<" else ">"
+                cur.appends = cur.appends or m.group(0).endswith(">>")
                 i += m.end()
         else:
             word.append(c); has_word = True
@@ -854,8 +856,27 @@ def _read_script(full, ctx, shown=True):
         data = b""
     binary = not data or len(data) > MAX_SCRIPT_BYTES or b"\0" in data[:1024]
     text = None if binary else data.decode("utf-8", "replace")
-    ctx.files[full] = (hashlib.sha256(data).hexdigest(), text if shown else None)
+    if shown or full not in ctx.files:
+        ctx.files[full] = (hashlib.sha256(data).hexdigest(), text if shown else None)
     return text
+
+
+_SCRIPT_NAME = re.compile(r"\.(?:sh|bash|py|[cm]?[jt]s|sol|sql|pl|rb)$")
+
+
+def _collect(cmd, ctx):
+    """Record the scripts a command names, so that an approval stops being valid if one of them changes."""
+    argv, _ = unwrap(cmd.argv)
+    argv = [ctx.expand(a) for a in argv]
+    runs = bool(argv) and any(posixpath.basename(a) in _SHELLS | {"source", "."} or _PYTHON.match(posixpath.basename(a)) for a in argv[:3])
+    for i, word in enumerate(argv + cmd.reads):
+        word = re.sub(r"(\.sol):\w+$", r"\1", word)
+        if word.startswith("-") or len(word) > 1000 or not (_SCRIPT_NAME.search(word) or runs or (i == 0 and "/" in word)):
+            continue
+        full = resolve(word, ctx.cwd)
+        if full in ctx.files or full in ctx.written or is_secret_path(full) or not (os.path.isabs(full) and (_SCRIPT_NAME.search(full) or os.path.isfile(full))):
+            continue
+        _read_script(full, ctx, shown=False)
 
 
 def _output(cmd, ctx):
@@ -864,6 +885,8 @@ def _output(cmd, ctx):
     name = posixpath.basename(argv[0]) if argv else ""
     if name in ("echo", "printf"):
         return "\n".join(ctx.expand(a).replace("\\n", "\n") for a in argv[1:] if a not in ("-e", "-n", "-ne", "-en"))
+    if name == "tee":
+        return cmd.stdin if cmd.stdin is not None else ctx.piped
     if name == "cat":
         files = _words(argv[1:]) + cmd.reads
         if files and files != ["-"]:
@@ -925,6 +948,7 @@ def check_argv(argv, ctx, cmd=None, tail=()):
     program = argv[0]
     name, args = posixpath.basename(program), argv[1:]
     if name in ("sudo", "su", "doas", "pkexec"):
+        check_argv(_words(args, ("-u", "-g")), ctx.deeper()) if name == "sudo" and len(args) > 1 else None  # only to read its scripts
         return privilege("runs as another user")
     if name in ("chown", "chgrp") and any(re.match(r"^(?:root|0)(?::|$)", a) for a in args):
         return privilege("changes the owner of a file to root")
@@ -934,13 +958,19 @@ def check_argv(argv, ctx, cmd=None, tail=()):
     if found:
         return found
     if cmd.writes and name in ("cat", "echo", "printf"):
-        ctx.written.update({resolve(ctx.expand(w), ctx.cwd): _output(cmd, ctx) for w in cmd.writes})
+        for w in cmd.writes:
+            full, text = resolve(ctx.expand(w), ctx.cwd), _output(cmd, ctx)
+            before = (ctx.written.get(full) or _read_script(full, ctx, shown=False) or "") + "\n" if cmd.appends else ""
+            ctx.written[full] = before + (text or "")
     if name == "tee" and (cmd.stdin or ctx.piped) is not None:
         ctx.written.update({resolve(w, ctx.cwd): cmd.stdin or ctx.piped for w in _words(args)})
     if name in ("cp", "mv", "install") and len(_words(args)) >= 2:
         source, dest = (resolve(w, ctx.cwd) for w in _words(args)[-2:])
         if source in ctx.written:
             ctx.written[dest] = ctx.written[source]
+    if name == "popd" or (name == "cd" and args == ["-"]):
+        ctx.cwd = None
+        return None
     if name in ("pushd", "cd"):
         target = ctx.expand(next(iter(_words(args)), HOME))
         ctx.cwd = resolve(target, ctx.cwd) if not re.search(r"[$`]", resolve(target)) else None
@@ -1032,7 +1062,8 @@ def check_shell(text, ctx=None):
     if len(text) > MAX_TEXT:
         return privilege("is too long to be checked")
     cmds, nested = parse(text)
-    tails, folders, ctx.piped = [()] * len(cmds), [], None
+    # A finding does not end the reading: the approval has to cover every script the whole command runs.
+    first, tails, folders, ctx.piped = None, [()] * len(cmds), [], None
     for i in range(len(cmds) - 2, -1, -1):
         if cmds[i].piped_out:
             tails[i] = (cmds[i + 1],) + tails[i + 1][:3]
@@ -1043,15 +1074,14 @@ def check_shell(text, ctx=None):
             elif folders:
                 ctx.cwd = folders.pop()
             continue
+        _collect(cmd, ctx)
         found = check_argv(cmd.argv, ctx, cmd, tail)
-        if found:
-            return found
+        first = first or found
         ctx.piped = _output(cmd, ctx) if tail and tail[0].argv else None
     for inner in nested:
         found = check_shell(inner, ctx.deeper())
-        if found:
-            return found
-    return None
+        first = first or found
+    return first
 
 
 # --- Rules for inline code ------------------------------------------------------------------------------------------
@@ -1127,6 +1157,8 @@ class _Python:
                 return HOME
             if isinstance(node, ast.Call):
                 name = ast.unparse(node.func)
+                if name == "basename" or name == "os.path.basename":
+                    return posixpath.basename(self.text(node.args[0], depth + 1)) if node.args else "$UNKNOWN"
                 if name.endswith(("mkdtemp", "TemporaryDirectory")):
                     return "/tmp/mktemp"
                 if name.endswith(".join") and name != "os.path.join" and node.args:
@@ -1177,7 +1209,8 @@ class _Python:
             if any(isinstance(m, ast.Constant) and re.search(r"[wax+]", str(m.value)) for m in modes):
                 return [call.func.value] if own else call.args[:1]
         elif re.search(r"^shutil\.(?:copy\w*|move)$", name):
-            return call.args[1:2] + (call.args[:1] if method == "move" else [])
+            inside = [ast.BinOp(call.args[1], ast.Div(), ast.Call(ast.Name("basename"), call.args[:1], []))] if len(call.args) > 1 else []
+            return call.args[1:2] + inside + (call.args[:1] if method == "move" else [])
         elif re.search(r"^os\.(?:rename|replace|symlink|link|remove|unlink|chmod|truncate|open)$", name):
             return call.args[:2]
         elif isinstance(call.func, ast.Attribute) and method in ("write_text", "write_bytes", "unlink", "rename", "replace", "touch", "symlink_to", "chmod"):
@@ -1185,6 +1218,11 @@ class _Python:
         return []
 
     def check(self):
+        """The first finding, after reading every call: an approval covers all the scripts that run."""
+        found = [f for f in self.findings() if f]
+        return found[0] if found else None
+
+    def findings(self):
         runners = {}
         for f in (n for n in self.nodes if isinstance(n, ast.FunctionDef)):
             names = [a.arg for a in f.args.args]
@@ -1195,19 +1233,19 @@ class _Python:
             if isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Div)):
                 path = self.text(n)
                 if len(path) < 300 and "\n" not in path and " " not in path and is_secret_path(path, self.ctx.cwd):
-                    return secret("code that opens a file that holds secrets")
+                    yield secret("code that opens a file that holds secrets")
             if not isinstance(n, ast.Call):
                 continue
             name = ast.unparse(n.func)
             first = n.args[0] if n.args else next((k.value for k in n.keywords if k.arg in ("args", "path")), None)
             if re.search(r"(?:^|\.)(?:print|pprint|write|writelines|debug|info|warning|error|exception|log)$", name) and any(self.exposes(a) for a in n.args):
-                return secret("code that prints secrets of the environment")
+                yield secret("code that prints secrets of the environment")
             if any(is_protected_path(self.text(t), self.ctx.cwd or "/") for t in self.written(n, name)):
-                return privilege("code that changes Hermes, its plugins, its configuration or a trusted script")
+                yield privilege("code that changes Hermes, its plugins, its configuration or a trusted script")
             if re.search(r"(?:^os\.(?:remove|unlink)|\.unlink)$", name) and _is_database(self.text(first or n.func.value), self.ctx):
-                return destructive("deletes a database of Hermes")
+                yield destructive("deletes a database of Hermes")
             if name.endswith("rmtree") and first is not None and not _disposable(self.text(first), self.ctx):
-                return destructive("code that deletes a folder")
+                yield destructive("code that deletes a folder")
             if name in runners and len(n.args) > runners[name]:
                 first = n.args[runners[name]]
             elif not _RUNNER.search(name):
@@ -1217,15 +1255,20 @@ class _Python:
                 continue
             folder = next((self.text(k.value) for k in n.keywords if k.arg == "cwd"), None)
             found = check_shell(command, self.ctx.deeper(cwd=self.ctx.cwd if folder is None else None if "$" in folder else resolve(folder, self.ctx.cwd)))
-            if found:
-                return found
-        return None
+            yield found
 
 
 def check_code(text, ctx=None, kind="python"):
     ctx = ctx or Ctx()
+    code, found = _code_rules(text, ctx, kind)
+    calls = code.check() if code else None
+    return found or calls
+
+
+def _code_rules(text, ctx, kind):
+    """(the parsed program or None, the first finding of the rules over its text)."""
     if len(text) > MAX_SCRIPT_BYTES:
-        return privilege("is too long to be checked")
+        return None, privilege("is too long to be checked")
     code = None
     try:
         if kind != "python":
@@ -1240,29 +1283,26 @@ def check_code(text, ctx=None, kind="python"):
     paths = [x for x in strings if len(x) < 300 and "\n" not in x and " " not in x]
     opened = re.compile(r"(?:open|Path|read_text|dotenv\w*|copy\w*|readFile\w*)\s*\([^)\n]*[\"']\.env")
     if any(is_secret_path(x, ctx.cwd) and ("/" in x or opened.search(text)) for x in paths):
-        return secret("code that opens a file that holds secrets")
+        return code, secret("code that opens a file that holds secrets")
     if code is None and (_ENV_DUMP.search(text) or any(SECRET_NAME.search(m.group(1)) for m in _ENV_PRINT.finditer(text))):
-        return secret("code that prints secrets of the environment")
+        return code, secret("code that prints secrets of the environment")
     if any(re.search(r"169\.254\.(?:169\.254|170\.2)", x) for x in strings):
-        return secret("code that reads the credentials of the server")
+        return code, secret("code that reads the credentials of the server")
     if code is None and any(is_protected_path(x, ctx.cwd or "/") for x in paths) and _WRITE_HINT.search(text):
-        return privilege("code that changes Hermes, its plugins, its configuration or a trusted script")
+        return code, privilege("code that changes Hermes, its plugins, its configuration or a trusted script")
     if re.search(r"\bboto3\b", text) and _CLOUD_CALL.search(text):
-        return infra("code that changes cloud resources")
+        return code, infra("code that changes cloud resources")
     if any(_DATABASE.match(x) for x in paths) and any(re.search(r"\b(?:drop\s+table|delete\s+from)\b", x, re.I) for x in strings):
-        return destructive("deletes stored data")
-    if code is not None:
-        return code.check()
+        return code, destructive("deletes stored data")
     if kind == "node":
-        for m in _NODE_RUN.finditer(text):
-            found = check_shell(m.group(2) + " " + (m.group(3) or "").replace(",", " "), ctx.deeper())
-            if found:
-                return found
+        ran = [check_shell(m.group(2) + " " + (m.group(3) or "").replace(",", " "), ctx.deeper()) for m in _NODE_RUN.finditer(text)]
+        if any(ran):
+            return code, next(filter(None, ran))
         for m in _NODE_REMOVE.finditer(text):
             target = m.group(1).strip()
             if not (target[:1] in "\"'`" and _disposable(target.strip("\"'`"), ctx)):
-                return destructive("code that deletes a folder")
-    return None
+                return code, destructive("code that deletes a folder")
+    return code, None
 
 
 # --- Entry point ----------------------------------------------------------------------------------------------------
@@ -1292,7 +1332,7 @@ def _check(tool, args, ctx):
         return check_code(args["code"], ctx) if isinstance(args.get("code"), str) else None
     if tool in ("process", "process_manage") and args.get("action") in ("write", "submit") and isinstance(args.get("data"), str):
         return check_shell(args["data"], dataclasses.replace(ctx, cwd=None)) or check_code(args["data"], dataclasses.replace(ctx, cwd=None))
-    if tool == "cronjob":
+    if tool in ("cronjob", "cronjob_manage"):
         return _cron_script(args.get("script")) or _cron_script(args.get("monitor_script"))
     if tool in ("write_file", "patch", "read_file", "search_files"):
         paths = [args.get(k) for k in ("path", "file_path") if isinstance(args.get(k), str)]

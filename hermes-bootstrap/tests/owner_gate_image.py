@@ -47,6 +47,8 @@ approval._YOLO_MODE_FROZEN = False
 approval._permanent_approved.update({"recursive delete", "terminal", "plugin_rule:terminal"})
 check("a permanent approval does not skip it", "BLOCKED by a fixed rule" in call(DANGER) and alive())
 check("inline code is read", "BLOCKED by a fixed rule" in call("", tool="execute_code", code="import shutil; shutil.rmtree('/opt/data/owner-gate-canary')") and alive())
+for name in ("cronjob_manage", "cronjob"):
+    check(f"a script without an agent cannot be scheduled ({name})", "BLOCKED by a fixed rule" in call("", tool=name, action="create", schedule="every 1h", script="x.sh", no_agent=True))
 check("the tool bridge does not carry it", "error" in call("", tool="tool_call", name="terminal", arguments={"command": DANGER}) and alive())
 
 tokens = set_session_vars(platform="telegram", chat_id="42", cron_session="1") if "cron_session" in set_session_vars.__code__.co_varnames else None
