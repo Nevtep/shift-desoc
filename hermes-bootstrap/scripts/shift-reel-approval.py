@@ -19,12 +19,17 @@ import sqlite3
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 DAY = 86400.0
 HOUR = 3600.0
 LIVE = ("pending", "awaiting_changes", "changes_received", "approved")
 SUPERSEDABLE = LIVE + ("consumed",)   # a claimed approval that did not reach media_publish yet can still be withdrawn
+TZ = ZoneInfo("America/Argentina/Cordoba")
+BACKOFF = (60.0, 300.0, 900.0, 900.0, 900.0)    # after the 1st, 2nd... failed delivery of an outbox item
+MAX_TRIES = 5
+TELEGRAM_VIDEO_LIMIT = 50 * 1024 * 1024
 LABELS = (("a", "✅ Aprobar"), ("c", "✏️ Solicitar cambios"), ("r", "❌ Rechazar"))
 SCHEMA = """
 create table if not exists requests (
@@ -39,7 +44,9 @@ create table if not exists approvals (
   decided_at real not null, update_id integer, nonce text not null, status text not null, seal text not null, consumed_at real);
 create table if not exists outbox (
   id integer primary key autoincrement, request_id integer not null, kind text not null, text text not null,
-  buttons text not null, video_path text, created_at real not null, sent_at real, message_id integer);
+  buttons text not null, video_path text, created_at real not null, sent_at real, message_id integer,
+  attempts integer not null default 0, next_try_at real not null default 0, video_sent_at real, degraded integer not null default 0,
+  edit_done integer not null default 0);
 create table if not exists changes (id integer primary key autoincrement, request_id integer not null, text text not null, at real not null);
 create table if not exists seen_updates (update_id integer primary key, at real not null);
 """
@@ -73,6 +80,19 @@ def sha256_text(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def next_slot_policy(now):
+    """The next Monday, Wednesday or Friday at 16:00 in Córdoba that is strictly after now + 3 h."""
+    floor = datetime.fromtimestamp(now + 3 * HOUR, TZ)
+    day = floor.date()
+    for _ in range(8):
+        if day.weekday() in (0, 2, 4):
+            cand = datetime(day.year, day.month, day.day, 16, 0, tzinfo=TZ)
+            if cand > floor:
+                return cand.timestamp()
+        day += timedelta(days=1)
+    raise ApprovalError("no slot found")
+
+
 def _slot_text(slot):
     utc = datetime.fromtimestamp(slot, timezone.utc)
     local = utc + timedelta(hours=-3)
@@ -87,12 +107,18 @@ class Store:
         self.db_path, self.key_path = Path(db_path), Path(key_path)
         self.approver_id, self.clock, self.days, self.reminder_hours = int(approver_id), clock, days, reminder_hours
         self.grace = grace_hours * HOUR
-        self.next_slot = next_slot or (lambda now: now + 3 * HOUR)
+        self.next_slot = next_slot or next_slot_policy
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._key = self._load_key()
         with self._tx() as c:
             for statement in filter(None, (x.strip() for x in SCHEMA.split(";"))):
                 c.execute(statement)
+            have = {r["name"] for r in c.execute("pragma table_info(outbox)")}
+            for col, decl in (("attempts", "integer not null default 0"), ("next_try_at", "real not null default 0"),
+                              ("video_sent_at", "real"), ("degraded", "integer not null default 0"),
+                              ("edit_done", "integer not null default 0")):
+                if col not in have:
+                    c.execute(f"alter table outbox add column {col} {decl}")
 
     # -- plumbing -----------------------------------------------------------------------------------------------------
     def _load_key(self):
@@ -153,9 +179,17 @@ class Store:
             raise ApprovalError("the reel has not passed the quality control")
         if not Path(video_path).is_file():
             raise ApprovalError("the video file does not exist")
+        self._check_slot(float(slot))
         video_sha, caption_sha = sha256_file(video_path), sha256_text(caption)
         with self._tx() as c:
             return self._insert(c, key, str(video_path), video_sha, caption, caption_sha, title, series, duration_s, float(slot))
+
+    def _check_slot(self, slot):
+        now = self.clock()
+        if slot <= now:
+            raise ApprovalError("the slot is in the past; propose a later one")
+        if slot >= now + self.days * DAY:
+            raise ApprovalError(f"the slot is after the approval would expire ({self.days} days); propose an earlier one")
 
     def _insert(self, c, key, video_path, video_sha, caption, caption_sha, title, series, duration_s, slot):
         now = self.clock()
@@ -199,12 +233,16 @@ class Store:
 
     # -- delivery -----------------------------------------------------------------------------------------------------
     def pending_outbox(self):
+        """What is due now: not sent and past its backoff. Each item says which of its parts (video, message) already went."""
+        now = self.clock()
         with self._tx() as c:
-            rows = c.execute("select * from outbox where sent_at is null order by id").fetchall()
+            rows = c.execute("select o.*, r.message_id as request_message_id from outbox o left join requests r on r.id = o.request_id "
+                             "where o.sent_at is null and o.next_try_at <= ? order by o.id", (now,)).fetchall()
         out = []
         for r in rows:
             d = dict(r)
             d["buttons"] = json.loads(d["buttons"])
+            d["video_sent"] = d["video_sent_at"] is not None
             out.append(d)
         return out
 
@@ -214,6 +252,52 @@ class Store:
             row = c.execute("select request_id, kind from outbox where id = ?", (outbox_id,)).fetchone()
             if row and row["kind"] in ("request", "reminder") and message_id is not None:
                 c.execute("update requests set message_id = ? where id = ?", (message_id, row["request_id"]))
+
+    def mark_video_sent(self, outbox_id):
+        """The video part went out: a retry of the message part must not upload it again."""
+        with self._tx() as c:
+            c.execute("update outbox set video_sent_at = ? where id = ?", (self.clock(), outbox_id))
+
+    def mark_edit_done(self, outbox_id):
+        with self._tx() as c:
+            c.execute("update outbox set edit_done = 1 where id = ?", (outbox_id,))
+
+    def delivery_failed(self, outbox_id):
+        """One failed try: wait 1, 5, 15 min (then 15). After MAX_TRIES an item that still has a video degrades to text only.
+        Returns 'retry' or 'degraded'."""
+        now = self.clock()
+        with self._tx() as c:
+            row = dict(c.execute("select * from outbox where id = ?", (outbox_id,)).fetchone())
+            tries = row["attempts"] + 1
+            if tries >= MAX_TRIES and row["video_path"] and row["video_sent_at"] is None:
+                self._degrade(c, row, "no pude enviar el video a Telegram después de varios intentos")
+                return "degraded"
+            c.execute("update outbox set attempts = ?, next_try_at = ? where id = ?",
+                      (tries, now + BACKOFF[min(tries, len(BACKOFF)) - 1], outbox_id))
+            return "retry"
+
+    def degrade(self, outbox_id, reason):
+        """Send this item as text only (the video cannot go): the same buttons, the key, title, series, slot and the video's
+        path on the server, plus a notice that delivery degraded."""
+        with self._tx() as c:
+            row = dict(c.execute("select * from outbox where id = ?", (outbox_id,)).fetchone())
+            if row["video_path"] and row["video_sent_at"] is None:
+                return self._degrade(c, row, reason)
+
+    def _degrade(self, c, row, reason):
+        req = c.execute("select * from requests where id = ?", (row["request_id"],)).fetchone()
+        path = row["video_path"]
+        where = f"\n\n⚠️ El video no se pudo enviar por Telegram ({reason}). Está en el servidor: {path}"
+        if req is not None:
+            where += f"\nClave: {req['key']}"
+        c.execute("update outbox set text = ?, video_path = null, degraded = 1, attempts = 0, next_try_at = 0 where id = ?",
+                  (row["text"] + where, row["id"]))
+        self._degraded_text = row["text"] + where
+        title = (req["title"] if req is not None else None) or "reel"
+        c.execute("insert into outbox (request_id, kind, text, buttons, video_path, created_at) values (?,?,?,?,?,?)",
+                  (row["request_id"], "notice", f"⚠️ La entrega de «{title}» se degradó a solo texto: {reason}. El video está en {path}.",
+                   "[]", None, self.clock()))
+        return row["text"] + where
 
     # -- decisions ----------------------------------------------------------------------------------------------------
     def handle_callback(self, data, user_id, chat_id, update_id):
@@ -338,6 +422,7 @@ class Store:
             req = c.execute("select * from requests where key = ? order by id desc limit 1", (key,)).fetchone()
             if req is None or req["status"] != "expired":
                 raise ApprovalError("only an expired request can be asked again")
+            self._check_slot(float(slot))
             video_sha = sha256_file(req["video_path"])
             return self._insert(c, key, req["video_path"], video_sha, req["caption"], sha256_text(req["caption"]), req["title"],
                                 req["series"], req["duration_s"], float(slot))

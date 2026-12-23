@@ -51,17 +51,22 @@ class Query:
 class Bot:
     def __init__(self):
         self.sent, self.fail = [], False
+        self.fail_video = self.fail_message = False
+        self.edited = []
         self.n = 100
 
+    async def edit_message_reply_markup(self, chat_id=None, message_id=None, reply_markup=None, **kw):
+        self.edited.append((chat_id, message_id, reply_markup))
+
     async def send_video(self, chat_id, video, caption=None, supports_streaming=None, **kw):
-        if self.fail:
+        if self.fail or self.fail_video:
             raise RuntimeError("telegram is down")
         self.n += 1
         self.sent.append(("video", chat_id, caption, supports_streaming, getattr(video, "name", None)))
         return SimpleNamespace(message_id=self.n)
 
     async def send_message(self, chat_id, text, reply_markup=None, **kw):
-        if self.fail:
+        if self.fail or self.fail_message:
             raise RuntimeError("telegram is down")
         self.n += 1
         buttons = [b.callback_data for row in (reply_markup.inline_keyboard if reply_markup else []) for b in row]
@@ -217,8 +222,10 @@ class Delivery(Base):
     def test_it_is_marked_sent_only_after_telegram_accepted_it(self):
         self.bot.fail = True
         run(plugin.deliver(self.bot, self.store))
+        self.clock.now = T0 + 61     # past the first backoff it is due again
         self.assertEqual(len(self.store.pending_outbox()), 1)
         self.bot.fail = False
+        self.clock.now = T0 + 61     # the first backoff
         run(plugin.deliver(self.bot, self.store))
         self.assertEqual(self.store.pending_outbox(), [])
         self.assertEqual(self.store.latest("k")["message_id"], 102)
@@ -262,6 +269,102 @@ class Delivery(Base):
         again = ra.Store(Path(self.tmp.name) / "a.db", Path(self.tmp.name) / "k", approver_id=OWNER, clock=self.clock)
         run(plugin.deliver(self.bot, again))
         self.assertEqual([s[0] for s in self.bot.sent], ["video", "message"])
+
+
+class Backoff(Base):
+    """A delivery that keeps failing is retried with backoff, never uploads the video twice, and degrades to text."""
+
+    def videos(self):
+        return [s for s in self.bot.sent if s[0] == "video"]
+
+    def messages(self):
+        return [s for s in self.bot.sent if s[0] == "message"]
+
+    def test_a_failing_video_waits_1_5_15_minutes_between_tries(self):
+        self.bot.fail_video = True
+        attempts = []
+        orig = self.bot.send_video
+
+        async def counting(*a, **k):
+            attempts.append(self.clock.now)
+            return await orig(*a, **k)
+        self.bot.send_video = counting
+        for step in (0, 30, 61, 100, 361, 1000, 1260):
+            self.clock.now = T0 + step
+            run(plugin.deliver(self.bot, self.store))
+        self.assertEqual([round(t - T0) for t in attempts], [0, 61, 361])
+
+    def test_after_five_failed_tries_it_degrades_to_text_with_the_path_and_the_three_buttons(self):
+        self.bot.fail_video = True
+        for i in range(30):
+            self.clock.now = T0 + i * 20 * 60
+            run(plugin.deliver(self.bot, self.store))
+        self.assertEqual(self.videos(), [])
+        msgs = self.messages()
+        request = [m for m in msgs if len(m[3]) == 3]
+        self.assertEqual(len(request), 1)
+        for part in ("La puerta", "El mundo", "UTC", str(self.video)):
+            self.assertIn(part, request[0][2])
+        self.assertTrue(any("se degradó" in m[2] for m in msgs if not m[3]))
+        self.assertEqual(self.store.pending_outbox(), [])
+
+    def test_a_video_over_the_telegram_bot_limit_is_not_uploaded_at_all(self):
+        big = Path(self.tmp.name) / "big.mp4"
+        with open(big, "wb") as f:
+            f.truncate(51 * 1024 * 1024)
+        self.store.create_request(key="big", video_path=big, caption="c", title="Grande", series="S", duration_s=5.0, slot=SLOT, qc_ok=True)
+        run(plugin.deliver(self.bot, self.store))
+        self.assertTrue(all(v[4] != str(big) for v in self.videos()))
+        degraded = [m for m in self.messages() if str(big) in m[2]]
+        self.assertEqual(len(degraded), 1)
+        self.assertEqual(len(degraded[0][3]), 3)
+
+    def test_when_the_video_went_and_the_message_failed_the_video_is_not_sent_again(self):
+        self.bot.fail_message = True
+        for i in range(4):
+            self.clock.now = T0 + i * 20 * 60
+            run(plugin.deliver(self.bot, self.store))
+        self.assertEqual(len(self.videos()), 1)
+        self.bot.fail_message = False
+        self.clock.now = T0 + 5 * 3600
+        run(plugin.deliver(self.bot, self.store))
+        self.assertEqual(len(self.videos()), 1)
+        self.assertEqual(len(self.messages()), 1)
+        self.assertEqual(self.store.pending_outbox(), [])
+
+    def test_an_item_waiting_for_its_backoff_is_not_pending(self):
+        self.bot.fail = True
+        run(plugin.deliver(self.bot, self.store))
+        self.assertEqual(self.store.pending_outbox(), [])
+        self.clock.now = T0 + 61
+        self.assertEqual(len(self.store.pending_outbox()), 1)
+
+
+class Retired(Base):
+    def test_the_keyboard_of_the_original_message_is_removed_when_the_request_is_retired(self):
+        run(plugin.deliver(self.bot, self.store))
+        self.bot.sent.clear()
+        self.store.create_request(key="k", video_path=self.video, caption="Nueva", title="La puerta", series="El mundo",
+                                  duration_s=54.0, slot=SLOT, qc_ok=True)
+        run(plugin.deliver(self.bot, self.store))
+        self.assertEqual([(c, m) for c, m, _ in self.bot.edited], [(OWNER, 102)])
+        self.assertIsNone(self.bot.edited[0][2])
+
+    def test_an_expiry_also_edits_the_keyboard_away(self):
+        run(plugin.deliver(self.bot, self.store))
+        self.clock.now = T0 + 8 * 24 * HOUR
+        run(plugin.tick_once(self.bot, self.store))
+        self.assertEqual([m for _, m, _ in self.bot.edited], [102])
+
+    def test_a_failing_edit_does_not_block_the_delivery(self):
+        run(plugin.deliver(self.bot, self.store))
+
+        async def boom(**kw):
+            raise RuntimeError("message gone")
+        self.bot.edit_message_reply_markup = boom
+        self.clock.now = T0 + 8 * 24 * HOUR
+        run(plugin.tick_once(self.bot, self.store))
+        self.assertEqual(self.store.pending_outbox(), [])
 
 
 class Registration(unittest.TestCase):

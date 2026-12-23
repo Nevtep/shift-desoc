@@ -101,7 +101,7 @@ class Cli(unittest.TestCase):
         self.assertIn("expired", err)
         later = T0 + 8 * 86400
         run(["tick"], self.env, now=later)
-        rc, out, _ = run(["renew", "--key", "reel:2026-12-28", "--slot", "2026-12-30T16:00:00-03:00"], self.env, now=later)
+        rc, out, _ = run(["renew", "--key", "reel:2026-12-28", "--slot", "2027-01-07T16:00:00-03:00"], self.env, now=later)
         self.assertEqual(rc, 0, out)
         self.assertEqual(json.loads(out)["version"], 2)
 

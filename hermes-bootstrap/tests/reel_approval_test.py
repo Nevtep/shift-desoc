@@ -407,7 +407,7 @@ class Expiry(Base):
 
     def test_validity_is_configurable(self):
         s = ra.Store(self.db, self.keyfile, approver_id=OWNER, clock=self.clock, days=2, next_slot=lambda n: n + HOUR)
-        req = self.make(store=s)
+        req = self.make(store=s, slot=T0 + 1 * DAY)
         self.clock.now = T0 + 2 * DAY + 1
         s.tick()
         self.assertEqual(s.get(req["id"])["status"], "expired")
@@ -513,6 +513,54 @@ class Slot(Base):
         notes = [o for o in self.store.pending_outbox() if o["kind"] == "notice"]
         self.assertEqual(notes[0]["text"], "✅ Publicado")
         self.assertEqual(notes[0]["buttons"], [])
+
+
+class SlotPolicy(Base):
+    def test_a_slot_in_the_past_is_refused_with_a_clear_error(self):
+        with self.assertRaises(ra.ApprovalError) as cm:
+            self.make(slot=T0 - HOUR)
+        self.assertIn("slot", str(cm.exception))
+
+    def test_a_slot_after_the_approval_expiry_is_refused(self):
+        with self.assertRaises(ra.ApprovalError) as cm:
+            self.make(slot=T0 + 8 * DAY)
+        self.assertIn("expir", str(cm.exception))
+
+    def test_renew_checks_the_slot_the_same_way(self):
+        req = self.make()
+        self.clock.now = T0 + 8 * DAY
+        self.store.tick()
+        with self.assertRaises(ra.ApprovalError):
+            self.store.renew(KEY, T0 + DAY)            # in the past
+        with self.assertRaises(ra.ApprovalError):
+            self.store.renew(KEY, T0 + 20 * DAY)       # after the new expiry
+        self.assertEqual(self.store.renew(KEY, T0 + 9 * DAY)["status"], "pending")
+
+    def test_the_cli_slot_helper_refuses_the_past_and_a_missing_zone(self):
+        with self.assertRaises(ra.ApprovalError):
+            ra._slot("2026-12-28T16:00:00")
+
+    def test_the_production_policy_is_the_next_mon_wed_fri_at_16_cordoba_after_three_hours(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("America/Argentina/Cordoba")
+        cases = [("2026-12-23 09:00", "2026-12-23 16:00"),     # Wednesday morning: today 16:00 is after now+3h
+                 ("2026-12-23 14:00", "2026-12-25 16:00"),     # Wednesday 14:00: 16:00 is inside 3 h, next is Friday
+                 ("2026-12-23 13:00", "2026-12-25 16:00"),     # exactly 3 h before is not strictly after
+                 ("2026-12-25 17:00", "2026-12-28 16:00"),     # Friday evening: Monday
+                 ("2026-12-26 10:00", "2026-12-28 16:00"),     # Saturday: Monday
+                 ("2026-12-28 12:59", "2026-12-28 16:00"),
+                 ("2026-12-28 13:00", "2026-12-30 16:00"),
+                 ("2026-12-30 20:00", "2027-01-01 16:00")]
+        for now, want in cases:
+            n = datetime.fromisoformat(now).replace(tzinfo=tz).timestamp()
+            got = datetime.fromtimestamp(ra.next_slot_policy(n), tz)
+            expected = datetime.fromisoformat(want).replace(tzinfo=tz)
+            self.assertEqual(got, expected, (now, want))
+
+    def test_a_store_built_for_production_uses_that_policy_by_default(self):
+        s = ra.Store(self.dir / "d.db", self.dir / "d.key", approver_id=OWNER, clock=self.clock)
+        self.assertIs(s.next_slot, ra.next_slot_policy)
 
 
 class SealKey(Base):

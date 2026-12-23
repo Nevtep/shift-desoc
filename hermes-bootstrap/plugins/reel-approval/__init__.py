@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 CALLBACK_PATTERN = r"^rv:"
 TICK_SECONDS = 60
 DEFAULT_DIR = "/opt/data/instagram-publish"
+TELEGRAM_VIDEO_LIMIT = 50 * 1024 * 1024
 
 
 def _script_path():
@@ -88,21 +89,37 @@ async def on_text(update, context, store):
 
 
 async def deliver(bot, store):
+    """Each outbox item is tried with backoff (the store keeps the counter); the video and the message are marked sent
+    separately so a failed message never uploads the video again; an item whose video cannot go degrades to text."""
     chat = store.approver_id
     for item in store.pending_outbox():
-        message_id = None
+        if item["kind"] in ("superseded", "expired") and item.get("request_message_id") and not item.get("edit_done"):
+            try:
+                await bot.edit_message_reply_markup(chat_id=chat, message_id=item["request_message_id"], reply_markup=None)
+            except Exception:   # the message may be gone or already edited; the store refuses the stale button anyway
+                logger.debug("could not remove the keyboard of a retired request", exc_info=True)
+            store.mark_edit_done(item["id"])
         try:
-            if item["video_path"]:
+            if item["video_path"] and not item["video_sent"]:
                 try:
+                    size = os.path.getsize(item["video_path"])
+                except OSError:
+                    size = None
+                if size is None:
+                    item = dict(item, text=item["text"] + "\n\n⚠️ no pude adjuntar el video; está guardado en el servidor.", buttons=[])
+                elif size > TELEGRAM_VIDEO_LIMIT:
+                    text = store.degrade(item["id"], "el video pesa más que el límite de 50 MB de Telegram")
+                    item = dict(item, text=text)
+                else:
                     with open(item["video_path"], "rb") as video:
                         await bot.send_video(chat, video=video, caption=_short(item["text"]), supports_streaming=True)
-                except OSError:
-                    item = dict(item, text=item["text"] + "\n\n⚠️ no pude adjuntar el video; está guardado en el servidor.", buttons=[])
+                    store.mark_video_sent(item["id"])
             markup = Keyboard([item["buttons"]]) if item["buttons"] else None
             sent = await bot.send_message(chat, item["text"], reply_markup=markup)
             message_id = getattr(sent, "message_id", None)
         except Exception as exc:
             logger.warning("reel approval message %s not delivered: %s", item["id"], type(exc).__name__)
+            store.delivery_failed(item["id"])
             continue
         store.mark_sent(item["id"], message_id)
 
