@@ -1,0 +1,57 @@
+# Hermes owner gate
+
+Mycelia works alone except for four kinds of action, which need one tap of the owner on Telegram. Fixed rules decide, not a model, so the agent cannot approve itself.
+
+| Kind | Examples that ask |
+| --- | --- |
+| Destructive | recursive delete outside temporary or build folders, force push, deleting a remote branch, `git reset --hard`, `git branch -D`, `DROP TABLE` |
+| Secrets | reading or copying `.env` files, keys and login files, printing the environment or a secret variable, server credentials |
+| Infrastructure | any `aws`, `terraform`, `railway` or `vercel` command that changes something, merging a PR, pushing to `main` or `testnet`, deploy scripts, live contract transactions |
+| Privileges | `sudo`, files open to everyone, the configuration and plugins of Hermes, the versioned automation scripts |
+
+## What happens
+
+1. The call is refused at once. Nothing waits, so the conversation goes on with whatever does not depend on it.
+2. The owner gets a card with sound, the whole action (secrets hidden) and two buttons. It is valid for 2 hours.
+3. After "Permitir una vez" the session is told, and that exact call can run once within 30 minutes. A different command, folder or session needs another request.
+
+A scheduled job has nobody to ask: it is refused without a card and must finish the rest and report it. Up to 5 requests can be open in a chat. An action over 3000 characters is refused, because the owner could not review it whole. A restart forgets open requests.
+
+`yolo`, `approvals.mode: off`, the permanent approvals and the `smart` guardian do not skip the gate. They still act on their own afterwards, so an allowed command can get a second question from Hermes.
+
+## What runs without asking
+
+Reading, tests, normal commits and pushes to a feature branch, PRs and comments, read-only cloud commands, and the versioned automations: `/opt/data/scripts/shift-*`, the reel scripts, and everything the image ships. Those run by exact path, not by name, and changing one of them asks. The reel publisher (SHI-373) keeps its own approval per reel; its approval store and key are protected here.
+
+Any other script is read when a command runs it, so moving a protected command into a file does not hide it.
+
+## Limits
+
+This stops mistakes and injected instructions. It is not a sandbox:
+
+- The agent and the gateway are the same system user. Code written to deceive (a command built from pieces, a compiled program) can get past the rules. Only a separate user would close that.
+- The plugin files belong to root, but `plugins.disabled` in `config.yaml` and a plugin with the same name under `/opt/data/plugins` could replace it. Changing either asks the owner; `doctor.sh` fails if the gate stops refusing.
+- Tests under `hermes-bootstrap/**/tests` and `infra/**/tests` are not read, because they build fake secrets.
+- Tools of connected services (Linear, Escarlet) are not covered. Publishing keeps the rules of each job.
+- A normal Hermes question, outside these four kinds, still holds its conversation until it is answered or `approvals.timeout` passes.
+
+## Permanent approvals for running code
+
+The server keeps five: `execute_code`, `-e/-c` flags, script here-documents, `bash -c`, and `chmod +x` followed by running the file. The policy:
+
+- **Keep them, only together with this gate.** Scheduled jobs depend on them: 125 of their commands match one of those patterns, and 2 were blocked. The gate reads the code inside each of them.
+- **Never make permanent** an approval for a destructive, secret, infrastructure or privilege action.
+- **`execute_code` stays blocked in scheduled jobs**, as Hermes does today. Terminal Python covers that work.
+- Turn a snippet that a job repeats into a versioned, tested script.
+
+## Install, check, undo
+
+The image installs it (`docker/Dockerfile.hermes`) and it loads by itself in every profile. It takes effect when the container is recreated from the new image.
+
+```bash
+docker exec shift-hermes bash /opt/shift-hermes/scripts/doctor.sh
+```
+
+`PASS owner-gate` means that a protected call was refused and an ordinary one passed. To undo it, the owner adds `shift-owner-gate` to `plugins.disabled` in `/opt/data/config.yaml` and restarts the gateway.
+
+Tests: `bash hermes-bootstrap/tests/owner-gate.test.sh`. It also runs the gate inside the pinned Hermes image when Docker has it; run it after every Hermes upgrade.
