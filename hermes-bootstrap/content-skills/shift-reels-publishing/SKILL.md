@@ -47,7 +47,7 @@ Publishing order, stop at the first step that fails and record the exact error:
 1. Make sure the post has a `video` variant that is `approved` with the uploaded asset.
 2. Try `publication.validate`, then `publication.schedule` (or `publication.publish`) for channel `instagram_reel` through the provider Escarlet offers (`publication.destination.list`, `publication.route`). Use `scheduledAt` 19:00 Cordoba converted to UTC and an idempotency key `reel:<yyyy-mm-dd>:instagram_reel:<series-slug>`.
 3. If the route is `human_required` or the tool token lacks permission, do NOT retry with other arguments and do NOT invent a workaround: set the state `needs_human`, keep the reel approved and send the owner the post link with the blocker.
-4. After publishing or scheduling, read `publication.status.get` and `content.post.get`; mark `published` only when Escarlet says so, and store the identifier and permalink if returned.
+4. After publishing or scheduling, read `publication.status.get` and `content.post.get`; mark `published` only as `shift-social-content` step 5 says (content.post.get says published for the channel and, for Instagram, the adapter `shift-instagram-meta.py media` lists it); otherwise `scheduled`. Store the identifier and permalink if returned.
 
 Known blockers (audit 2026-12-20): the reel route is `instagram_reel` through `buffer` with `approval.policy: human_required`, and the tools `publication.prepare/schedule/publish` are not granted to the job's token. Until the owner changes that in Escarlet (or provides Meta credentials for a complementary integration), reels stay `needs_human`.
 
