@@ -276,6 +276,35 @@ fi
 mkdir -p "$HERMES_HOME/scripts" "$HERMES_HOME/shift" "$HERMES_HOME/cache/shift"
 install -m 0755 "$BOOTSTRAP"/scripts/shift-*.sh "$HERMES_HOME/scripts/"
 
+# Reel approval on Telegram (SHI-373): the plugin only moves messages; it stays inactive until SHIFT_REEL_APPROVER_ID is set
+# and does nothing about publishing. Refreshed on every boot, enabled once (idempotent).
+# Every step is guarded so a failure warns and leaves the previous plugin in place; the boot never stops here.
+install_reel_approval_plugin() {
+  local dest="$HERMES_HOME/plugins/reel-approval" stage="" old=""
+  mkdir -p "$HERMES_HOME/plugins" || { echo "WARN: could not create $HERMES_HOME/plugins; the reel-approval plugin was not refreshed" >&2; return 0; }
+  stage="$(mktemp -d "$HERMES_HOME/plugins/.reel-approval.new.XXXXXX")" \
+    || { echo "WARN: could not create a staging directory for the reel-approval plugin" >&2; return 0; }
+  if ! cp -r "$BOOTSTRAP/plugins/reel-approval/." "$stage/"; then
+    echo "WARN: could not copy the reel-approval plugin; the previous one stays" >&2
+    rm -rf "$stage" || true
+    return 0
+  fi
+  old="$HERMES_HOME/plugins/.reel-approval.old.$$"
+  if [ -e "$dest" ]; then
+    mv "$dest" "$old" || { echo "WARN: could not move the previous reel-approval plugin aside; it stays" >&2; rm -rf "$stage" || true; return 0; }
+  fi
+  if mv "$stage" "$dest"; then
+    rm -rf "$old" || echo "WARN: could not remove $old" >&2
+  else
+    echo "WARN: could not put the new reel-approval plugin in place; restoring the previous one" >&2
+    if [ -e "$old" ]; then mv "$old" "$dest" || echo "WARN: could not restore the previous reel-approval plugin" >&2; fi
+    rm -rf "$stage" || true
+    return 0
+  fi
+  hermes plugins enable reel-approval </dev/null || echo "WARN: could not enable the reel-approval plugin" >&2
+}
+install_reel_approval_plugin || echo "WARN: the reel-approval plugin install step failed" >&2
+
 # Local voice stack (Piper TTS + faster-whisper STT pin). Idempotent, runs on
 # every boot so fresh volumes and image upgrades converge; it warns instead of
 # failing, since voice must never block a boot.
