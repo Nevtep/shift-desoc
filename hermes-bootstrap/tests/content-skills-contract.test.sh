@@ -72,7 +72,7 @@ for name in shift-reels-publishing shift-reels-series; do
   check "$name does not allow reels without per-reel approval (SHI-373)" bash -c "! grep -qi 'without per-reel approval' '$CONTENT/$name/SKILL.md'"
 done
 check "the publishing skill says only shift-instagram-publish.py publishes reels (SHI-373)" grep -q 'Reels are published only by shift-instagram-publish.py' "$CONTENT/shift-reels-publishing/SKILL.md"
-check "the Escarlet publishing order is marked superseded (SHI-373)" grep -q 'Superseded by SHI-373:' "$CONTENT/shift-reels-publishing/SKILL.md"
+check "the reels skills describe only the approval flow, no Escarlet publication (SHI-373)" python3 -m unittest "$ROOT/hermes-bootstrap/tests/reels_skills_contract_test.py"
 check "the reels series no longer asks Escarlet to schedule 19:00 (SHI-373)" bash -c "! grep -q 'ask Escarlet to schedule 19:00' '$CONTENT/shift-reels-series/SKILL.md'"
 
 echo

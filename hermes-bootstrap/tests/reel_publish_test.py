@@ -804,6 +804,59 @@ class Readback(Base):
         self.assertEqual(e.meta.count("publish"), 1)
 
 
+class FlagOffReadback(Base):
+    """META_PUBLISH_ENABLED only gates NEW writes to Meta. A reel already published is read back and registered anyway."""
+
+    def posts_sent(self, e):
+        return [c for c in e.meta.calls if c["method"] == "POST"]
+
+    def test_with_the_flag_off_a_published_unverified_reel_is_read_back_registered_and_noticed_once(self):
+        e = Env(self)
+        e.approve()
+        e.meta.script["readback"] = [(500, {"error": {"message": "down"}})]
+        e.pub.advance(e.row())
+        self.assertEqual(e.meta.count("publish"), 1)
+        before = len(self.posts_sent(e))
+        off = Env.make_pub(e)
+        off.enabled = False
+        self.assertEqual([r["key"] for off_row in [off.unfinished()] for r in off_row], [KEY])
+        out = off.advance(off.unfinished()[0])
+        self.assertEqual(out["state"], "published")
+        self.assertTrue(out["verified"])
+        self.assertEqual(off.advance(off.unfinished()[0]) if off.unfinished() else {"state": "done"}, {"state": "done"})
+        self.assertEqual(list(an.load_store(str(e.analytics))["posts"]), ["media1"])
+        self.assertEqual(len(e.events("verified")), 1)
+        self.assertEqual(len(e.events("registered")), 1)
+        notes = [o["text"] for o in e.store.pending_outbox() if o["kind"] == "notice"]
+        self.assertEqual(len(notes), 2)
+        self.assertEqual(len(self.posts_sent(e)), before)
+        self.assertEqual(e.meta.count("publish"), 1)
+        self.assertEqual(e.meta.count("upload"), 1)
+
+    def test_with_the_flag_off_a_new_reel_still_sends_nothing(self):
+        e = Env(self, enabled=False)
+        e.approve()
+        out = e.pub.advance(e.row())
+        self.assertEqual(out["state"], "refused")
+        self.assertEqual(self.posts_sent(e), [])
+        self.assertEqual(e.meta.calls, [])
+
+    def test_the_cli_with_the_flag_off_still_completes_a_published_reel(self):
+        e = Env(self)
+        e.approve()
+        e.meta.script["readback"] = [(500, {"error": {"message": "down"}})]
+        e.pub.advance(e.row())
+        env = {"HERMES_HOME": str(e.dir), "SHIFT_DATA_DIR": str(e.dir), "META_ACCESS_TOKEN": TOKEN, "META_APP_ID": "111",
+               "META_APP_SECRET": APP_SECRET, "SHIFT_REEL_APPROVER_ID": str(OWNER), "SHIFT_ANALYTICS_STORE": str(e.analytics),
+               "SHIFT_REEL_ALLOWED_DIRS": str(e.dir)}
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            ip.main(["advance"], environ=env, transport=e.meta, clock=e.clock)
+        self.assertEqual(list(an.load_store(str(e.analytics))["posts"]), ["media1"])
+        self.assertEqual(e.meta.count("publish"), 1)
+        self.assertEqual([c for c in e.meta.calls if c["method"] == "POST"].__len__(), 3)
+
+
+
 class Revocation(Base):
     """The approval must still stand at the last moment before media_publish, and a withdrawn one sends nothing."""
 

@@ -435,10 +435,10 @@ class Publisher:
             return {"state": st.terminal["state"], "detail": st.terminal.get("detail", "")}
         if st.published and st.verified and st.registered and st.notified:
             return {"state": "done", "media_id": st.published["media_id"], "permalink": st.published.get("permalink")}
+        if st.published:    # read-only GETs and a local write: allowed with the flag off, it only gates new writes to Meta
+            return self._complete(row, ver, st)
         if not self.enabled:
             raise Stop("refused", "META_PUBLISH_ENABLED is not true; nothing was sent")
-        if st.published:
-            return self._complete(row, ver, st)
         if st.attempts:    # media_publish was sent (or was about to be) and its outcome is not recorded: watch, never resend
             self._account = self._account_id()
             return self._decide_unknown(row, ver, st)
@@ -765,8 +765,7 @@ def main(argv, environ=None, transport=_http, clock=time.time):
             print(key, ver[:8], last)
         return 0
     if args.cmd == "advance" and not enabled_from(environ):
-        print("refused: META_PUBLISH_ENABLED is not true; nothing was sent", file=sys.stderr)
-        return 3
+        print("META_PUBLISH_ENABLED is not true: no new reel is sent; reels already published are still read back", file=sys.stderr)
     settings = ig._settings(environ)
     token = settings.get("META_ACCESS_TOKEN")
     if not token:

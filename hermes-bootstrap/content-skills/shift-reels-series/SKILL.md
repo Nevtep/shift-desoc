@@ -55,7 +55,7 @@ Narrated reels need the engine flag (PR for SHI-365), story mode with the logo c
 - Pacing and pauses come only from the text (commas, full stops, `...`), one sentence per line as in the approved sample. Never change speed, pitch or pauses of the audio; the video adapts to the narration. A new voice configuration needs its own id and the owner's approval before it replaces `narrative-D`.
 - Any voice error, a provider other than Qwen3 narrative-D, a failed audio check or a missing logo ends as `needs_human` with the exact error from `narration.json` or `logo_check.json`. Never render that reel with another voice, with Piper or silent, and never reconcile by hand.
 - Not available (flag, provider or story mode missing): render with subtitles and on-screen text only, and say so in the report. Do not improvise a voice.
-- A narrated reel is not published until the owner approves the narrated test reel. Until he says so, narrated renders stay `needs_human` after approval in Escarlet.
+- A narrated reel is not published until the owner approves the narrated test reel. Until he says so, narrated renders stay `needs_human`: do not call `shift-reel-approval.py request` for them.
 
 ### Approved voice and quality gate (owner, 2026-12-21)
 
@@ -75,15 +75,17 @@ Narrated reels need the engine flag (PR for SHI-365), story mode with the logo c
 
 ## Profile grid (Carlos)
 
-Carlos does not want reels on the profile grid. Before scheduling, the route must expose a confirmed field that publishes with `share_to_feed` false. If it does not (today it is not confirmed), do not schedule: set `needs_human`, keep the reel approved and report that exact reason. When the owner confirms the field, record its name here with the date.
+Carlos does not want reels on the profile grid. The publisher sends `share_to_feed=false`, which Meta documents as a request that does not determine where the reel appears; the owner confirmation reports what Meta read back. Report that result; do not change this rule without the owner.
 
-## Idempotency and states
+## Approval, publishing and states
 
-- One reel per calendar date. Key: `reel:<yyyy-mm-dd>:instagram_reel:<series-slug>`. Image carousels and X use their own keys; a retry of one channel never reuses another's key.
-- Before ANY retry read the post (`content.post.get`) and `publication.status.get`. Retry only the operation that failed. Never launch a second render for a date that already has an approved video.
+- One reel per calendar date. Key: `reel:<yyyy-mm-dd>:<series-slug>`. Image carousels and X use their own keys.
+- Flow: render and QC (steps in `shift-reels-publishing`), then `python3 /opt/shift-hermes/bootstrap/scripts/shift-reel-approval.py request --key <key> --video <reel.mp4> --caption-file <caption.txt> --title <title> --series <series> --duration <s> --slot <ISO with zone, 19:00 America/Argentina/Cordoba> --qc-ok`. The owner decides on Telegram.
+- Each run starts with `python3 /opt/shift-hermes/bootstrap/scripts/shift-reel-approval.py changes`. If the owner asked for changes, regenerate a new version and call `request` again with the same key. Never launch a second render for a date that has an approved version.
+- `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py advance` publishes at the slot, only with `META_PUBLISH_ENABLED=true`. The agent never publishes or schedules a reel through Escarlet and never marks it published itself: the publisher's ledger and its Telegram confirmation are the record.
 - Lock: write `/opt/data/social-state/reels/<yyyy-mm-dd>.lock` (contains the run id) before rendering; if it exists and is younger than 3 hours, stop and report "already running".
-- State file `/opt/data/social-state/reels/<yyyy-mm-dd>.json` with one state: `generated`, `approved`, `scheduled`, `published`, `failed`, `needs_human`. Report exactly that state, never a softer one.
-- Record the Instagram identifier and permalink when they exist; otherwise write "no disponible", never a guess.
+- State file `/opt/data/social-state/reels/<yyyy-mm-dd>.json` with one state: `requested` (waiting for the owner), `approved`, `published`, `needs_human`. `published` only when the ledger or confirmation says so. Report exactly that state, never a softer one.
+- Record the Instagram identifier and permalink from the confirmation; otherwise write "no disponible", never a guess.
 
 ## Never
 
