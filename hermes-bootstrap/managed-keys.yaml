@@ -47,6 +47,12 @@ image_gen:
 cron:
   max_parallel_jobs: 1
 
+# The owner gate tells the conversation when the owner answers a request (docs/hermes-owner-gate.md).
+plugins:
+  entries:
+    shift-owner-gate:
+      allow_gateway_injection: true
+
 # Hermes memory is shared by every job and injected into every session. Per-PR
 # lessons live in Engram (shift-post-merge-learning); this budget only has to
 # hold runtime facts plus the content jobs' state, which overflowed 2200 chars.
