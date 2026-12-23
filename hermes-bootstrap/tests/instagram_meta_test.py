@@ -911,6 +911,19 @@ class MatchWithoutPermalink(unittest.TestCase):
         self.assertEqual(s["posts"]["e1:instagram"]["caption_start"], "Cripto sin miedo, lección 2.")
         self.assertIsNone(s["posts"]["e1:x"]["caption_start"])
 
+    def test_a_permalink_claimed_with_a_query_string_is_not_bound_again(self):
+        for suffix in ("?utm=1", "?igsh=abc", "#frag"):
+            s = caption_store()
+            an.add_post(s, {"id": "c:instagram", "format": "carousel", "series": "Otra", "published_at": "2026-12-22T12:24:00Z",
+                            "url": f"https://www.instagram.com/p/M9/{suffix}"})
+            report, _ = self.run_track(s, [REAL], now="2026-12-23T13:00:00+00:00")
+            self.assertIsNone(s["posts"]["e1:instagram"].get("url"), suffix)
+
+    def test_a_post_stored_with_a_query_string_url_is_still_read(self):
+        s = caption_store(url="https://www.instagram.com/p/M9/?utm=1")
+        report, _ = self.run_track(s, [REAL], now="2026-12-23T13:00:00+00:00")
+        self.assertIn(("e1:instagram", "24h"), report["recorded"])
+
 
 class LateReads(unittest.TestCase):
     def test_taken_at_is_the_real_read_time_and_an_on_time_read_is_not_late(self):
@@ -991,6 +1004,48 @@ class LinkCommand(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIsNone(s["posts"]["e1:x"]["url"])
 
+    def test_link_refuses_to_rebind_a_post_that_already_has_a_different_url(self):
+        s = caption_store(caption_start=None, url="https://www.instagram.com/p/OLD/")
+        rc, _, err, _, s2 = self.link(["--post", self.KEY, "--media-id", "M9"], store=s)
+        self.assertEqual(rc, 1)
+        self.assertIn("el post ya está vinculado a https://www.instagram.com/p/OLD/; no se reasigna", err)
+        self.assertEqual(s2["posts"][self.KEY]["url"], "https://www.instagram.com/p/OLD/")
+
+    def test_link_refuses_a_post_that_already_has_a_snapshot(self):
+        s = caption_store(caption_start=None)
+        s["posts"][self.KEY]["snapshots"]["24h"] = {"taken_at": "2026-12-23T13:00:00Z", "metrics": {}}
+        rc, _, err, _, s2 = self.link(["--post", self.KEY, "--media-id", "M9"], store=s)
+        self.assertEqual(rc, 1)
+        self.assertIn("snapshot", err)
+        self.assertIsNone(s2["posts"][self.KEY]["url"])
+
+    def test_an_identical_link_rerun_is_idempotent_even_with_a_snapshot_and_a_tracking_suffix(self):
+        s = caption_store(caption_start=None, url="https://www.instagram.com/p/M9/?igsh=abc")
+        s["posts"][self.KEY]["snapshots"]["24h"] = {"taken_at": "2026-12-23T13:00:00Z", "metrics": {}}
+        rc, _, err, _, s2 = self.link(["--post", self.KEY, "--media-id", "M9"], store=s)
+        self.assertEqual(rc, 0, err)
+
+    def test_link_refuses_a_known_format_mismatch_both_ways(self):
+        reel = dict(REAL, media_product_type="REELS")
+        rc, _, err, _, s = self.link(["--post", self.KEY, "--media-id", "M9"], rows=[reel])
+        self.assertEqual(rc, 1)
+        self.assertIn("formato", err)
+        self.assertIsNone(s["posts"][self.KEY]["url"])
+        st = caption_store(caption_start=None, format="reel")
+        rc, _, err, _, s = self.link(["--post", self.KEY, "--media-id", "M9"], store=st)
+        self.assertEqual(rc, 1)
+        self.assertIn("formato", err)
+        self.assertIsNone(s["posts"][self.KEY]["url"])
+
+    def test_link_duplicate_check_ignores_query_fragment_scheme_host_case_and_slash(self):
+        s = caption_store(caption_start=None)
+        an.add_post(s, {"id": "o:instagram", "format": "carousel", "series": "S", "published_at": "2026-12-22T12:24:00Z",
+                        "url": "http://WWW.Instagram.com/p/M9/?utm=1#x"})
+        rc, _, err, _, s2 = self.link(["--post", self.KEY, "--media-id", "M9"], store=s)
+        self.assertEqual(rc, 1)
+        self.assertIn("o:instagram", err)
+        self.assertIsNone(s2["posts"][self.KEY]["url"])
+
 
 class TestClock(unittest.TestCase):
     def test_track_now_is_refused_without_the_test_clock_variable(self):
@@ -1049,6 +1104,13 @@ class CronAndSkill(unittest.TestCase):
                 self.assertIn(part, text, part)
         self.assertNotIn("or the series name", docs)
         self.assertNotIn("más de 6", self.skill())
+
+    def test_the_skill_registers_posts_only_once_publication_is_confirmed(self):
+        text = self.skill()
+        self.assertNotIn("at the moment you publish it", text)
+        for part in ("only once its publication is confirmed", "scheduled"):
+            self.assertIn(part, text, part)
+        self.assertNotIn("at the moment you publish", self.prompt())
 
     def test_the_cron_prompt_is_versioned_and_runs_check_then_track_then_due(self):
         text = self.prompt()

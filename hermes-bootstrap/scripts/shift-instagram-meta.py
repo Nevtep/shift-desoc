@@ -259,6 +259,15 @@ def _norm(text):
     return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
 
+def _canon(url):
+    """Permalink identity: https, lowercase host, no query string, no fragment, no trailing slash."""
+    text = str(url or "").strip()
+    if not text:
+        return ""
+    parts = urllib.parse.urlsplit(text if "//" in text else "//" + text)
+    return "https://" + parts.netloc.lower() + parts.path.rstrip("/")
+
+
 def _format_fits(post, item):
     """False only when the store format is known and Meta says the media is of another kind."""
     fmt = str(post.get("format") or "").lower()
@@ -281,7 +290,7 @@ def _candidates(an, post, media, claimed):
     key = raw[:MATCH_CHARS]
     found, wrong_format = [], False
     for item in media:
-        link = (item.get("permalink") or "").rstrip("/")
+        link = _canon(item.get("permalink"))
         if not link or link in claimed or not item.get("timestamp"):
             continue
         if not _norm(item.get("caption"))[:MATCH_CHARS].startswith(key):
@@ -313,7 +322,7 @@ def _bind(an, post, item):
 def _match_all(an, store, media):
     """One-to-one binding over every Instagram post without permalink: a post gets a media only when it has exactly one
     candidate and that media is the candidate of that post alone. Returns ({post id: media}, {post id: reason})."""
-    claimed = {(p.get("url") or "").rstrip("/") for p in store["posts"].values()}
+    claimed = {_canon(p.get("url")) for p in store["posts"].values()}
     free = [pid for pid, p in store["posts"].items() if an.post_channel(pid, p) == "instagram" and not p.get("url")]
     cands, reasons = {}, {}
     for pid in free:
@@ -351,11 +360,11 @@ def track(m, store, account_id, now):
     except MetaError as e:
         report["errors"].append(str(e))
         return report
-    media = {i["permalink"].rstrip("/"): i for i in all_media if i.get("permalink")}
+    media = {_canon(i["permalink"]): i for i in all_media if i.get("permalink")}
     bound, reasons = _match_all(an, store, all_media)
     for post_id, window in due:
         post = store["posts"][post_id]
-        url = (post.get("url") or "").rstrip("/")
+        url = _canon(post.get("url"))
         item = media.get(url)
         if item is None and not url:
             item = bound.get(post_id)
@@ -391,10 +400,17 @@ def link(m, store, account_id, post_id, media_id):
     item = next((i for i in list_media(m, account_id, limit=100) if i["id"] == media_id), None)
     if item is None or not item.get("permalink") or not item.get("timestamp"):
         raise MetaError(f"media id {media_id} is not in the newest media list returned by Meta")
-    link_ = item["permalink"].rstrip("/")
+    link_ = _canon(item["permalink"])
+    current = post.get("url")
+    if current and _canon(current) != link_:
+        raise MetaError(f"el post ya está vinculado a {current}; no se reasigna")
+    if post.get("snapshots") and _canon(current) != link_:
+        raise MetaError(f"el post {post_id} ya tiene snapshot; no se vincula de nuevo")
     for other_id, other in store["posts"].items():
-        if other_id != post_id and (other.get("url") or "").rstrip("/") == link_:
+        if other_id != post_id and _canon(other.get("url")) == link_:
             raise MetaError(f"media {media_id} is already bound to {other_id}")
+    if not _format_fits(post, item):
+        raise MetaError(f"formato incompatible: el post es {post.get('format')} y el media es {item.get('media_product_type')}")
     _bind(an, post, item)
     return item
 

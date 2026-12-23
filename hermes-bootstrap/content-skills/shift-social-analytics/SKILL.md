@@ -26,7 +26,7 @@ Publication date and hour, format, series, topic, opening type, duration, reach,
 
 ## Measurement windows
 
-24 h, 72 h, 7 d and 30 d after publication, once per window. `due` lists what is pending. Register every published post with `add-post` at the moment you publish it (from `shift-content-series` and `shift-reels-series`), including series, topic, opening and duration.
+24 h, 72 h, 7 d and 30 d after publication, once per window. `due` lists what is pending. Register a post with `add-post` only once its publication is confirmed (`content.post.get` says `published` for the channel; for Instagram it is also listed by `shift-instagram-meta.py media`). Until then it is `scheduled` and is not registered. Register from `shift-content-series` and `shift-reels-series`, including series, topic, opening and duration.
 
 ## Where the numbers come from today
 
