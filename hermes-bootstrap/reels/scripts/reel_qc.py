@@ -233,6 +233,16 @@ def summarise(checks):
             "human_review_required": True, "note": NOTE}
 
 
+def narrator_config():
+    """The narrator configuration, resolved by qwen_narrator.load_config(): next to the code in an installed runtime
+    (<data>/shift-reels/voice), in hermes-bootstrap/voice in a checkout, or SHIFT_NARRATOR_CONFIG. No path is built here."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("qwen_narrator", HERE / "qwen_narrator.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.load_config()
+
+
 def run(reel_dir, spec, reference=None, measure=ecapa_similarity, recognise_words=None):
     sys.path.insert(0, str(HERE))
     import narration
@@ -243,7 +253,7 @@ def run(reel_dir, spec, reference=None, measure=ecapa_similarity, recognise_word
     wav = reel_dir / "narration.wav"
     video = reel_dir / "reel.mp4"
     heard = (recognise_words or narration.recognise)(wav)
-    narrator = json.loads((HERE.parents[1] / "voice" / "narrator-D.json").read_text(encoding="utf-8"))
+    narrator = narrator_config()
     ref = reference or narrator["reference"]["path"]
     checks = {
         "provenance": check_provenance(state, narration.EXPECTED_PROVIDER, narration.PROFILE),
