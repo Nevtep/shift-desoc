@@ -202,6 +202,9 @@ class Env:
         p = self.dir / "ledger.jsonl"
         return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
 
+    def ledger_ok(self):
+        return [json.loads(x) for x in (self.dir / "ledger.jsonl").read_text().splitlines() if x.startswith("{") and x.endswith("}")]
+
     def events(self, ev=None, step=None):
         return [e for e in self.ledger() if (ev is None or e["ev"] == ev) and (step is None or e.get("step") == step)]
 
@@ -836,6 +839,61 @@ class Resume(Base):
         failed = [x for x in lines if x["key"] == KEY][0]
         self.assertEqual(failed["state"], "error")
         self.assertNotEqual(rc, 0)
+
+
+class LedgerTail(Base):
+    """A power cut can leave half a line at the end of the ledger. It must not break every command."""
+
+    def ledger_path(self):
+        return self.e.dir / "ledger.jsonl"
+
+    def test_a_partial_last_line_is_ignored_when_reading(self):
+        e = self.e
+        e.approve()
+        e.pub.advance(e.row())
+        with open(self.ledger_path(), "a") as f:
+            f.write('{"ev": "intent", "key": "other')
+        events = ip.Ledger(self.ledger_path()).events()
+        self.assertTrue(events)
+        self.assertEqual(len(events), len(e.ledger_ok()))
+
+    def test_the_next_append_starts_on_a_fresh_line(self):
+        led = ip.Ledger(self.ledger_path())
+        led.append({"key": "a", "ver": "v", "ev": "content"})
+        with open(self.ledger_path(), "a") as f:
+            f.write('{"ev": "int')
+        led.append({"key": "b", "ver": "v", "ev": "content"})
+        self.assertEqual([x["key"] for x in led.events()], ["a", "b"])
+
+    def test_a_key_whose_last_event_cannot_be_decided_is_needs_human_and_sends_nothing(self):
+        e = self.e
+        e.approve()
+        row = e.row()
+        e.make_pub().ledger.append({"key": KEY, "ver": "x" * 32, "ev": "content", "ts": 1})
+        with open(self.ledger_path(), "a") as f:
+            f.write('{"ev": "intent", "key": "%s", "ver": "x", "step": "publ' % KEY)
+        out = e.make_pub().advance(row)
+        self.assertEqual(out["state"], "needs_human")
+        self.assertIn("ledger", out["detail"])
+        self.assertEqual(e.meta.calls, [])
+
+    def test_other_keys_keep_working_next_to_a_partial_line(self):
+        e = self.e
+        with open(self.ledger_path(), "a") as f:
+            f.write('{"ev": "intent", "key": "reel:some-other", "ver')
+        e.approve()
+        self.assertEqual(e.make_pub().advance(e.row())["state"], "published")
+
+    def test_status_does_not_crash_on_a_partial_line(self):
+        e = self.e
+        e.approve()
+        e.pub.advance(e.row())
+        with open(self.ledger_path(), "a") as f:
+            f.write('{"ev"')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = ip.main(["status"], environ={"SHIFT_DATA_DIR": str(e.dir)})
+        self.assertEqual(rc, 0)
 
 
 class Failures(Base):

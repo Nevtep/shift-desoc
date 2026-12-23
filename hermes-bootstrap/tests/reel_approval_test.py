@@ -446,6 +446,47 @@ class Slot(Base):
         self.assertEqual(notes[0]["buttons"], [])
 
 
+class SealKey(Base):
+    def test_an_empty_key_file_is_refused_with_a_clear_error(self):
+        self.keyfile.write_bytes(b"")
+        with self.assertRaises(ra.ApprovalError) as cm:
+            self.open()
+        self.assertIn("approval key", str(cm.exception))
+
+    def test_a_short_key_file_is_refused(self):
+        self.keyfile.write_bytes(b"short")
+        with self.assertRaises(ra.ApprovalError):
+            self.open()
+
+    def test_the_key_appears_complete_and_private_in_one_step(self):
+        self.keyfile.unlink()
+        real_open = os.open
+        seen = []
+
+        def spy(path, flags, mode=0o777, **kw):
+            seen.append((str(path), flags, mode))
+            return real_open(path, flags, mode, **kw)
+        os.open = spy
+        try:
+            self.open()
+        finally:
+            os.open = real_open
+        self.assertEqual(len(self.keyfile.read_bytes()), 32)
+        self.assertEqual(self.keyfile.stat().st_mode & 0o777, 0o600)
+        # nothing was ever created directly under the final name
+        self.assertFalse([x for x in seen if x[0] == str(self.keyfile) and x[1] & os.O_CREAT])
+        self.assertEqual([p.name for p in self.dir.iterdir() if p.name.startswith("approval.key")], ["approval.key"])
+
+    def test_two_stores_starting_together_agree_on_one_key(self):
+        self.keyfile.unlink()
+        keys = []
+        threads = [threading.Thread(target=lambda: keys.append(self.open()._key)) for _ in range(8)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(len(set(keys)), 1)
+        self.assertEqual(len(keys[0]), 32)
+
+
 class Restart(Base):
     def test_a_pending_request_survives_a_restart(self):
         req = self.make()

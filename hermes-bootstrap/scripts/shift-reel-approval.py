@@ -96,15 +96,30 @@ class Store:
 
     # -- plumbing -----------------------------------------------------------------------------------------------------
     def _load_key(self):
+        """The key appears whole and private or not at all: it is written to a 0600 temp file, synced, then linked into place
+        (link fails if another process got there first, and that one's key wins). A key under 32 bytes is refused."""
         self.key_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            fd = os.open(self.key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "wb") as f:
-                f.write(secrets.token_bytes(32))
-        except FileExistsError:
-            pass
+        if not self.key_path.exists():
+            tmp = self.key_path.with_name(f"{self.key_path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(secrets.token_bytes(32))
+                    f.flush()
+                    os.fsync(f.fileno())
+                try:
+                    os.link(tmp, self.key_path)
+                except FileExistsError:
+                    pass
+            finally:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
         os.chmod(self.key_path, 0o600)
-        return self.key_path.read_bytes()
+        key = self.key_path.read_bytes()
+        if len(key) < 32:
+            raise ApprovalError(f"the approval key file {self.key_path} is {len(key)} bytes; it must be at least 32 "
+                                "(remove it only if no approval is pending, a new one is created on the next start)")
+        return key
 
     @contextlib.contextmanager
     def _tx(self):

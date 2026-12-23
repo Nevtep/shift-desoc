@@ -190,17 +190,50 @@ class Ledger:
     def append(self, record):
         fd = os.open(self.path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
         try:
-            os.write(fd, (json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n").encode())
+            line = json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n"
+            if self._ends_mid_line():     # a cut-off previous write: this record starts on its own line
+                line = "\n" + line
+            os.write(fd, line.encode())
             os.fsync(fd)
         finally:
             os.close(fd)
         os.chmod(self.path, 0o600)
 
-    def events(self):
+    def _ends_mid_line(self):
         try:
-            return [json.loads(x) for x in self.path.read_text().splitlines() if x.strip()]
+            with open(self.path, "rb") as f:
+                f.seek(0, 2)
+                if f.tell() == 0:
+                    return False
+                f.seek(-1, 2)
+                return f.read(1) != b"\n"
         except OSError:
-            return []
+            return False
+
+    def _read(self):
+        good, bad = [], []
+        try:
+            lines = self.path.read_text(errors="replace").splitlines()
+        except OSError:
+            return good, bad
+        for x in lines:
+            if not x.strip():
+                continue
+            try:
+                rec = json.loads(x)
+                if not isinstance(rec, dict) or "key" not in rec or "ev" not in rec:
+                    raise ValueError("not a ledger record")
+                good.append(rec)
+            except ValueError:
+                bad.append(x)
+        return good, bad
+
+    def events(self):
+        """Every complete record. A line a power cut left half written is skipped here and reported by `unreadable`."""
+        return self._read()[0]
+
+    def unreadable(self):
+        return self._read()[1]
 
 
 class Stop(Exception):
@@ -362,7 +395,24 @@ class Publisher:
             raise Stop("refused", f"the video size is over the {MAX_VIDEO_BYTES} byte cap")
         return data
 
+    def _ledger_doubt(self, key):
+        """Why the ledger cannot say where this key stands, or None. A half-written line that names the key, or that names no
+        key while this key has a step in flight, means the last event of the key is not known."""
+        bad = self.ledger.unreadable()
+        if not bad:
+            return None
+        if any(key in x for x in bad):
+            return "the ledger has an unreadable line for this key (a cut-off write)"
+        if any('"key"' not in x for x in bad):
+            last = [e for e in self.ledger.events() if e.get("key") == key]
+            if last and last[-1]["ev"] == "intent":
+                return "the ledger has an unreadable line and this key had a step in flight (a cut-off write)"
+        return None
+
     def _advance(self, row):
+        doubt = self._ledger_doubt(row["key"])
+        if doubt:
+            raise Stop("needs_human", f"{doubt}; check the ledger and Instagram by hand before any retry")
         data = self._read_video(row["video_path"])
         video_sha, caption_sha = hashlib.sha256(data).hexdigest(), ra.sha256_text(row["caption"])
         ver = self._version(video_sha, caption_sha)
