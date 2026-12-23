@@ -12,7 +12,7 @@ Mycelia works alone except for four kinds of action, which need one tap of the o
 ## What happens
 
 1. The call is refused at once. Nothing waits, so the conversation goes on with whatever does not depend on it.
-2. The owner gets a card with sound and two buttons. It shows the whole command, the folder it runs in and the content of every script it runs, with secrets hidden. It is valid for 2 hours.
+2. The owner gets a card with sound and two buttons. It shows the whole command, the folder, and the content of the shell, Python and Node scripts it runs, with secrets hidden. A deploy script, and a contract script of Hardhat or Forge, is shown by name and fingerprint, because it would not fit. It is valid for 2 hours.
 3. After "Permitir una vez" the session is told, and that exact call can run once within 30 minutes. A different command, folder, session or script content needs another request.
 
 A scheduled job has nobody to ask: it is refused without a card and must finish the rest and report it. Up to 5 requests can be open in a chat. An action over 3000 characters is refused, and so is one where hiding a secret would also hide code, because the owner could not review it whole. The owner is anyone listed in `TELEGRAM_ALLOWED_USERS`. A restart forgets open requests.
@@ -23,7 +23,7 @@ A scheduled job has nobody to ask: it is refused without a card and must finish 
 
 Reading, tests, normal commits and pushes to a feature branch, PRs and comments, read-only cloud commands, and the versioned automations: `/opt/data/scripts/shift-*`, the reel scripts, and everything the image ships. Those run by exact path, not by name, and changing one of them asks. The reel publisher (SHI-373) keeps its own approval per reel; its approval store and key are protected here.
 
-Any other script is read when a command runs it, also when the same command writes it or sends it through a pipe, so moving a protected command into a file does not hide it. The scripts of the main checkout are trusted only while it is on `main`.
+Any other script is read when a command runs it, also when the same command writes it with `cat`, `echo` or `tee` or sends it through a pipe, so moving a protected command into a file does not hide it. The scripts of the main checkout are trusted only while it is on `main`.
 
 ## Limits
 
@@ -31,7 +31,7 @@ This stops mistakes and injected instructions. It is not a sandbox:
 
 - **Claude Code runs outside it.** `claude -p … --dangerously-skip-permissions`, the coding path of the Development Loop, starts its own process and its commands never reach these rules. Closing that needs the same rules as a hook of Claude Code.
 - The agent and the gateway are the same system user. Code written to deceive (a command built from pieces, a compiled program, a script changed in the instant between the check and the run) can get past the rules. Only a separate user would close that.
-- The rules know the programs this server uses. An unusual tool, a Python module that a script imports, or a script that is downloaded and run in one command is not read.
+- The rules know the programs this server uses. An unusual tool, a module that a script imports, a script that a program writes and runs in the same command, or a script that is downloaded and run in one command is not read.
 - A value that is only known at run time (`git push origin $BRANCH`) is not checked, except in deletes, where an unknown folder asks.
 - The plugin files belong to root, but `plugins.disabled` in `config.yaml` and a plugin with the same name under `/opt/data/plugins` could replace it. Changing either asks the owner; `doctor.sh` fails if the gate stops refusing.
 - Tests under `hermes-bootstrap/**/tests` and `infra/**/tests` are not read, because they build fake secrets.
