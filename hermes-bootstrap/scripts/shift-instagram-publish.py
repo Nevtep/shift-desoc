@@ -38,7 +38,7 @@ UPLOAD_HOST = "rupload.facebook.com"
 PUBLISH_SCOPES = ("instagram_basic", "instagram_content_publish")
 READBACK_FIELDS = "id,permalink,media_product_type,timestamp,caption,is_shared_to_feed"
 POLLS, POLL_SECONDS = 5, 60.0
-MAX_PUBLISH_ATTEMPTS = 2
+UNKNOWN_WINDOW_S, UNKNOWN_STEP_S = 90, 10   # how long an unknown media_publish outcome is watched; it is never sent again
 RATE_CODES = {4, 17, 32, 613}
 DEFAULT_DIR = "/opt/data/instagram-publish"
 MAX_VIDEO_BYTES = 300 * 1024 * 1024
@@ -301,7 +301,7 @@ class Publisher:
             v = opened.setdefault(e["ver"], {"intent": False, "closed": False})
             if e["ev"] == "intent" and e.get("step") == "publish":
                 v["intent"] = True
-            if e["ev"] in ("published", "terminal"):
+            if e["ev"] == "published" or (e["ev"] == "terminal" and e.get("state") == "failed"):   # needs_human stays open
                 v["closed"] = True
         st.other_open = any(v["intent"] and not v["closed"] for v in opened.values())
         for e in (x for x in events if x["ver"] == ver):
@@ -333,6 +333,8 @@ class Publisher:
                 st.terminal = e
             elif ev == "consumed":
                 st.consumed = e
+            elif ev == "withdrawn":
+                st.consumed = None
             elif ev == "blocked":
                 st.blocked = e
         return st
@@ -377,23 +379,18 @@ class Publisher:
             raise Stop("refused", "META_PUBLISH_ENABLED is not true; nothing was sent")
         if st.published:
             return self._complete(row, ver, st)
+        if st.attempts:    # media_publish was sent (or was about to be) and its outcome is not recorded: watch, never resend
+            self._account = self._account_id()
+            return self._decide_unknown(row, ver, st)
         if st.consumed:
-            self.store.consume(st.consumed["approval_id"])   # heals a crash between the ledger line and the database
+            self._resume_claim(row, ver, st)
         else:
-            try:
-                approval = self.store.valid_approval(row["key"], row["video_path"], row["caption"], video_sha=video_sha)
-            except self.store.NotYet:
-                raise Stop("wait", "the approved slot has not arrived")
-            except self.store.Lapsed as e:
-                self.store.tick()
-                raise Stop("lapsed", str(e))
-            except self.store.ApprovalError as e:
-                raise Stop("refused", str(e))
+            self._claim(row, ver, st, video_sha)
         if not st.content:
             self._log(row, ver, "content", video_sha=video_sha, caption_sha=caption_sha, request_id=row.get("id"),
                       video_path=str(row["video_path"]), caption=row["caption"], title=row.get("title"), series=row.get("series"),
                       duration_s=row.get("duration_s"))
-        if st.attempts == 0 and not st.cid:
+        if not st.cid:
             problems = file_problems(self.inspect(row["video_path"])) + caption_problems(row["caption"])
             if problems:
                 self._blocked(row, ver, st, "needs_human", "; ".join(problems))
@@ -401,13 +398,47 @@ class Publisher:
             self._account = self._account_id()
         except Stop as s:
             self._blocked(row, ver, st, "refused", s.detail)
-        if st.attempts == 0 and not st.cid:
+        if not st.cid:
             self._quota_gate(row, ver, st)
         if not st.cid:
             self._create_container(row, ver, st)
         if not st.finished:
             self._upload_and_poll(row, ver, st, data, video_sha)
-        return self._publish(row, ver, st, approval if not st.consumed else None)
+        return self._publish(row, ver, st)
+
+    # -- the approval -----------------------------------------------------------------------------------------------
+    def _withdraw(self, row, ver, why):
+        self._log(row, ver, "withdrawn", detail=why)
+        raise Stop("lapsed" if "window" in why else "refused", why)
+
+    def _claim(self, row, ver, st, video_sha):
+        """Consume the approval before the first external step that matters; if it is not 'approved' any more, send nothing."""
+        try:
+            approval = self.store.valid_approval(row["key"], row["video_path"], row["caption"], video_sha=video_sha)
+        except self.store.NotYet:
+            raise Stop("wait", "the approved slot has not arrived")
+        except self.store.Lapsed as e:
+            self.store.tick()
+            raise Stop("lapsed", str(e))
+        except self.store.ApprovalError as e:
+            raise Stop("refused", str(e))
+        self._log(row, ver, "consumed", approval_id=approval["id"])
+        st.consumed = {"approval_id": approval["id"]}
+        if not self.store.consume(approval["id"]):
+            self._withdraw(row, ver, "the approval was withdrawn (superseded, renewed, retired or expired) before it could be used")
+
+    def _resume_claim(self, row, ver, st):
+        """The ledger says the approval was claimed: heal a crash before the database line, and check it still stands."""
+        approval_id = st.consumed["approval_id"]
+        status, window = self.store.approval_status(approval_id)
+        if status == "approved":
+            if not self.store.consume(approval_id):
+                self._withdraw(row, ver, "the approval was withdrawn before it could be used")
+            status, window = self.store.approval_status(approval_id)
+        if status not in ("consumed", "published"):
+            self._withdraw(row, ver, f"the approval is {status} and no longer allows publishing")
+        if not window:
+            self._withdraw(row, ver, "the approval window (expiry or slot) closed before the reel was published")
 
     # -- steps ------------------------------------------------------------------------------------------------------
     def _blocked(self, row, ver, st, state, detail):
@@ -494,50 +525,53 @@ class Publisher:
                 and m.get("id") not in known]
         return hits
 
-    def _publish(self, row, ver, st, approval):
-        if st.attempts:
-            verdict = self._reconcile(row, ver, st)
-            if verdict:
-                return self._complete(row, ver, self._scan(row["key"], ver))
-            if st.attempts >= MAX_PUBLISH_ATTEMPTS:
-                self._terminal(row, ver, "needs_human", "two publication attempts did not publish; check Instagram by hand before any retry")
-        else:
-            self._log(row, ver, "consumed", approval_id=approval["id"])
-            self.store.consume(approval["id"])
-        self._log(row, ver, "intent", step="publish", attempt=st.attempts + 1)
+    def _publish(self, row, ver, st):
+        approval_id = st.consumed["approval_id"]
+        if not self.store.commit(approval_id):     # the last gate: still claimed by this run, inside the expiry and slot window
+            self._withdraw(row, ver, "the approval window (expiry or slot) closed or the approval was withdrawn before media_publish")
+        self._log(row, ver, "intent", step="publish", attempt=1)
         try:
             body = self._graph("POST", f"{self._account}/media_publish", {"creation_id": st.cid})
         except MetaError as e:
             kind = classify(e)
             self._log(row, ver, "result", step="publish", ok=False, kind=kind, detail=self._redact(str(e)))
-            if kind == "rejected":
-                self._terminal(row, ver, "failed", f"Meta refused to publish: {e}")
+            if kind != "transient":     # Meta answered with a definite error: it did not publish, and it is not sent again
+                self._terminal(row, ver, "failed", f"Meta refused to publish ({kind}): {e}. Ask for a new approval to try again")
             st.attempts += 1
-            if self._reconcile(row, ver, st):
-                return self._complete(row, ver, self._scan(row["key"], ver))
-            raise Stop("wait", f"publication not confirmed ({kind}); it will be checked again")
+            return self._decide_unknown(row, ver, st)
         self._log(row, ver, "result", step="publish", ok=True)
         self._log(row, ver, "published", media_id=body.get("id"), permalink=None, config_issue=body.get("config_issue"))
         return self._complete(row, ver, self._scan(row["key"], ver))
 
-    def _reconcile(self, row, ver, st):
-        """True when the reel is found published and recorded; False when Meta says it is not; Stop when it cannot be known."""
-        try:
-            status = self._status(st.cid)
-        except MetaError as e:
-            raise Stop("needs_human", f"the container status could not be read after an unconfirmed publication: {e}")
-        if status in ("ERROR", "EXPIRED"):
-            self._terminal(row, ver, "failed", f"the container ended as {status}")
-        if status != "PUBLISHED":
-            return False
-        try:
-            hits = self._recent_match(row)
-        except MetaError as e:
-            raise Stop("needs_human", f"the container is published but the media could not be found: {e}")
-        if len(hits) != 1:
-            raise Stop("needs_human", f"the container is published and {len(hits)} recent reels match the caption; check by hand")
-        self._log(row, ver, "published", media_id=hits[0]["id"], permalink=hits[0].get("permalink"), config_issue=None, reconciled=True)
-        return True
+    def _decide_unknown(self, row, ver, st):
+        """media_publish may or may not have reached Meta. Watch the container and the recent media for a bounded time; if the
+        media shows up it was published, if it cannot be decided a human decides. It is never sent a second time."""
+        waited, last = 0, "not seen"
+        while True:
+            found = None
+            try:
+                status = self._status(st.cid)
+                if status in ("ERROR", "EXPIRED"):
+                    self._terminal(row, ver, "failed", f"the container ended as {status}; nothing was published")
+                last = f"container {status}"
+            except MetaError as e:
+                last = f"container status unreadable: {self._redact(str(e))}"
+            try:
+                hits = self._recent_match(row)
+                if len(hits) > 1:
+                    self._terminal(row, ver, "needs_human", f"{len(hits)} recent reels match the caption; check Instagram by hand")
+                found = hits[0] if hits else None
+            except MetaError as e:
+                last = f"recent media unreadable: {self._redact(str(e))}"
+            if found:
+                self._log(row, ver, "published", media_id=found["id"], permalink=found.get("permalink"), config_issue=None, reconciled=True)
+                return self._complete(row, ver, self._scan(row["key"], ver))
+            if waited >= UNKNOWN_WINDOW_S:
+                break
+            self.sleep(UNKNOWN_STEP_S)
+            waited += UNKNOWN_STEP_S
+        self._terminal(row, ver, "needs_human", f"media_publish was sent and its outcome could not be decided in {UNKNOWN_WINDOW_S} s ({last}); "
+                                                "check Instagram by hand. It will not be sent again")
 
     # -- after publishing -------------------------------------------------------------------------------------------
     def _complete(self, row, ver, st):
@@ -603,7 +637,9 @@ class Publisher:
             if e["ev"] == "content":
                 rows[k] = {"key": e["key"], "id": e.get("request_id"), "video_path": e["video_path"], "caption": e["caption"],
                            "title": e.get("title"), "series": e.get("series"), "duration_s": e.get("duration_s")}
-            elif e["ev"] in ("terminal", "notified"):
+            elif e["ev"] == "consumed":
+                closed.discard(k)
+            elif e["ev"] in ("terminal", "notified", "withdrawn"):
                 closed.add(k)
         return [r for k, r in rows.items() if k not in closed]
 
@@ -642,16 +678,24 @@ def main(argv, environ=None, transport=_http, clock=time.time):
         report = ig.check(pub.reader, PUBLISH_SCOPES)
         print(json.dumps(report, indent=1, default=str))
         return 0 if report["ok"] else 1
-    rc = 0
-    seen = set()
+    return run_advance(store, pub)
+
+
+def run_advance(store, pub):
+    """Advance every due or unfinished reel. One reel that raises prints an error line for its key and the loop goes on."""
+    rc, seen = 0, set()
     for row in store.due() + pub.unfinished():
         ident = (row["key"], row["video_path"])
         if ident in seen:
             continue
         seen.add(ident)
-        out = pub.advance(row)
+        try:
+            out = pub.advance(row)
+        except Exception as e:     # noqa: BLE001 - isolate the row; BaseException (a crash) still ends the process
+            redact = getattr(pub, "_redact", str)
+            out = {"state": "error", "detail": redact(f"{type(e).__name__}: {e}")}
         print(json.dumps({"key": row["key"], **out}, ensure_ascii=False))
-        if out["state"] in ("failed", "needs_human", "refused"):
+        if out["state"] in ("failed", "needs_human", "refused", "error"):
             rc = 1
     return rc
 

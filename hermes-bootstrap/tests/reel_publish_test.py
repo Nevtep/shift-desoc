@@ -572,12 +572,14 @@ class Crashes(Base):
         for step in ("quota", "container", "upload", "poll", "publish", "readback"):
             for when in ("before", "after"):
                 e, out = self.crash_then_resume(step, when)
+                if (step, when) == ("publish", "before"):
+                    self.assertEqual((out["state"], len(e.meta.media)), ("needs_human", 0))
+                    continue
                 self.assertIn(out["state"], ("published", "done"), (step, when, out))
                 self.assertEqual(len(e.meta.media), 1, (step, when))
                 # A crash before the publish call leaves a call that never reached Meta, so one more is expected there; in
                 # every other case Meta saw media_publish at most once.
-                allowed = 2 if (step, when) == ("publish", "before") else 1
-                self.assertLessEqual(e.meta.count("publish"), allowed, (step, when))
+                self.assertLessEqual(e.meta.count("publish"), 1, (step, when))
                 self.assertEqual(sum(1 for c in e.meta.containers.values() if c["published"]), 1, (step, when))
 
     def test_a_finished_container_is_never_created_again(self):
@@ -593,11 +595,11 @@ class Crashes(Base):
         self.assertEqual(e.meta.count("publish"), 1)
         self.assertEqual(out["media_id"], "media1")
 
-    def test_a_crash_before_the_publish_request_reached_meta_sends_it_once_on_resume(self):
+    def test_a_crash_before_the_publish_request_completed_is_never_sent_again(self):
         e, out = self.crash_then_resume("publish", "before")
-        self.assertEqual(out["state"], "published")
-        self.assertEqual(e.meta.count("publish"), 2)   # the first never reached Meta (it died before the send completed)
-        self.assertEqual(len(e.meta.media), 1)
+        self.assertEqual(out["state"], "needs_human")
+        self.assertEqual(e.meta.count("publish"), 1)   # the one attempt; whether it reached Meta is unknown, so no second one
+        self.assertEqual(len(e.meta.media), 0)
 
     def test_a_lost_answer_after_meta_published_is_not_retried(self):
         e = Env(self)
@@ -608,33 +610,71 @@ class Crashes(Base):
         self.assertEqual(e.meta.count("publish"), 1)
         self.assertEqual(len(e.meta.media), 1)
 
-    def test_a_server_error_when_meta_did_not_publish_is_retried_once(self):
+    def test_a_server_error_when_meta_did_not_publish_is_never_retried_and_needs_a_human(self):
         e = Env(self)
         e.approve()
         e.meta.script["publish"] = [(500, {"error": {"message": "boom", "code": 2}})]
         first = e.pub.advance(e.row())
-        self.assertEqual(first["state"], "wait")
+        self.assertEqual(first["state"], "needs_human")
+        self.assertIn("by hand", first["detail"])
         self.assertEqual(len(e.meta.media), 0)
-        second = e.pub.advance(e.row() or dict(key=KEY, video_path=str(e.video), caption=CAPTION, id=1, title="t", series="s", duration_s=5.0))
-        self.assertEqual(second["state"], "published")
-        self.assertEqual(e.meta.count("publish"), 2)
+        again = e.pub.advance(dict(key=KEY, video_path=str(e.video), caption=CAPTION, id=1, title="t", series="s", duration_s=5.0))
+        self.assertEqual(again["state"], "needs_human")
+        self.assertEqual(e.meta.count("publish"), 1)
 
-    def test_it_never_retries_more_than_once(self):
+    def test_it_never_sends_more_than_once_however_often_it_runs(self):
         e = Env(self)
         e.approve()
-        e.meta.script["publish"] = [(500, {"error": {"message": "boom"}}), (500, {"error": {"message": "boom"}}),
-                                    (500, {"error": {"message": "boom"}})]
+        e.meta.script["publish"] = [(500, {"error": {"message": "boom"}})] * 3
         row = e.row()
         states = [e.pub.advance(row)["state"] for _ in range(4)]
-        self.assertEqual(e.meta.count("publish"), 2)
+        self.assertEqual(e.meta.count("publish"), 1)
         self.assertEqual(states[-1], "needs_human")
 
-    def test_an_unreadable_container_status_after_an_ambiguous_publish_stops_for_a_human(self):
+    def test_the_window_polls_the_container_and_the_recent_media_for_ninety_seconds_every_ten(self):
+        e = Env(self)
+        e.approve()
+        e.meta.script["publish"] = [(500, {"error": {"message": "boom"}})]
+        e.pub.advance(e.row())
+        tail = [s for s in e.sleeps if s == 10]
+        self.assertEqual(len(tail), 9)
+        self.assertGreaterEqual(e.meta.count("recent"), 9)
+
+    def test_a_media_that_appears_late_after_a_server_error_is_found_not_republished(self):
+        e = Env(self)
+        e.approve()
+        e.meta.script["publish"] = [(500, {"error": {"message": "boom"}})]
+        slept = []
+
+        def sleep(n):
+            slept.append(n)
+            if len(slept) == 3 and not e.meta.media:   # Meta finishes the publication asynchronously
+                e.meta._do("publish", "POST", "graph.facebook.com", f"{ACCOUNT}/media_publish", {"creation_id": "cont1"}, None)
+        pub = e.make_pub()
+        pub.sleep = sleep
+        out = pub.advance(e.row())
+        self.assertEqual(out["state"], "published")
+        self.assertEqual(e.meta.count("publish"), 1)
+        self.assertEqual(len(e.meta.media), 1)
+
+    def test_an_unreadable_container_status_and_media_list_after_an_ambiguous_publish_stops_for_a_human(self):
         e = Env(self)
         e.approve()
         e.meta.script["publish"] = ["lose"]
-        e.meta.script["poll"] = [(200, {"status_code": "FINISHED"}), (500, {"error": {"message": "down"}})]
+        e.meta.script["poll"] = [(200, {"status_code": "FINISHED"})] + [(500, {"error": {"message": "down"}})] * 20
+        e.meta.script["recent"] = [(500, {"error": {"message": "down"}})] * 20
         out = e.pub.advance(e.row())
+        self.assertEqual(out["state"], "needs_human")
+        self.assertEqual(e.meta.count("publish"), 1)
+
+    def test_a_new_version_of_a_key_whose_publication_is_undecided_stays_blocked(self):
+        e = Env(self)
+        e.approve()
+        e.meta.script["publish"] = [(500, {"error": {"message": "boom"}})]
+        e.pub.advance(e.row())
+        e.video.write_bytes(b"NEW" * 4000)
+        e.approve(caption="Otro texto\n\n#Shift")
+        out = e.make_pub().advance(e.row())
         self.assertEqual(out["state"], "needs_human")
         self.assertEqual(e.meta.count("publish"), 1)
 
@@ -651,6 +691,151 @@ class Crashes(Base):
         self.assertTrue(again["verified"])
         self.assertEqual(e.meta.count("publish"), 1)
         self.assertEqual(len([o for o in e.store.pending_outbox() if o["kind"] == "notice"]), 1)
+
+
+class Revocation(Base):
+    """The approval must still stand at the last moment before media_publish, and a withdrawn one sends nothing."""
+
+    def hook(self, e, when, action):
+        meta, done = e.meta, []
+
+        def transport(method, url, params, headers, body=None):
+            step = meta._step(method, url.split("://", 1)[1].partition("/")[0],
+                              url.split("://", 1)[1].partition("/")[2].partition("/")[2], params)
+            if step == when and not done:
+                done.append(1)
+                action()
+            return meta(method, url, params, headers, body)
+        return transport
+
+    def supersede(self, e):
+        def go():
+            now = e.clock.now
+            e.clock.now = SLOT - HOUR
+            e.store.create_request(key=KEY, video_path=e.video, caption=CAPTION + " v2", title="t", series="s", duration_s=5.0,
+                                   slot=SLOT + DAY, qc_ok=True)
+            e.clock.now = now
+        return go
+
+    def test_a_new_request_during_the_run_withdraws_the_approval_and_nothing_is_published(self):
+        e = self.e
+        e.approve()
+        out = e.make_pub(meta=self.hook(e, "upload", self.supersede(e))).advance(e.row())
+        self.assertIn(out["state"], ("refused", "lapsed"))
+        self.assertEqual(e.meta.count("publish"), 0)
+        self.assertEqual(len(e.meta.media), 0)
+
+    def test_a_revocation_between_the_check_and_the_first_write_publishes_nothing(self):
+        e = self.e
+        req = e.approve()
+        pub = e.make_pub()
+        real = e.store.consume
+
+        def withdrawn(approval_id):
+            self.supersede(e)()
+            return real(approval_id)
+        e.store.consume = withdrawn
+        out = pub.advance(e.row())
+        self.assertEqual(out["state"], "refused")
+        self.assertEqual(e.meta.count("container"), 0)
+        self.assertEqual(e.meta.count("publish"), 0)
+
+    def test_the_slot_window_closing_before_the_publish_call_is_rechecked(self):
+        e = self.e
+        e.approve()
+
+        def late():
+            e.clock.now = SLOT + 3 * HOUR     # grace is two hours
+        out = e.make_pub(meta=self.hook(e, "poll", late)).advance(e.row())
+        self.assertEqual(out["state"], "lapsed")
+        self.assertEqual(e.meta.count("publish"), 0)
+
+    def test_expiry_is_rechecked_at_the_publish_step(self):
+        e = self.e
+        e.approve()
+
+        def late():
+            e.clock.now = SLOT + 8 * DAY
+        out = e.make_pub(meta=self.hook(e, "poll", late)).advance(e.row())
+        self.assertIn(out["state"], ("lapsed", "refused"))
+        self.assertEqual(e.meta.count("publish"), 0)
+
+    def test_a_consume_that_returns_false_stops_before_any_write(self):
+        e = self.e
+        e.approve()
+        e.store.consume = lambda approval_id: False
+        out = e.pub.advance(e.row())
+        self.assertIn(out["state"], ("refused", "lapsed"))
+        self.assertEqual(e.meta.count("container"), 0)
+        self.assertEqual(e.meta.count("publish"), 0)
+
+    def test_the_approval_is_consumed_before_the_container_is_created(self):
+        e = self.e
+        e.approve()
+        seen = []
+        real = e.meta.__call__
+
+        def transport(method, url, params, headers, body=None):
+            if method == "POST" and url.endswith("/media"):
+                seen.append(e.store.latest(KEY)["status"])
+            return real(method, url, params, headers, body)
+        e.make_pub(meta=transport).advance(e.row())
+        self.assertEqual(seen, ["consumed"])
+
+
+class Resume(Base):
+    def test_a_crash_after_the_consumed_line_resumes_from_the_ledger(self):
+        e = self.e
+        e.approve()
+        row = e.row()
+        real = e.store.consume
+
+        def dies(approval_id):
+            raise Crash("consume")
+        e.store.consume = dies
+        with self.assertRaises(Crash):
+            e.make_pub().advance(row)
+        e.store.consume = real
+        out = e.make_pub().advance(row)
+        self.assertEqual(out["state"], "published")
+        self.assertEqual(e.meta.count("publish"), 1)
+
+    def test_a_crash_after_consuming_leaves_the_reel_reachable_for_the_cron(self):
+        e = self.e
+        e.approve()
+        row = e.row()
+        e.meta.crash = {("container", "before")}
+        with self.assertRaises(Crash):
+            e.make_pub().advance(row)
+        e.meta.crash = set()
+        self.assertEqual(e.store.due(), [])
+        rows = e.make_pub().unfinished()
+        self.assertEqual([r["key"] for r in rows], [KEY])
+        self.assertEqual(e.make_pub().advance(rows[0])["state"], "published")
+
+    def test_one_row_that_raises_does_not_stop_the_others(self):
+        e = self.e
+        e.approve()
+        e.approve(key="reel:other")
+        calls = []
+
+        class P:
+            def advance(self, row):
+                calls.append(row["key"])
+                if row["key"] == KEY:
+                    raise TypeError("boom")
+                return {"state": "wait"}
+
+            def unfinished(self):
+                return []
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = ip.run_advance(e.store, P())
+        self.assertEqual(sorted(calls), sorted([KEY, "reel:other"]))
+        lines = [json.loads(x) for x in out.getvalue().splitlines()]
+        failed = [x for x in lines if x["key"] == KEY][0]
+        self.assertEqual(failed["state"], "error")
+        self.assertNotEqual(rc, 0)
 
 
 class Failures(Base):

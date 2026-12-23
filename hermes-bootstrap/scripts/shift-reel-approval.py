@@ -24,6 +24,7 @@ from pathlib import Path
 DAY = 86400.0
 HOUR = 3600.0
 LIVE = ("pending", "awaiting_changes", "changes_received", "approved")
+SUPERSEDABLE = LIVE + ("consumed",)   # a claimed approval that did not reach media_publish yet can still be withdrawn
 LABELS = (("a", "✅ Aprobar"), ("c", "✏️ Solicitar cambios"), ("r", "❌ Rechazar"))
 SCHEMA = """
 create table if not exists requests (
@@ -143,7 +144,7 @@ class Store:
 
     def _insert(self, c, key, video_path, video_sha, caption, caption_sha, title, series, duration_s, slot):
         now = self.clock()
-        for row in c.execute("select id, status from requests where key = ? and status in (?,?,?,?)", (key,) + LIVE).fetchall():
+        for row in c.execute("select id, status from requests where key = ? and status in (?,?,?,?,?)", (key,) + SUPERSEDABLE).fetchall():
             self._retire(c, row["id"], "superseded", "superseded", "Esta versión fue reemplazada por una nueva.")
         version = (c.execute("select coalesce(max(version), 0) from requests where key = ?", (key,)).fetchone()[0]) + 1
         nonce = secrets.token_hex(4)
@@ -161,7 +162,7 @@ class Store:
     def _retire(self, c, request_id, status, kind, text):
         """Close a request: its buttons stop working and, if it had a message, the plugin edits it."""
         c.execute("update requests set status = ?, decided_at = ? where id = ?", (status, self.clock(), request_id))
-        c.execute("update approvals set status = ? where request_id = ? and status = 'approved'", (status, request_id))
+        c.execute("update approvals set status = ? where request_id = ? and status in ('approved', 'consumed')", (status, request_id))
         c.execute("insert into outbox (request_id, kind, text, buttons, video_path, created_at) values (?,?,?,?,?,?)",
                   (request_id, kind, text, "[]", None, self.clock()))
 
@@ -218,7 +219,7 @@ class Store:
                 return no("Botón no válido.")
             req = dict(req)
             if req["status"] != "pending":
-                used = req["status"] in ("approved", "consumed", "rejected", "awaiting_changes", "changes_received")
+                used = req["status"] in ("approved", "consumed", "published", "rejected", "awaiting_changes", "changes_received")
                 return no("Esta solicitud ya fue usada." if used else "Esta solicitud ya no es válida (versión anterior o vencida).",
                           request_id=request_id)
             now = self.clock()
@@ -284,7 +285,7 @@ class Store:
                               (r["id"], "reminder", "⏰ Recordatorio: sigue pendiente tu respuesta.\n\n" + msg["text"],
                                json.dumps(msg["buttons"]), None, now))
                     done["reminded"] += 1
-            for a in c.execute("select a.id, a.request_id from approvals a where a.status = 'approved' and a.slot + ? <= ?",
+            for a in c.execute("select a.id, a.request_id from approvals a where a.status in ('approved', 'consumed') and a.slot + ? <= ?",
                                (self.grace, now)).fetchall():
                 req = dict(c.execute("select * from requests where id = ?", (a["request_id"],)).fetchone())
                 c.execute("update approvals set status = 'slot_passed' where id = ?", (a["id"],))
@@ -344,6 +345,29 @@ class Store:
         with self._tx() as c:
             c.execute("insert into outbox (request_id, kind, text, buttons, video_path, created_at) values (?,?,?,?,?,?)",
                       (request_id, "notice", text, "[]", None, self.clock()))
+
+    def approval_status(self, approval_id):
+        """(status, window_open): the approval's status and whether now is inside its expiry and slot window."""
+        now = self.clock()
+        with self._tx() as c:
+            row = c.execute("select status, slot, expires_at from approvals where id = ?", (approval_id,)).fetchone()
+        if row is None:
+            return "missing", False
+        return row["status"], now < row["expires_at"] and row["slot"] <= now < row["slot"] + self.grace
+
+    def commit(self, approval_id):
+        """The last gate before media_publish: true only while the approval is still claimed by this run (not superseded,
+        renewed, retired or lapsed) and now is inside its expiry and slot window. Idempotent for a crash right after it."""
+        now = self.clock()
+        with self._tx() as c:
+            row = c.execute("select status, slot, expires_at, request_id from approvals where id = ?", (approval_id,)).fetchone()
+            if row is None or row["status"] not in ("consumed", "published"):
+                return False
+            if not (now < row["expires_at"] and row["slot"] <= now < row["slot"] + self.grace):
+                return False
+            c.execute("update approvals set status = 'published' where id = ?", (approval_id,))
+            c.execute("update requests set status = 'published' where id = ?", (row["request_id"],))
+            return True
 
     def consume(self, approval_id):
         """Compare and set: true for exactly one caller."""
