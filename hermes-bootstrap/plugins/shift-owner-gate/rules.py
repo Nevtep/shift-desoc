@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import glob
 import hashlib
+import json
 import os
 import posixpath
 import re
@@ -381,7 +383,7 @@ _DEPLOY_BRANCH = re.compile(r"^(?:refs/heads/)?(?:main|master|testnet|staging|pr
 
 def _branch(cwd):
     """The branch checked out in a folder, read from .git without running git."""
-    folder = cwd
+    folder = cwd if cwd and os.path.isdir(cwd) else None  # a worktree this command creates is not the checkout above it
     while folder and folder != "/":
         dot = posixpath.join(folder, ".git")
         try:
@@ -573,6 +575,7 @@ def _packages(name, args, ctx):
     script = words[0] if words else ""
     if re.search(r"\b(?:db:reset|migrate reset)\b", " ".join(words)):
         return destructive("deletes stored data")
+    inside = _package_entry(script, args, ctx)
     if script in ("publish", "unpublish"):
         return infra("publishes a package")
     if re.match(r"^deploy(?::|$|-)", script) and not re.search(r"(?:hardhat|local|dry-run)", script):
@@ -581,6 +584,29 @@ def _packages(name, args, ctx):
         return check_argv(_plain_program(args[args.index(words[1]):]), ctx)
     if _program(script) in _PACKAGE_PROGRAMS:
         return check_argv(_plain_program(args[args.index(script):]), ctx)
+    return inside
+
+
+def _package_entry(script, args, ctx):
+    """Read what package.json runs under a name, so that the owner sees it and the approval covers it."""
+    where = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-C", "--dir", "--prefix")), None)
+    folder = resolve(ctx.expand(where), ctx.cwd) if where else ctx.cwd
+    while script and folder and os.path.isabs(folder):
+        try:
+            with open(posixpath.join(folder, "package.json"), encoding="utf-8") as fh:
+                entries = json.load(fh).get("scripts", {})
+        except (OSError, ValueError, AttributeError):
+            entries = {}
+        text = entries.get(script) if isinstance(entries, dict) else None
+        key = f"{posixpath.join(folder, 'package.json')} > {script}"
+        if isinstance(text, str):
+            if key in ctx.seen:
+                return None
+            ctx.files[key] = (hashlib.sha256(text.encode()).hexdigest(), text)
+            return check_shell(text, ctx.deeper(cwd=folder, seen=ctx.seen + (key,)))
+        if folder == "/":
+            break
+        folder = posixpath.dirname(folder)
     return None
 
 
@@ -836,6 +862,11 @@ def _script(path, kind, ctx):
     if text is None:
         text = _read_script(full, ctx, shown=not named)
     if named:
+        before = set(ctx.files)
+        if text is not None:  # only to cover the scripts it calls; they are shown by fingerprint, like the script
+            check_shell(text, ctx.deeper(seen=ctx.seen + (full,)))
+            for path in set(ctx.files) - before:
+                ctx.files[path] = (ctx.files[path][0], None)
         return infra("runs a deploy or secrets script")
     if text is None:
         return None
@@ -869,7 +900,11 @@ def _collect(cmd, ctx):
     argv, _ = unwrap(cmd.argv)
     argv = [ctx.expand(a) for a in argv]
     runs = bool(argv) and any(posixpath.basename(a) in _SHELLS | {"source", "."} or _PYTHON.match(posixpath.basename(a)) for a in argv[:3])
-    for i, word in enumerate(argv + cmd.reads):
+    words = []
+    for word in argv + cmd.reads:
+        found = sorted(glob.glob(resolve(word, ctx.cwd)))[:50] if "*" in word and _SCRIPT_NAME.search(word) else []
+        words += found or [word]
+    for i, word in enumerate(words):
         word = re.sub(r"(\.sol):\w+$", r"\1", word)
         if word.startswith("-") or len(word) > 1000 or not (_SCRIPT_NAME.search(word) or runs or (i == 0 and "/" in word)):
             continue
@@ -963,11 +998,14 @@ def check_argv(argv, ctx, cmd=None, tail=()):
             before = (ctx.written.get(full) or _read_script(full, ctx, shown=False) or "") + "\n" if cmd.appends else ""
             ctx.written[full] = before + (text or "")
     if name == "tee" and (cmd.stdin or ctx.piped) is not None:
-        ctx.written.update({resolve(w, ctx.cwd): cmd.stdin or ctx.piped for w in _words(args)})
+        for full in (resolve(w, ctx.cwd) for w in _words(args)):
+            before = (ctx.written.get(full) or _read_script(full, ctx, shown=False) or "") + "\n" if _short(args, "a") or "--append" in args else ""
+            ctx.written[full] = before + (cmd.stdin or ctx.piped)
     if name in ("cp", "mv", "install") and len(_words(args)) >= 2:
         source, dest = (resolve(w, ctx.cwd) for w in _words(args)[-2:])
-        if source in ctx.written:
-            ctx.written[dest] = ctx.written[source]
+        text = ctx.written.get(source) or (_read_script(source, ctx, shown=False) if _SCRIPT_NAME.search(source) else None)
+        if text:
+            ctx.written[dest] = text
     if name == "popd" or (name == "cd" and args == ["-"]):
         ctx.cwd = None
         return None

@@ -188,6 +188,8 @@ class Rules(unittest.TestCase):
     def test_a_push_without_a_name_uses_the_branch_of_the_folder(self):
         with tempfile.TemporaryDirectory() as d:
             Path(d, ".git").mkdir()
+            Path(d, ".git", "HEAD").write_text("ref: refs/heads/main\n")
+            self.assertIsNone(rules.check("terminal", {"command": "git worktree add -b feat/x wt origin/main && cd wt && git push -u origin HEAD"}, d))
             for branch, asks in (("main", True), ("testnet", True), ("feat/SHI-1/x", False)):
                 Path(d, ".git", "HEAD").write_text(f"ref: refs/heads/{branch}\n")
                 for command in ("git push", "git push origin", "git push -u origin HEAD"):
@@ -354,6 +356,33 @@ class Grants(unittest.TestCase):
                     self.assertIsNotNone(gate.decide("terminal", cmd, **self.CTX))
                     script.write_text("echo cleaned\n")
                     self.assertIsNone(gate.decide("terminal", cmd, **self.CTX))
+
+    def test_a_grant_covers_what_a_package_or_deploy_script_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            package, inner, deploy = Path(d, "package.json"), Path(d, "x.ts"), Path(d, "deploy.sh")
+            deploy.write_text("bash x2.sh\n")
+            Path(d, "x2.sh").write_text("echo 1\n")
+            package.write_text('{"scripts": {"deploy:base:x": "pnpm step && npx hardhat run x.ts --network base", "step": "echo 1", "loop": "pnpm loop"}}')
+            inner.write_text("a")
+            for command, changed in (("pnpm deploy:base:x", inner), ("pnpm run deploy:base:x", package), ("bash deploy.sh", Path(d, "x2.sh")),
+                                     ("rm -rf /opt/data/j; for f in *.sh; do bash $f; done", Path(d, "x2.sh"))):
+                with self.subTest(command=command):
+                    gate = og.Gate(send=lambda r: self.sent.append(r) or True, clock=self.clock)
+                    old = changed.read_text()
+                    gate.decide("terminal", {"command": command}, cwd=d, **self.CTX)
+                    if command.startswith("pnpm"):
+                        self.assertIn("npx hardhat run x.ts --network base", og.card(self.sent[-1], str))
+                    self.assertTrue(gate.resolve(self.sent[-1].id, True, "42")[0])
+                    changed.write_text(old.replace("echo 1", "echo 2") if "echo 1" in old else "b")
+                    self.assertIsNotNone(gate.decide("terminal", {"command": command}, cwd=d, **self.CTX))
+                    changed.write_text(old)
+                    self.assertIsNone(gate.decide("terminal", {"command": command}, cwd=d, **self.CTX))
+            self.assertIsNone(rules.check("terminal", {"command": "pnpm loop"}, d))
+            self.assertIsNone(rules.check("terminal", {"command": "pnpm step"}, d))
+            Path(d, "x2.sh").write_text("rm -rf /opt/data/x\n")
+            for command in ("echo ok | tee -a x2.sh; bash x2.sh", "cp x2.sh z.sh && bash z.sh"):
+                self.assertIsNotNone(rules.check("terminal", {"command": command}, d))
 
     def test_a_grant_belongs_to_its_session(self):
         self.ask()
