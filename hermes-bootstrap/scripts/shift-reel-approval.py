@@ -304,7 +304,7 @@ class Store:
                                 req["series"], req["duration_s"], float(slot))
 
     # -- what the publisher asks --------------------------------------------------------------------------------------
-    def valid_approval(self, key, video_path, caption):
+    def valid_approval(self, key, video_path, caption, video_sha=None):
         """The approval the publisher may use right now, or ApprovalError saying why not. Re-hashes the files on disk."""
         now = self.clock()
         with self._tx() as c:
@@ -321,7 +321,7 @@ class Store:
         if now >= row["slot"] + self.grace:
             raise Lapsed("the approved slot passed without publishing")
         try:
-            same_video = sha256_file(video_path) == row["video_sha"]
+            same_video = (video_sha if video_sha is not None else sha256_file(video_path)) == row["video_sha"]
         except OSError:
             same_video = False
         if not same_video:

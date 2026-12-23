@@ -41,6 +41,7 @@ POLLS, POLL_SECONDS = 5, 60.0
 MAX_PUBLISH_ATTEMPTS = 2
 RATE_CODES = {4, 17, 32, 613}
 DEFAULT_DIR = "/opt/data/instagram-publish"
+MAX_VIDEO_BYTES = 300 * 1024 * 1024
 
 
 def _load(name, file):
@@ -67,8 +68,7 @@ def _http(method, url, params, headers, body=None):
         if wire:
             url = f"{url}?{urllib.parse.urlencode(wire)}"
     elif body is not None:
-        path = Path(body)
-        data = path.read_bytes()
+        data = bytes(body)
         hdrs["Content-Type"] = "application/octet-stream"
     else:
         data = urllib.parse.urlencode(wire).encode()
@@ -244,12 +244,12 @@ class Publisher:
             raise MetaError(self._redact(str(err.get("message", f"HTTP {status}"))), err.get("code"), status)
         return body
 
-    def _upload(self, uri, video):
+    def _upload(self, uri, data):
+        """`data` is the exact byte string that was hashed and compared with the approval; the file is never read again."""
         if urllib.parse.urlparse(uri).hostname != UPLOAD_HOST:
             raise MetaError("the upload address is not the Meta upload host")
-        size = Path(video).stat().st_size
-        headers = {"Authorization": f"OAuth {self._token}", "offset": "0", "file_size": str(size)}
-        status, body = self._transport("POST", uri, {}, headers, Path(video))
+        headers = {"Authorization": f"OAuth {self._token}", "offset": "0", "file_size": str(len(data))}
+        status, body = self._transport("POST", uri, {}, headers, data)
         if status != 200 or "error" in body or body.get("success") is False:
             err = body.get("error", {})
             raise MetaError(self._redact(str(err.get("message", f"HTTP {status}"))), err.get("code"), status)
@@ -345,11 +345,24 @@ class Publisher:
             except Stop as s:
                 return {"state": s.state, "detail": self._redact(s.detail), **s.extra}
 
-    def _advance(self, row):
+    @staticmethod
+    def _read_video(path):
+        """One read of the file: the bytes, then everything else (hash, comparison, upload) works on those bytes."""
         try:
-            video_sha, caption_sha = ra.sha256_file(row["video_path"]), ra.sha256_text(row["caption"])
+            with open(path, "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                if size > MAX_VIDEO_BYTES:
+                    raise Stop("refused", f"the video size ({size} bytes) is over the {MAX_VIDEO_BYTES} byte cap")
+                data = f.read(MAX_VIDEO_BYTES + 1)
         except OSError:
             raise Stop("refused", "the video file cannot be read")
+        if len(data) > MAX_VIDEO_BYTES:
+            raise Stop("refused", f"the video size is over the {MAX_VIDEO_BYTES} byte cap")
+        return data
+
+    def _advance(self, row):
+        data = self._read_video(row["video_path"])
+        video_sha, caption_sha = hashlib.sha256(data).hexdigest(), ra.sha256_text(row["caption"])
         ver = self._version(video_sha, caption_sha)
         st = self._scan(row["key"], ver)
         if st.other_published:
@@ -368,7 +381,7 @@ class Publisher:
             self.store.consume(st.consumed["approval_id"])   # heals a crash between the ledger line and the database
         else:
             try:
-                approval = self.store.valid_approval(row["key"], row["video_path"], row["caption"])
+                approval = self.store.valid_approval(row["key"], row["video_path"], row["caption"], video_sha=video_sha)
             except self.store.NotYet:
                 raise Stop("wait", "the approved slot has not arrived")
             except self.store.Lapsed as e:
@@ -393,7 +406,7 @@ class Publisher:
         if not st.cid:
             self._create_container(row, ver, st)
         if not st.finished:
-            self._upload_and_poll(row, ver, st)
+            self._upload_and_poll(row, ver, st, data, video_sha)
         return self._publish(row, ver, st, approval if not st.consumed else None)
 
     # -- steps ------------------------------------------------------------------------------------------------------
@@ -440,7 +453,7 @@ class Publisher:
     def _status(self, cid):
         return self._graph("GET", cid, {"fields": "status_code"}).get("status_code")
 
-    def _upload_and_poll(self, row, ver, st):
+    def _upload_and_poll(self, row, ver, st, data, video_sha):
         if st.upload_started and not st.uploaded:
             try:
                 if self._status(st.cid) in ("FINISHED", "PUBLISHED"):
@@ -450,13 +463,13 @@ class Publisher:
         if not st.uploaded:
             self._log(row, ver, "intent", step="upload")
             try:
-                self._upload(st.uri, row["video_path"])
+                self._upload(st.uri, data)
             except MetaError as e:
                 kind = classify(e)
                 if kind == "rejected":
                     self._terminal(row, ver, "failed", f"Meta refused the upload: {e}")
                 raise Stop("wait", f"upload not confirmed ({kind}): {e}")
-            self._log(row, ver, "result", step="upload")
+            self._log(row, ver, "result", step="upload", sent_sha=hashlib.sha256(data).hexdigest(), sent_bytes=len(data))
         for i in range(POLLS):
             try:
                 status = self._status(st.cid)

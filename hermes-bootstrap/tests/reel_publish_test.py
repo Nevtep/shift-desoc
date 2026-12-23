@@ -364,7 +364,8 @@ class Publish(Base):
         self.assertEqual(up["headers"]["Authorization"], f"OAuth {TOKEN}")
         self.assertEqual(up["headers"]["offset"], "0")
         self.assertEqual(up["headers"]["file_size"], str(e.video.stat().st_size))
-        self.assertEqual(Path(up["body"]), e.video)
+        self.assertIsInstance(up["body"], bytes)
+        self.assertEqual(up["body"], e.video.read_bytes())
         pub = next(c for c in e.meta.calls if c["step"] == "publish")
         self.assertEqual(pub["params"], {"creation_id": "cont1"})
         self.assertEqual(e.meta.count("publish"), 1)
@@ -456,6 +457,50 @@ class Publish(Base):
         self.assertEqual(out["state"], "wait")
         self.assertEqual(e2.meta.count("poll"), 5)
         self.assertEqual(e2.meta.count("publish"), 0)
+
+
+class Toctou(Base):
+    """The bytes that are hashed, compared with the approval and uploaded are one read of the file."""
+
+    def test_a_file_swapped_during_the_upload_cannot_change_what_was_sent_and_the_ledger_records_what_was_sent(self):
+        e = self.e
+        req = e.approve()
+        original = e.video.read_bytes()
+        approved = ra.sha256_file(e.video)
+        meta = e.meta
+
+        def swapping(method, url, params, headers, body=None):
+            if "rupload" in url:
+                e.video.write_bytes(b"SWAPPED" * 4000)
+            return meta(method, url, params, headers, body)
+        out = e.make_pub(meta=swapping).advance(e.row())
+        up = next(c for c in meta.calls if c["step"] == "upload")
+        self.assertEqual(up["body"], original)
+        self.assertEqual(ra.sha256_text(original.decode()), ra.sha256_text(up["body"].decode()))
+        sent = [x for x in e.events("result", "upload")]
+        self.assertEqual(sent[0]["sent_sha"], approved)
+        self.assertEqual(out["state"], "published")
+
+    def test_a_file_swapped_before_the_bytes_are_read_is_refused_and_nothing_is_sent(self):
+        e = self.e
+        e.approve()
+        row = e.row()
+        e.video.write_bytes(b"SWAPPED" * 4000)
+        out = e.pub.advance(row)
+        self.assertEqual(out["state"], "refused")
+        self.assertEqual(e.meta.count("container"), 0)
+        self.assertEqual(e.meta.count("upload"), 0)
+
+    def test_a_video_over_the_size_cap_is_refused_before_anything_is_sent(self):
+        e = self.e
+        e.approve()
+        old = ip.MAX_VIDEO_BYTES
+        ip.MAX_VIDEO_BYTES = 1000
+        self.addCleanup(setattr, ip, "MAX_VIDEO_BYTES", old)
+        out = e.pub.advance(e.row())
+        self.assertEqual(out["state"], "refused")
+        self.assertIn("size", out["detail"])
+        self.assertEqual(e.meta.calls, [])
 
 
 class NoDuplicates(Base):
