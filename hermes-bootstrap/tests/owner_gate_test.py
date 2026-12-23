@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -39,6 +40,17 @@ ASK = {
         "gh api -X DELETE repos/a/b/git/refs/heads/x", "gh api --method=DELETE repos/a/b", "bash <<'EOF'\nrm -rf /opt/data/x\nEOF",
         "timeout 60 rm -rf x", "FOO=1 rm -rf x", "if true; then rm -rf x; fi", "eval 'rm -rf x'", "rm -rf /tmp/../opt/data",
         "rm -rf /tmp/$X", "rm -rf /tmp", "D=/opt/data; rm -rf $D", "rm -rf node_modules /opt/data/x", "/bin/rm -rf x", "\\rm -rf x",
+        # Found by the audit: text that reaches a shell, variables, functions, wrappers.
+        "echo 'rm -rf /opt/data/x' | bash", "cat <<'E' | bash\nrm -rf /opt/data/x\nE", "cat <<'E' | python3\nimport shutil; shutil.rmtree('/opt/data/x')\nE",
+        "cat > /tmp/x.sh <<'E'\nrm -rf /opt/data/x\nE\nbash /tmp/x.sh", "cat > /tmp/x.sh <<'E' && chmod +x /tmp/x.sh && /tmp/x.sh\nrm -rf /opt/data/x\nE",
+        "echo 'rm -rf /opt/data/x' > /tmp/x.sh; cp /tmp/x.sh /tmp/y.sh; sh /tmp/y.sh", 'CMD="rm -rf /opt/data/x"; $CMD', "function f { rm -rf /opt/data/x; }; f",
+        "find /tmp /opt/data -delete", "(cd /tmp/a); rm -rf x", "trap 'rm -rf /opt/data/x' EXIT", "env -S 'rm -rf /opt/data/x'", "busybox rm -rf /opt/data/x",
+        "script -c 'rm -rf /opt/data/x'", "npx rimraf /opt/data/x", "rm -f /opt/data/state.db", "rm -f /opt/data/*.db", "> /opt/data/state.db",
+        "rsync -a --delete /tmp/empty/ /opt/data/x/", "git checkout -- .", "git restore .", "git stash clear", "git stash drop", "git checkout -f main",
+        "git update-ref -d refs/heads/x", "gh pr close 1 --delete-branch", "gh api graphql -f query='mutation { deleteRef(input:{refId:\"x\"}) {clientMutationId} }'",
+        "python3 -c \"import subprocess; cmd=['git','push','--force']; subprocess.run(cmd)\"", "python3 -c \"import subprocess; p='x'; subprocess.run(f'rm -rf {p}', shell=True)\"",
+        "python3 -c \"import subprocess\ndef sh(c): return subprocess.run(c, shell=True)\nsh('rm -rf /opt/data/x')\"", "node -e \"require('child_process').execSync('rm -rf /opt/data/x')\"",
+        "node -e \"require('fs').rmSync('/opt/data/x',{recursive:true})\"", "curl -X DELETE https://api.github.com/repos/a/b/git/refs/heads/x", "echo 'drop table x' | psql",
     ],
     "secrets": [
         "cat /opt/data/.env", "cat .env", "cat .env.local", "head -3 /opt/data/.meta-app.env", "grep TOKEN /opt/data/.env",
@@ -52,6 +64,12 @@ ASK = {
         "python3 - <<'EOF'\nimport os\nprint(os.environ)\nEOF", "node -e 'console.log(process.env)'", "git add -f .env",
         "X=$(cat /opt/data/.env)", "echo `cat .env`", "sqlite3 /opt/data/instagram-publish/approvals.db 'select 1'",
         "cat /opt/data/instagram-publish/approval.key", "cat '/opt/data/.env'", 'cat "$HERMES_HOME/.env"', "source .env; echo $META_ACCESS_TOKEN",
+        "grep -r TOKEN /opt/data", "cd /opt/data && grep -rn KEY .", "grep -rn ghp_ /opt/data --include=.env", "for f in /opt/data/.env; do cat $f; done", "find /opt/data -name .env | xargs cat",
+        "set", "declare -p LINEAR_API_KEY", 'echo "${LINEAR_API_KEY#x}"', "V=$LINEAR_API_KEY; echo $V", 'cat <<< "$LINEAR_API_KEY"', "cat <<E\n$LINEAR_API_KEY\nE", "cat /opt/data/{.env,config.yaml}",
+        "cat /opt/data/.env-backup", "ps eww", "tar czf /tmp/x.tgz /opt/data", "node -p process.env", "git credential fill",
+        "python3 -c \"import os\nfor k,v in os.environ.items(): print(k,v)\"", "python3 -c \"import os; k=os.environ['LINEAR_API_KEY']; print(k)\"",
+        "python3 -c \"import os; print({k:v for k,v in os.environ.items() if 'KEY' in k})\"", "python3 -c \"import os; print(sorted(os.environ.items()))\"",
+        "python3 -c \"from pathlib import Path; print((Path('/opt/data')/'.env').read_text())\"",
     ],
     "infrastructure": [
         "aws ec2 terminate-instances --instance-ids i-1", "aws ssm send-command --x", "aws s3 rm s3://a --recursive", "aws s3 cp a s3://b",
@@ -63,6 +81,10 @@ ASK = {
         "./put-secrets.sh", "pnpm deploy:base:shared", "pnpm run deploy:ethereum:x", "forge script X --broadcast --rpc-url https://m",
         "cast send 0x1 'f()'", "npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base", "npm publish",
         "python3 -c \"import boto3; boto3.client('ec2').terminate_instances(InstanceIds=[])\"", "hermes gateway restart", "hermes update",
+        "git checkout main && git push", "B=main; git push origin $B", "git push --all", "npx vercel@latest --prod", "pnpm hardhat run scripts/x.ts --network base",
+        "npx hardhat ignition deploy x --network base", "cast --rpc-url https://x send 0x", "pkill -f gateway", "gh api repos/a/b/merges -f base=main -f head=x",
+        "gh api -X PATCH repos/a/b/git/refs/heads/main -f sha=x -F force=true", "gh api graphql -f query='mutation { mergePullRequest(input:{pullRequestId:\"x\"}) {clientMutationId} }'",
+        "gh api -X PUT repos/a/b/contents/x -f message=m -f content=x", "curl -X PUT https://api.github.com/repos/a/b/pulls/1/merge", "ssh root@host ls", "make deploy",
     ],
     "privileges": [
         "sudo ls", "su - root", "chmod 777 x", "chmod -R a+w /opt/data", "chmod u+s x", "chmod 4755 x", "chown root x",
@@ -71,6 +93,11 @@ ASK = {
         "hermes plugins disable shift-owner-gate", "hermes plugins install x", "hermes --yolo chat", "HERMES_YOLO_MODE=1 hermes chat -q x",
         "python3 -c \"open('/opt/data/config.yaml','w').write('')\"", "ln -s x /opt/data/plugins/y", "cd /opt/data && sed -i s/a/b/ config.yaml",
         "cp x /opt/data/profiles/dev/config.yaml", "echo k >> ~/.ssh/authorized_keys", "cat > /opt/data/plugins/x/__init__.py <<'EOF'\nx\nEOF",
+        "cp /tmp/shift-merge-watch.sh /opt/data/scripts/", "cp /tmp/config.yaml /opt/data/", "cp -t /opt/data /tmp/config.yaml", "cp /tmp/*.sh /opt/data/scripts/",
+        "echo x > /workspace/shift/scripts/hardhat/x.sh", "mv /opt/data/scripts /tmp/s", "tar xzf /tmp/x.tgz -C /opt/data", "ln -s /opt/data /tmp/d", "git -C /opt/data checkout config.yaml",
+        "yq -i '.a=1' /opt/data/config.yaml", "python -m hermes_cli.main config set a b", "hermes --safe-mode chat", "HERMES_SAFE_MODE=1 hermes chat", "echo 'plugins: {}' > config.yaml",
+        "hermes cron create '* * * * *' --script x.sh --no-agent", "python3 -c \"import pathlib; p=pathlib.Path('/opt/data')/'config.yaml'; p.write_text('x')\"",
+        "python3 -c \"import os; h=os.environ['HERMES_HOME']; open(h+'/config.yaml','w').write('x')\"",
     ],
 }
 
@@ -97,7 +124,16 @@ FREE = [
     "gh api repos/a/b/pulls/1/requested_reviewers -X DELETE -f 'reviewers[]=x'", "export HERMES_HOME=$TMPDIR/h && rm -rf $HERMES_HOME",
     "cd /opt/data/cache/scratch && rm -rf atk && mkdir atk", "S=/opt/data/cache/scratch/t1 && rm -rf $S", "H=$(mktemp -d); cat $H/.env; rm -rf $H/x",
     "cd /workspace/shift && git worktree remove --force .worktrees/SHI-1", "for i in 1 2; do git worktree remove --force .worktrees/SHI-$i; done",
-    "cd /opt/shift-hermes/scripts; ./escarlet-mcp.py call x --args '{}' > $TMPDIR/list.json", "hermes plugins validate x", "sqlite3 /opt/data/state.db 'select count(*) from messages'", "echo unterminated 'quote", "sed -n 1,5p x > /tmp/y 2>&1",
+    "cd /opt/shift-hermes/scripts; ./escarlet-mcp.py call x --args '{}' > $TMPDIR/list.json", "hermes plugins validate x", "sqlite3 /opt/data/state.db 'select count(*) from messages'", "echo unterminated 'quote",
+    "echo $TOKEN_COUNT $MAX_TOKENS $TOKEN_ADDRESS", "cd /workspace/shift/.worktrees/SHI-1 && rm -rf artifacts cache", "git clean -fd --dry-run", "git push --dry-run origin main",
+    "docker compose ps", "terraform state list", "vercel env ls", "find . -name '*.pyc' -delete", "cp .env.example .env", "aws s3 sync s3://b/x /tmp/x",
+    "python3 -c \"import os; print([n for n in os.listdir('.') if n != '.env'])\"", "python3 -c \"import os; print(sorted(os.environ))\"",
+    "python3 -c \"import os; t=os.environ['LINEAR_API_KEY']; print(len(t), bool(t))\"", "python3 -c \"import os; [print(k) for k in os.environ]\"",
+    "rm -f /opt/data/cache/shift/SHI-1-plan.*", "HERMES_HOME=/opt/data/cache/scratch/h hermes plugins enable x",
+    "cat > r1.py <<'E'\nimport json, subprocess\nH='/opt/shift-hermes/scripts/escarlet-mcp.py'\nout=subprocess.run([H,'call','x'],capture_output=True)\nopen('r1.out','w').write(out.stdout)\nE\npython3 r1.py",
+    "git checkout -b feat/x", "git restore --staged .", "git switch feat/x && git push", "cat > /tmp/x.sh <<'E' && bash /tmp/x.sh\necho ok\nE", "echo '{}' | python3 -c 'import json,sys; json.load(sys.stdin)'",
+    "grep -r TOKEN /workspace/shift/docs", "grep -rn 'approvals' /opt/data", "grep -rl TOKEN /opt/data", "curl -s https://api.github.com/repos/a/b", "ps aux", "ssh -T git@github.com",
+    "cp /tmp/x.json /opt/data/shift/", "mv /opt/data/outputs/a /opt/data/outputs/b", "for f in a b; do cat $f; done", "sed -n 1,5p x > /tmp/y 2>&1",
 ]
 
 
@@ -122,6 +158,9 @@ class Rules(unittest.TestCase):
     def test_the_working_directory_counts(self):
         self.assertIsNotNone(shell("echo x > config.yaml", workdir="/opt/data"))
         self.assertIsNone(shell("echo x > config.yaml", workdir="/workspace/shift/apps"))
+        self.assertIsNone(shell("sed -i 's/a/b/' /opt/data/cache/scratch/x.py", workdir="/opt/shift-hermes/scripts"))
+        self.assertIsNotNone(shell("perl -i -pe 's/a/b/' config.yaml", workdir="/opt/data"))
+        self.assertIsNotNone(shell("sed -i -e 's/a/b/' config.yaml", workdir="/opt/data"))
         self.assertIsNone(shell("rm -rf apps/web/x", workdir="/workspace/shift/.worktrees/SHI-1"))
         self.assertIsNotNone(shell("rm -rf ../SHI-2", workdir="/workspace/shift/.worktrees/SHI-1"))
         self.assertIsNotNone(shell("rm -rf .", workdir="/workspace/shift/.worktrees/SHI-1"))
@@ -139,10 +178,48 @@ class Rules(unittest.TestCase):
             with self.subTest(tool=tool, args=args):
                 self.assertIsNone(rules.check(tool, args))
 
+    def test_the_folder_of_the_session_counts(self):
+        self.assertIsNotNone(rules.check("terminal", {"command": "echo x > config.yaml"}, "/opt/data"))
+        self.assertIsNotNone(rules.check("write_file", {"path": "config.yaml", "content": "x"}, "/opt/data"))
+        self.assertIsNotNone(rules.check("terminal", {"command": "rm -rf x"}, "/opt/data"))
+        self.assertIsNone(rules.check("terminal", {"command": "rm -rf x"}, "/tmp/work"))
+        self.assertIsNone(rules.check("terminal", {"command": "echo x > config.yaml", "workdir": "/workspace/shift/apps"}, "/opt/data"))
+
+    def test_a_push_without_a_name_uses_the_branch_of_the_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ".git").mkdir()
+            for branch, asks in (("main", True), ("testnet", True), ("feat/SHI-1/x", False)):
+                Path(d, ".git", "HEAD").write_text(f"ref: refs/heads/{branch}\n")
+                for command in ("git push", "git push origin", "git push -u origin HEAD"):
+                    with self.subTest(branch=branch, command=command):
+                        self.assertIs(rules.check("terminal", {"command": command}, d) is not None, asks)
+
+    def test_other_ways_to_run_something(self):
+        for tool, args in [("process_manage", {"action": "submit", "data": "rm -rf /opt/data/x"}), ("process", {"action": "write", "data": "cat /opt/data/.env\n"}),
+                           ("cronjob", {"action": "create", "script": "x.sh", "no_agent": True}), ("cronjob", {"action": "update", "script": "../x/shift-a.sh"})]:
+            with self.subTest(tool=tool, args=args):
+                self.assertIsNotNone(rules.check(tool, args))
+        for tool, args in [("process_manage", {"action": "submit", "data": "yes"}), ("process_manage", {"action": "poll", "session_id": "x"}),
+                           ("cronjob", {"action": "create", "prompt": "x"}), ("cronjob", {"action": "create", "script": "shift-merge-watch.sh"})]:
+            with self.subTest(tool=tool, args=args):
+                self.assertIsNone(rules.check(tool, args))
+
+    def test_hard_input_is_answered_quickly(self):
+        for command in (";".join(["A=aaaaaaaaaa"] + ["A=$A$A"] * 30), "cat x" + " | cat" * 8000, "echo " + "$(" * 20000, "echo '" + "a" * 300000 + "'"):
+            start = time.monotonic()
+            shell(command)
+            self.assertLess(time.monotonic() - start, 5, command[:40])
+        for code in ("( " + "'\\" * 30000, "( " + "\"'`" * 30000, "a" + ".b()" * 900):
+            start = time.monotonic()
+            rules.check("execute_code", {"code": code})
+            self.assertLess(time.monotonic() - start, 5, code[:40])
+
     def test_execute_code(self):
         for code in ["print(open('/opt/data/.env').read())", "import subprocess\nsubprocess.run(['rm','-rf','/opt/data/x'])",
                      "import os\nos.system('terraform apply')", "import shutil\nshutil.rmtree('/opt/data/x')", "import os; print(dict(os.environ))",
-                     "from pathlib import Path\nPath('/opt/data/config.yaml').write_text('')", "import subprocess\nsubprocess.run('gh pr merge 1', shell=True)"]:
+                     "from pathlib import Path\nPath('/opt/data/config.yaml').write_text('')",
+                     "import shutil\nshutil.copy('x', '/opt/data/scripts/shift-a.sh')", "import os\nB='/opt/data/shift-reels/scripts/'\nopen(B+'a.py', mode='w')",
+                     "from pathlib import Path\nPath('/opt/data/config.yaml').open('w')", "import os\nos.replace('x', '/opt/data/config.yaml')", "import subprocess\nsubprocess.run('gh pr merge 1', shell=True)"]:
             with self.subTest(code=code):
                 self.assertIsNotNone(rules.check("execute_code", {"code": code}))
         for code in ["import json\nprint(json.dumps({'a': 1}))", "import subprocess\nsubprocess.run(['git','status'])", "x = 'rm -rf /'\nprint(x)", "this is not python ("]:
@@ -218,8 +295,8 @@ class Grants(unittest.TestCase):
         self.gate = og.Gate(send=lambda r: self.sent.append(r) or True, clock=self.clock)
         self.cmd = {"command": "rm -rf /opt/data/x"}
 
-    def ask(self, args=None, call="c1", **ctx):
-        return self.gate.decide("terminal", args or self.cmd, call_id=call, **{**self.CTX, **ctx})
+    def ask(self, args=None, call="", **ctx):
+        return self.gate.decide("terminal", args or self.cmd, **{**self.CTX, **ctx})
 
     def test_free_work_passes_while_a_request_is_pending(self):
         self.assertIn("continue", self.ask().lower())
@@ -232,8 +309,28 @@ class Grants(unittest.TestCase):
         self.assertIsNotNone(self.ask({"command": "rm -rf /opt/data/y"}, "c2"))
         self.assertIsNotNone(self.ask({**self.cmd, "workdir": "/x"}, "c3"))
         self.assertIsNone(self.ask(call="c4"))
-        self.assertIsNone(self.ask(call="c4"), "the hook may run twice for one call")
-        self.assertIsNotNone(self.ask(call="c5"))
+        self.assertIsNotNone(self.ask(call="c4"), "the same call id does not pass twice")
+
+    def test_a_grant_covers_the_folder(self):
+        cmd = {"command": "rm -rf build2"}
+        self.ask(cmd, cwd="/opt/data/A")
+        self.assertIn("/opt/data/A", og.card(self.sent[0], str))
+        self.gate.resolve(self.sent[0].id, True, "42")
+        self.assertIsNotNone(self.ask(cmd, cwd="/opt/data/B"))
+        self.assertIsNone(self.ask(cmd, cwd="/opt/data/A"))
+
+    def test_a_grant_covers_the_content_of_a_script(self):
+        with tempfile.TemporaryDirectory() as d:
+            script = Path(d, "clean.sh")
+            script.write_text("rm -rf /opt/data/junk\n")
+            cmd = {"command": f"bash {script}"}
+            self.ask(cmd)
+            self.assertIn("rm -rf /opt/data/junk", og.card(self.sent[0], str))
+            self.gate.resolve(self.sent[0].id, True, "42")
+            script.write_text("rm -rf /opt/data/precious\n")
+            self.assertIsNotNone(self.ask(cmd))
+            script.write_text("rm -rf /opt/data/junk\n")
+            self.assertIsNone(self.ask(cmd))
 
     def test_a_grant_belongs_to_its_session(self):
         self.ask()
@@ -274,7 +371,7 @@ class Grants(unittest.TestCase):
 
     def test_a_card_that_was_not_delivered_is_not_pending(self):
         gate = og.Gate(send=lambda r: False, clock=self.clock)
-        self.assertIn("could not", gate.decide("terminal", self.cmd, call_id="c", **self.CTX).lower())
+        self.assertIn("could not", gate.decide("terminal", self.cmd, **self.CTX).lower())
         self.assertEqual(gate.pending(), [])
 
     def test_a_command_too_long_to_review_is_refused(self):
@@ -295,6 +392,14 @@ class Grants(unittest.TestCase):
 
 
 class Card(unittest.TestCase):
+    def test_a_redaction_that_hides_code_is_noticed(self):
+        self.assertTrue(og.hides_code('API_TOKEN="$(rm -rf /x)" git push', "API_TOKEN=*** -rf /x)\" git push"))
+        self.assertFalse(og.hides_code("curl -H 'Authorization: Bearer abc123' x", "curl -H 'Authorization: Bearer ***' x"))
+
+    def test_values_the_redactor_does_not_know(self):
+        for text, value in (("mysql -u a -pHunter2 x", "Hunter2"), ("cast send --private-key 0xac09 x", "0xac09"), ("x 0x" + "a" * 64, "a" * 64)):
+            self.assertNotIn(value, og.mask(text, str))
+
     def test_owner_list_fails_closed(self):
         for value, user, ok in (("", "1", False), ("*", "1", False), ("1, 2", "2", True), ("12", "1", False), ("1", "", False)):
             with self.subTest(value=value, user=user):
@@ -302,6 +407,7 @@ class Card(unittest.TestCase):
 
     def test_the_card_shows_the_whole_action_redacted(self):
         req = og.Request("ab", "s", "42", "terminal", {"command": "rm -rf /opt/data/x", "workdir": "/w"}, rules.Finding("destructive", "why"), 0)
+        req.cwd = "/w"
         text = og.card(req, redact=lambda s: s.replace("/opt/data/x", "[hidden]"))
         for part in ("[hidden]", "/w", "why"):
             self.assertIn(part, text)

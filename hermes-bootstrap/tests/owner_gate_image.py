@@ -116,9 +116,19 @@ with chat():
     check("the session is told", len(injected) == 1 and injected[0]["session_key"] == "agent:main:telegram:dm:42")
     tap(yes)
     check("a second tap does nothing", len(injected) == 1 and "vigente" in answers[-1])
-    gate_result = plugins.resolve_pre_tool_block("terminal", {"command": DANGER}, tool_call_id="c4")
-    check("the same call passes the gate once", gate_result is None)
-    check("and only once", "BLOCKED" in str(plugins.resolve_pre_tool_block("terminal", {"command": DANGER}, tool_call_id="c5")))
+    ask = lambda command: plugins.resolve_pre_tool_block("terminal", {"command": command}, tool_call_id="same")  # noqa: E731
+    check("the same call passes the gate once", ask(DANGER) is None)
+    check("and only once, even with the same call id", "BLOCKED" in str(ask(DANGER)))
+
+    os.makedirs("/opt/data/b/build2", exist_ok=True)
+    call("cd /opt/data/b")
+    before = len(sent)
+    ask("rm -rf build2")
+    check("the card names the folder the session is in", len(sent) == before + 1 and "/opt/data/b" in sent[-1]["text"])
+    tap(sent[-1]["reply_markup"].inline_keyboard[0][0].callback_data)
+    call("cd /opt/data")
+    check("the approval does not follow the session to another folder", "BLOCKED" in str(ask("rm -rf build2")))
+    check("a relative write to the configuration is seen", "BLOCKED" in call("echo x > config.yaml"))
 
 print("all passed" if not failures else f"{failures} failed")
 raise SystemExit(bool(failures))

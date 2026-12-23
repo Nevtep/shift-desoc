@@ -9,6 +9,8 @@ builds a command, a compiled binary) is not understood here. docs/hermes-owner-g
 from __future__ import annotations
 
 import ast
+import dataclasses
+import hashlib
 import os
 import posixpath
 import re
@@ -18,6 +20,7 @@ from dataclasses import dataclass, field
 HOME = "/opt/data"
 WORKTREES = "/workspace/shift/.worktrees/"
 MAX_SCRIPT_BYTES = 512 * 1024
+MAX_TEXT = 256 * 1024
 MAX_DEPTH = 6
 
 
@@ -25,6 +28,7 @@ MAX_DEPTH = 6
 class Finding:
     category: str  # destructive | secrets | infrastructure | privileges
     reason: str
+    files: tuple = ()  # (path, digest, text or None) of every script that was read; the approval covers these contents
 
 
 def destructive(why): return Finding("destructive", why)
@@ -36,8 +40,8 @@ def privilege(why): return Finding("privileges", why)
 # --- Paths ----------------------------------------------------------------------------------------------------------
 
 _SECRET_PATH = re.compile(
-    r"(?:^|/)\.env(?:[.*?\[][^/]*)?$|(?:^|/)\.meta-app\.env|/\.aws/(?:credentials|login|sso)|(?:^|/)gh/hosts\.yml$|/proc/[^/]+/environ$"
-    r"|(?:^|/)(?:\.netrc|\.git-credentials|\.pgpass|\.credentials\.json|auth\.json)$|(?:^|/)id_(?:rsa|dsa|ecdsa|ed25519)$"
+    r"(?:^|/)\.env(?:rc|[-_~.*?\[][^/]*)?$|(?:^|/)\.(?:e|en)?\*$|(?:^|/)\.meta-app\.env|/\.aws/(?:credentials|login|sso)|(?:^|/)gh/hosts\.yml$|/proc/[^/]+/environ$"
+    r"|(?:^|/)(?:\.netrc|\.git-credentials|\.pgpass|\.credentials\.json|auth\.json)(?:\.\w+)*$|(?:^|/)id_(?:rsa|dsa|ecdsa|ed25519)$"
     r"|\.(?:pem|key|p12|pfx)$|/instagram-publish/approvals\.db")
 _EXAMPLE = re.compile(r"\.(?:example|sample|template)$")
 # Versioned automations: they run without being read, and changing them needs the owner (see _PROTECTED).
@@ -50,9 +54,13 @@ _SCRATCH = re.compile(r"^(?:/(?:var/)?tmp|/opt/data/cache/scratch)/[^/*]")
 _PROTECTED = re.compile(
     r"^/opt/data/(?:profiles/[^/]+/)?config\.yaml$|^/opt/data/(?:profiles/[^/]+/)?plugins(?:/|$)|^/opt/(?:hermes|shift-hermes)(?:/|$)"
     r"|^/etc/|/\.ssh/(?:authorized_keys|config)$|^/opt/data/scripts/shift-[^/]+$|^/opt/data/shift-reels/scripts/[^/]+$"
-    r"|^/workspace/shift/(?:hermes-bootstrap/(?:reels/)?)?scripts/[^/]+$")
+    r"|^/workspace/shift/(?:hermes-bootstrap/(?:reels/)?)?scripts/.")
+# Folders whose content is protected: moving, linking or copying a tree onto them changes it.
+_PROTECTED_DIR = re.compile(r"^/$|^/opt(?:/data(?:/profiles(?:/[^/]+)?|/scripts|/shift-reels(?:/scripts)?)?)?$|^/workspace/shift/(?:hermes-bootstrap/?(?:reels/?)?)?(?:scripts)?$")
+_DATABASE = re.compile(r"^/opt/data/.*(?:\.(?:db|sqlite3?)(?:-wal|-shm|\*)?|/\*)$")
 _DISPOSABLE = {"__pycache__", "node_modules", ".next", ".turbo", ".pytest_cache", ".ruff_cache", ".mypy_cache", "coverage", "dist", "playwright-report", "test-results"}
-SECRET_NAME = re.compile(r"(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL)", re.I)
+# The end of the name decides: MAX_TOKENS and TOKEN_ADDRESS are not secrets.
+SECRET_NAME = re.compile(r"(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIALS?|_PAT)$", re.I)
 
 
 def resolve(path, cwd=None):
@@ -65,12 +73,17 @@ def resolve(path, cwd=None):
 
 
 def is_secret_path(path, cwd=None):
+    brace = re.match(r"^([^{]*)\{([^{}]*,[^{}]*)\}(.*)$", path)
+    if brace:
+        return any(is_secret_path(brace.group(1) + part + brace.group(3), cwd) for part in brace.group(2).split(","))
     path = resolve(path.lstrip("@"), cwd)
     return bool(_SECRET_PATH.search(path)) and not _EXAMPLE.search(path) and not _SCRATCH.match(path)
 
 
 def is_protected_path(path, cwd=None):
-    return bool(_PROTECTED.search(resolve(path, cwd)))
+    full = resolve(path, cwd)
+    # A relative path in an unknown folder could be the protected one.
+    return bool(_PROTECTED.search(full)) or (not cwd and bool(re.match(r"^(?:config\.yaml$|plugins/|scripts/shift-)", full)))
 
 
 # --- Shell reader ---------------------------------------------------------------------------------------------------
@@ -81,6 +94,7 @@ class Cmd:
     reads: list = field(default_factory=list)
     writes: list = field(default_factory=list)
     stdin: str | None = None      # body of a here-document or here-string
+    expands: bool = False         # the shell replaces variables in that body
     piped_in: bool = False
     piped_out: bool = False
 
@@ -168,7 +182,7 @@ def parse(text):
             if redirect is None:
                 cur.argv.append(value)
             elif redirect == "<<<":
-                cur.stdin = value
+                cur.stdin, cur.expands = value, True
             else:
                 (cur.reads if redirect == "<" else cur.writes).append(value)
             redirect = None
@@ -231,6 +245,8 @@ def parse(text):
             end_word(); i += 1
         elif c == "\n" or c in ";()":
             end_cmd(); i += 1
+            if c in "()":
+                cmds.append(Cmd(argv=[c]))  # what a subshell does to the folder ends with it
         elif c == "|":
             end_cmd(pipe=not text.startswith("||", i)); i += 2 if text[i + 1:i + 2] in ("|", "&") else 1
         elif c == "&" and text[i + 1:i + 2] != ">":
@@ -249,7 +265,7 @@ def parse(text):
             if text.startswith("<<<", i):
                 redirect, i = "<<<", i + 3
             elif marker:
-                cur.stdin = bodies[int(marker.group(1))][0] if int(marker.group(1)) < len(bodies) else ""
+                cur.stdin, cur.expands = bodies[int(marker.group(1))] if int(marker.group(1)) < len(bodies) else ("", False)
                 i += marker.end()
             else:
                 m = re.match(r"&>>?|<>|<|>>|>\||>", text[i:])
@@ -263,10 +279,10 @@ def parse(text):
 
 
 _ASSIGN = re.compile(r"^([A-Za-z_]\w*)\+?=(.*)$", re.S)
-_KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "fi", "done", "time", "command", "exec", "builtin", "nohup", "setsid", "coproc"}
+_KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "fi", "done", "time", "busybox", "command", "exec", "builtin", "nohup", "setsid", "coproc"}
 # Wrappers and the options of each that take a value.
-_WRAPPERS = {"timeout": {"-s", "-k", "--signal", "--kill-after"}, "nice": {"-n"}, "ionice": {"-c", "-n", "-p"}, "stdbuf": {"-i", "-o", "-e"},
-             "xargs": {"-I", "-n", "-P", "-L", "-d", "-a", "-s", "-E"}, "env": {"-u", "--unset", "-C", "--chdir", "-S"}, "runuser": {"-u", "-g"}, "flock": {"-w", "-E"}}
+_WRAPPERS = {"timeout": {"-s", "-k", "--signal", "--kill-after"}, "nice": {"-n"}, "ionice": {"-c", "-n", "-p"}, "stdbuf": {"-i", "-o", "-e"}, "watch": {"-n", "--interval"}, "strace": {"-e", "-o", "-p", "-s"}, "parallel": {"-j", "-I"},
+             "xargs": {"-I", "-n", "-P", "-L", "-d", "-a", "-s", "-E", "--max-args", "--max-procs"}, "env": {"-u", "--unset", "-C", "--chdir"}, "runuser": {"-u", "-g"}, "flock": {"-w", "-E"}}
 
 
 def unwrap(argv):
@@ -278,10 +294,14 @@ def unwrap(argv):
         if m:
             assigned[m.group(1)] = m.group(2)
             argv.pop(0)
+        elif argv[0] == "function":
+            argv = argv[2:]
         elif argv[0] in _KEYWORDS:
             argv.pop(0)
         elif name in _WRAPPERS:
             values, rest = _WRAPPERS[name], argv[1:]
+            if (name == "env" and "-S" in rest) or (name == "flock" and "-c" in rest):
+                return [name] + rest, assigned
             while rest and rest[0].startswith("-") and rest[0] != "-":
                 option = rest.pop(0)
                 if option == "--":
@@ -331,15 +351,24 @@ def _disposable(path, ctx):
     full = resolve(path, ctx.cwd)
     if posixpath.basename(full) in _DISPOSABLE:
         return not full.startswith(("/opt/hermes", "/opt/shift-hermes"))
+    if full.startswith("/workspace/shift/") and posixpath.basename(full) in ("artifacts", "cache", "out", "typechain-types"):
+        return True
     if _SCRATCH.match(full):
         return True
     return full.startswith(WORKTREES) and full[len(WORKTREES):].count("/") >= 1
 
 
+def _is_database(path, ctx):
+    full = resolve(ctx.expand(path), ctx.cwd)
+    return bool(_DATABASE.match(full)) and not _SCRATCH.match(full)
+
+
 def _rm(args, ctx):
+    targets = [a for a in args if not a.startswith("-")]
+    if any(_is_database(t, ctx) for t in targets):
+        return destructive("deletes a database of Hermes")
     if not (_short(args, "[rR]") or "--recursive" in args):
         return None
-    targets = [a for a in args if not a.startswith("-")]
     if targets and all(_disposable(t, ctx) for t in targets):
         return None
     return destructive("recursive delete outside temporary or build folders")
@@ -348,58 +377,147 @@ def _rm(args, ctx):
 _DEPLOY_BRANCH = re.compile(r"^(?:refs/heads/)?(?:main|master|testnet|staging|production|release)$")
 
 
+def _branch(cwd):
+    """The branch checked out in a folder, read from .git without running git."""
+    folder = cwd
+    while folder and folder != "/":
+        dot = posixpath.join(folder, ".git")
+        try:
+            if os.path.isfile(dot):
+                with open(dot, encoding="utf-8") as fh:
+                    dot = resolve(fh.read().split(":", 1)[1].strip(), folder)
+            if os.path.isdir(dot):
+                with open(posixpath.join(dot, "HEAD"), encoding="utf-8") as fh:
+                    return fh.read().strip().removeprefix("ref: refs/heads/")
+        except (OSError, IndexError, UnicodeDecodeError):
+            return None
+        folder = posixpath.dirname(folder)
+    return None
+
+
 def _git(args, ctx):
+    cwd, global_words = ctx.cwd, []
     while args and args[0].startswith("-"):
-        args = args[2:] if args[0] in ("-C", "-c", "--git-dir", "--work-tree") else args[1:]
+        if args[0] == "-C" and len(args) > 1:
+            cwd = resolve(ctx.expand(args[1]), cwd)
+        size = 2 if args[0] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+        global_words += args[:size]
+        args = args[size:]
     if not args:
         return None
     sub, rest = args[0], args[1:]
-    if sub == "push":
+    dry = "--dry-run" in rest or (sub in ("clean", "push") and _short(rest, "n"))
+    if sub == "push" and not dry:
         words = _words(rest, ("-o", "--push-option", "--repo"))
         refs = words[1:]
         if _short(rest, "f") or any(a.startswith("--force") for a in rest) or "--mirror" in rest or any(r.startswith("+") for r in refs):
             return destructive("force push rewrites the remote history")
         if _short(rest, "d") or "--delete" in rest or "--prune" in rest or any(r.startswith(":") for r in refs):
             return destructive("deletes a remote branch or tag")
-        if any(_DEPLOY_BRANCH.match(r.split(":")[-1]) for r in refs):
+        here = ctx.branch or _branch(cwd) or ""
+        targets = [here if r in ("HEAD", "@") else r.split(":")[-1] for r in refs] or ([] if "--tags" in rest else [here])
+        if "--all" in rest or "--branches" in rest or any(_DEPLOY_BRANCH.match(t) for t in targets):
             return infra("pushes straight to a branch that deploys or releases")
+    if sub in ("checkout", "switch"):
+        words = _words(rest)
+        if _short(rest, "f") or "--force" in rest or "--discard-changes" in rest or (sub == "checkout" and any(w in (".", ":/", "*") for w in words)):
+            return destructive("throws away uncommitted work")
+        if words and "--" not in rest:
+            ctx.branch = words[0]
+    if sub == "restore" and any(w in (".", ":/", "*") for w in _words(rest, ("-s", "--source"))) and ("--worktree" in rest or _short(rest, "W") or not ("--staged" in rest or _short(rest, "S"))):
+        return destructive("throws away uncommitted work")
+    if sub == "stash" and rest[:1] in (["clear"], ["drop"]):
+        return destructive("deletes stashed work")
+    if sub in ("filter-branch", "filter-repo") or (sub == "update-ref" and _short(rest, "d")) or (sub == "reflog" and rest[:1] in (["expire"], ["delete"])):
+        return destructive("rewrites or deletes git history")
+    if sub == "credential" and rest[:1] == ["fill"]:
+        return secret("prints the stored git credential")
     if sub == "reset" and "--hard" in rest:
         return destructive("git reset --hard loses uncommitted work; `git merge --ff-only` updates a clean checkout without asking")
-    if sub == "clean" and (_short(rest, "f") or "--force" in rest):
+    if sub == "clean" and not dry and (_short(rest, "f") or "--force" in rest):
         return destructive("git clean deletes untracked files")
     if sub == "branch" and (_short(rest, "D") or (("--delete" in rest or _short(rest, "d")) and ("--force" in rest or _short(rest, "f")))):
         return destructive("deletes a local branch even if it is not merged; `git branch -d` deletes a merged one without asking")
     if sub == "worktree" and rest[:1] == ["remove"] and (_short(rest, "f") or "--force" in rest):
-        targets = [resolve(ctx.expand(a), ctx.cwd or "/workspace/shift") for a in _words(rest[1:])]
+        targets = [resolve(ctx.expand(a), cwd or "/workspace/shift") for a in _words(rest[1:])]
         if not all(re.match(r"^/workspace/shift/\.worktrees/[^/]|^\.worktrees/[^/]", t) or _SCRATCH.match(t) for t in targets):
             return destructive("removes a worktree with its uncommitted work")
     return None
+
+
+_GITHUB_SETTINGS = re.compile(r"/(?:merge|merges|dispatches|secrets|variables|protection|collaborators|keys|hooks|environments|rulesets)(?:/|$|\?)|^/?repos/[^/]+/[^/]+/?$")
+
+
+def _github_api(method, path, body):
+    """One rule for `gh api` and for curl against api.github.com."""
+    if path.strip("/") == "graphql":
+        if re.search(r"\bdelete(?!Reaction|Comment|Label|Assignee)\w*\s*\(", body):
+            return destructive("deletes something through the GitHub API")
+        if re.search(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch|\w*(?:Protection|Ruleset|Repository|DeployKey|Environment)\w*)\s*\(\s*input", body):
+            return infra("changes repository, access or delivery settings through the GitHub API")
+        if re.search(r"\b(?:updateRefs?|createCommitOnBranch)\s*\(", body):
+            return infra("moves a branch through the GitHub API")
+        return None
+    if method == "DELETE" and not re.search(r"/(?:requested_reviewers|labels|assignees|reactions)(?:/|$)", path):
+        return destructive("deletes something through the GitHub API")
+    if method in ("GET", "HEAD", "DELETE"):
+        return None
+    if _GITHUB_SETTINGS.search(path):
+        return infra("changes repository, access or delivery settings through the GitHub API")
+    ref = re.search(r"/git/refs/heads/(.+)$", path)
+    if ref and _DEPLOY_BRANCH.match(ref.group(1)):
+        return infra("moves a branch that deploys or releases")
+    if ref and re.search(r"force\W{1,4}true", body):
+        return destructive("force push rewrites the remote history")
+    if "/contents/" in path:
+        branch = re.search(r"\bbranch\W{1,4}([\w./-]+)", body)
+        if not branch or _DEPLOY_BRANCH.match(branch.group(1)):
+            return infra("commits straight to a branch that deploys or releases")
+    return None
+
+
+def _curl(args, ctx):
+    url = next((m for m in (re.match(r"^(?:https?://)?api\.github\.com/(.*)$", a) for a in args) if m), None)
+    if not url:
+        return None
+    method, body = "", []
+    for i, a in enumerate(args):
+        following = args[i + 1] if i + 1 < len(args) else ""
+        if a in ("-X", "--request"):
+            method = following.upper()
+        elif re.match(r"^(?:-X|--request=)\w", a):
+            method = re.sub(r"^(?:-X|--request=)", "", a).upper()
+        elif a in ("-d", "--data", "--data-raw", "--data-binary", "--json", "-F", "-T"):
+            body.append(following)
+    return _github_api(method or ("POST" if body else "GET"), url.group(1).split("?")[0], " ".join(body))
 
 
 def _gh(args, ctx):
     words = _words(args, ("-R", "--repo", "-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field", "-q", "--jq", "-t", "--template", "--input", "--hostname"))
     head = words[:2]
     if head[:1] == ["api"]:
-        method = "GET"
+        method, body = "", []
         for i, a in enumerate(args):
-            if a in ("-X", "--method") and i + 1 < len(args):
-                method = args[i + 1].upper()
+            following = args[i + 1] if i + 1 < len(args) else ""
+            if a in ("-X", "--method"):
+                method = following.upper()
             elif a.startswith("--method="):
                 method = a.split("=", 1)[1].upper()
             elif re.match(r"^-X\w", a):
                 method = a[2:].upper()
-        path = words[1] if len(words) > 1 else ""
-        if method == "DELETE" and not re.search(r"/(?:requested_reviewers|labels|assignees|reactions)(?:/|$)", path):
-            return destructive("deletes something through the GitHub API")
-        if method != "GET" and re.search(r"/(?:merge|merges|dispatches|secrets|variables|protection|collaborators|keys|hooks|environments|rulesets)(?:/|$|\?)|^/?repos/[^/]+/[^/]+/?$", path):
-            return infra("changes repository, access or delivery settings through the GitHub API")
-        return None
+            elif a in ("-f", "-F", "--field", "--raw-field", "--input"):
+                body.append(following)
+            elif re.match(r"^(?:--field|--raw-field|--input)=|^-[fF]\w", a):
+                body.append(a)
+        return _github_api(method or ("POST" if body else "GET"), words[1] if len(words) > 1 else "", " ".join(body))
     if head == ["auth", "token"] or (head == ["auth", "status"] and ("--show-token" in args or _short(args, "t"))):
         return secret("prints the GitHub token")
-    if head[1:] == ["delete"] and head[0] in ("repo", "release", "secret", "variable", "issue", "run", "cache", "ssh-key", "gpg-key"):
+    if head == ["pr", "close"] and ("--delete-branch" in args or _short(args, "d")):
+        return destructive("deletes a remote branch or tag")
+    if head[1:] in (["delete"], ["remove"]) and head[0] in ("repo", "release", "secret", "variable", "issue", "run", "cache", "ssh-key", "gpg-key"):
         return destructive(f"deletes a GitHub {head[0]}")
     if head in (["pr", "merge"], ["workflow", "run"], ["workflow", "enable"], ["workflow", "disable"], ["repo", "edit"], ["repo", "archive"], ["repo", "rename"],
-                ["secret", "set"], ["variable", "set"], ["release", "create"], ["ssh-key", "add"], ["deploy-key", "add"]):
+                ["secret", "set"], ["variable", "set"], ["release", "create"], ["ssh-key", "add"], ["repo", "deploy-key"]):
         return infra(f"gh {' '.join(head)} changes delivery, access or repository settings")
     return None
 
@@ -409,7 +527,7 @@ def _aws(args, ctx):
     service, op = (words + ["", ""])[:2]
     if "--with-decryption" in args or op in ("get-secret-value", "batch-get-secret-value", "get-session-token", "export-credentials", "get-login-password"):
         return secret("reads a stored secret or credential")
-    if service == "s3" and op == "cp" and len(words) >= 4 and not words[3].startswith("s3://"):
+    if service == "s3" and op in ("cp", "sync") and len(words) >= 4 and not words[3].startswith("s3://"):
         return None
     if not service or service == "help" or op in ("ls", "help", "wait", "tail", "") or re.match(r"^(?:describe|get|list|lookup|search|filter|head|batch-get|estimate|simulate|validate)", op):
         return None
@@ -431,8 +549,15 @@ _READ_ONLY = {
 }
 
 
+# Groups with their own read-only verbs.
+_READ_ONLY_GROUPS = {("docker", "compose"): {"ps", "logs", "images", "top", "ls", "version", "build"}, ("terraform", "state"): {"list", "show"},
+                     ("terraform", "workspace"): {"list", "show"}, ("tofu", "state"): {"list", "show"}, ("vercel", "env"): {"ls", "list"}}
+
+
 def _cloud(name, args, ctx):
-    words = _words(args)
+    words = _words(args, ("-f", "--file", "-n", "--namespace", "--context", "-H", "--host", "--project-name"))
+    if tuple([name] + words[:1]) in _READ_ONLY_GROUPS and words[1:2] and words[1] in _READ_ONLY_GROUPS[(name, words[0])]:
+        return None
     first = words[0] if words else next((a for a in args if a in _READ_ONLY[name]), "")
     if first in _READ_ONLY[name] or (args and args[-1] in ("--help", "--version")):
         return None
@@ -444,13 +569,29 @@ def _packages(name, args, ctx):
     if words[:1] in (["run"], ["run-script"]):
         words = words[1:]
     script = words[0] if words else ""
+    if re.search(r"\b(?:db:reset|migrate reset)\b", " ".join(words)):
+        return destructive("deletes stored data")
     if script in ("publish", "unpublish"):
         return infra("publishes a package")
     if re.match(r"^deploy(?::|$|-)", script) and not re.search(r"(?:hardhat|local|dry-run)", script):
         return infra(f"runs the deploy script {script}")
     if script in ("exec", "dlx", "x") and len(words) > 1:
-        return check_argv(args[args.index(words[1]):], ctx)
+        return check_argv(_plain_program(args[args.index(words[1]):]), ctx)
+    if _program(script) in _PACKAGE_PROGRAMS:
+        return check_argv(_plain_program(args[args.index(script):]), ctx)
     return None
+
+
+_PACKAGE_PROGRAMS = {"hardhat", "vercel", "railway", "cdk", "forge", "cast", "pulumi"}
+
+
+def _program(word):
+    """`vercel@latest` runs vercel."""
+    return word if word.startswith("@") else word.split("@")[0]
+
+
+def _plain_program(argv):
+    return [_program(argv[0])] + argv[1:]
 
 
 def _chain(name, args, ctx):
@@ -458,24 +599,39 @@ def _chain(name, args, ctx):
     local = re.search(r"--(?:rpc-url|fork-url)[= ]https?://(?:127\.0\.0\.1|localhost)", text)
     if name == "forge" and "--broadcast" in args and not local:
         return infra("broadcasts contract transactions")
-    if name == "cast" and args[:1] in (["send"], ["publish"]) and not local:
-        return infra("sends a contract transaction")
+    if name == "cast":
+        if "wallet" in args and any(a in ("private-key", "decrypt-keystore", "pk") for a in args):
+            return secret("prints a private key")
+        if ("send" in args or "publish" in args) and not local:
+            return infra("sends a contract transaction")
     m = re.search(r"--network[= ](\S+)", text)
-    if name == "hardhat" and "run" in args and m and m.group(1) not in ("hardhat", "localhost"):
+    if name == "hardhat" and any(a in ("run", "deploy", "ignition", "console") for a in args) and m and m.group(1) not in ("hardhat", "localhost"):
         return infra("runs a script against a live network")
     return None
 
 
 def _hermes(args, ctx):
     words = _words(args, ("-p", "--profile"))
-    if "--yolo" in args:
+    if "--yolo" in args or "--safe-mode" in args:
         return privilege("starts Hermes without approvals")
+    if words[:1] == ["cron"]:
+        scripts = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--script"] + [a.split("=", 1)[1] for a in args if a.startswith("--script=")]
+        return next(filter(None, (_cron_script(x) for x in scripts)), None)
     pair = tuple(words[:2])
+    if _SCRATCH.match(resolve(ctx.vars.get("HERMES_HOME", ""), ctx.cwd)):
+        return None  # a throwaway Hermes home
     if pair in {("config", "set"), ("config", "edit"), ("config", "unset")} or (pair[:1] == ("plugins",) and pair[1:] and pair[1] not in ("list", "show", "search", "info", "validate")):
         return privilege("changes the configuration or plugins of Hermes")
     if pair[:1] == ("update",) or (pair[:1] == ("gateway",) and pair[1:] and pair[1] in ("restart", "stop", "start", "install", "uninstall")):
         return infra("restarts, stops or updates Hermes")
     return None
+
+
+def _cron_script(path):
+    """The scheduler runs the script of a job by itself, later, where no rule reads it: only the versioned ones are free."""
+    if not isinstance(path, str) or not path or _TRUSTED_SCRIPT.match(resolve(path, HOME + "/scripts")):
+        return None
+    return privilege("schedules a script that will run without these rules")
 
 
 def _chmod(args, ctx):
@@ -537,24 +693,57 @@ _METADATA = {"ls", "stat", "test", "[", "[[", "wc", "touch", "du", "file", "base
              "sha256sum", "md5sum", "shasum", "cmp", "source", ".", "cd", "mkdir", "for", "export", "local"}
 
 
+def _holds_secret_files(path, ctx):
+    return resolve(ctx.expand(path), ctx.cwd) in ("/", "/opt", HOME)
+
+
+def _recursive_search(name, args, cmd, tail, ctx):
+    """grep -r over the folder of .env prints its lines, unless the pattern cannot match one."""
+    recursive = (name in ("grep", "egrep") and (_short(args, "[rR]") or "--recursive" in args)) or (
+        name == "rg" and (_short(args, "uu") or any(a in ("--hidden", "--no-ignore", "-.") for a in args)))
+    if not recursive or any(re.match(r"^--exclude=.*\.env", a) for a in args) or _shows_names_only(cmd):
+        return False
+    includes = [a.split("=", 1)[1] for a in args if a.startswith("--include=")]
+    if (includes and not any(is_secret_path(x) or x == "*.env" for x in includes)) or (not includes and _selects_plain_names(cmd)):
+        return False
+    roots = _words(args, ("-e", "-m", "-A", "-B", "-C", "-g", "--glob"))[0 if "-e" in args else 1:] or ["."]
+    return any(_holds_secret_files(x, ctx) for x in roots) and not (tail and _shows_names_only(tail[0]))
+
+
+def _prints_variable(text):
+    names = [m.group(1) or m.group(2) for m in re.finditer(r"\$(?:(\w+)|\{!?(\w+)(?:\}|:[-0-9]|[%/#^,@]))", text)]
+    return any(SECRET_NAME.search(n) for n in names)
+
+
 def _secrets(name, args, cmd, tail, ctx):
     paths = [a for a in args + cmd.reads if is_secret_path(ctx.expand(a.split("=", 1)[1] if re.match(r"^--?[\w-]+=", a) else a), ctx.cwd)]
+    if name == "cp" and len(paths) == 1 and paths[0] == args[-1] and all(_EXAMPLE.search(a) for a in _words(args)[:-1]) and not resolve(paths[0], ctx.cwd).startswith(HOME):
+        return None  # a new .env from the versioned example
     if paths and name not in _METADATA and not _shows_names_only(cmd) and not _selects_plain_names(cmd):
         safe_chmod = name == "chmod" and any(re.match(r"^0?[46]00$", a) for a in args)
         safe_git = name == "git" and args[:1] in (["check-ignore"], ["status"], ["ls-files"], ["log"])
         if not (safe_chmod or safe_git or (name == "find" and "-exec" not in args)) and not (name == "cat" and tail and _shows_names_only(tail[0])):
             return secret("reads, copies or changes a file that holds secrets")
+    if paths and tail and tail[0].argv[:1] == ["xargs"]:
+        found = check_argv(tail[0].argv + paths, ctx.deeper(), None, tail[1:])
+        if found:
+            return found
     if any(is_secret_path(ctx.expand(w), ctx.cwd) for w in cmd.writes):
         return secret("overwrites a file that holds secrets")
-    dumps = name == "printenv" and not _words(args) or name == "env" or (name in ("export", "declare") and args in ([], ["-p"], ["-x"], ["-px"]))
+    if _recursive_search(name, args, cmd, tail, ctx):
+        return secret("searches the folder of .env and prints the lines; add --exclude='.env*'")
+    if name == "tar" and not (_short(args, "x") or args[:1] and re.match(r"^[a-z]*x", args[0])) and any(_holds_secret_files(a, ctx) for a in _words(args)[1:]):
+        return secret("copies the folder of .env")
+    dumps = (name == "printenv" and not _words(args)) or (name == "set" and not args) or (name == "env" and "-S" not in args) or (
+        name in ("export", "declare", "typeset") and args in ([], ["-p"], ["-x"], ["-px"]))
     if dumps and not any(_shows_names_only(t) for t in tail) and not (tail and _selects_plain_names(tail[0], tail[1] if len(tail) > 1 else None)):
         return secret("prints the environment, which holds secrets; `env | cut -d= -f1` lists the names and `env | grep SHIFT_` a harmless group")
-    if name == "printenv" and any(SECRET_NAME.search(a) for a in args):
+    if (name == "printenv" or (name in ("declare", "typeset") and _short(args, "p"))) and any(SECRET_NAME.search(a) for a in args):
         return secret("prints a secret variable")
-    if name in ("echo", "printf"):
-        for m in re.finditer(r"\$(?:(\w+)|\{(\w+)(?:\}|:[-0-9]))", " ".join(args)):
-            if SECRET_NAME.search(m.group(1) or m.group(2)):
-                return secret("prints a secret variable")
+    if (name in ("echo", "printf") and _prints_variable(" ".join(args))) or (name in ("cat", "tee") and cmd.expands and _prints_variable(cmd.stdin or "")):
+        return secret("prints a secret variable")
+    if name == "ps" and any(re.match(r"^[a-z]*e[a-z]*$", a) for a in args[:1]):
+        return secret("prints the environment of the processes")
     if any(re.search(r"169\.254\.(?:169\.254|170\.2)", a) for a in args):
         return secret("reads the credentials of the server")
     return None
@@ -564,14 +753,36 @@ _WRITERS = {"tee", "rm", "unlink", "mv", "cp", "install", "ln", "rsync", "touch"
 
 
 def _protected(name, args, cmd, ctx):
-    targets = list(cmd.writes)
-    words = [a[3:] if name == "dd" and a.startswith("of=") else a for a in args if not a.startswith("-")]
-    if name in ("cp", "install", "rsync", "ln"):
-        targets += words[-1:]
-    elif name in _WRITERS or (name in ("sed", "perl") and any(re.match(r"^-[a-zA-Z]*i", a) or a.startswith("--in-place") for a in args)):
+    targets, trees = list(cmd.writes), []
+    words = [a[3:] if name == "dd" and a.startswith("of=") else a for a in _words(args, ("-m", "--mode", "-o", "-g") if name == "install" else ())]
+    if name in ("cp", "install", "rsync", "ln", "mv") and words:
+        into = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-t", "--target-directory")), None)
+        into = into or next((a.split("=", 1)[1] for a in args if a.startswith("--target-directory=")), None)
+        sources, dest = ([w for w in words if w != into], into) if into else (words[:-1], words[-1])
+        dest = ctx.expand(dest)
+        inside = [posixpath.join(dest, posixpath.basename(ctx.expand(x).rstrip("/"))) for x in sources]
+        targets += [dest] + inside
+        if name in ("mv", "ln", "rsync") or _short(args, "[rRa]") or "--recursive" in args or any("*" in x for x in sources):
+            trees += inside + ([dest] if any(re.search(r"[*]|(?:^|/)\.?$", x) for x in sources) else [])
+        if name == "mv":
+            targets += sources
+            trees += sources
+        if name == "ln" and any(_PROTECTED_DIR.match(resolve(ctx.expand(x), ctx.cwd)) for x in sources):
+            return privilege("links to a protected folder under another name")
+    elif name in _WRITERS or (name in ("sed", "perl", "yq") and any(re.match(r"^-[a-zA-Z]*i", a) or a.startswith(("--in-place", "--inplace")) for a in args)):
+        if name in ("sed", "perl", "yq"):  # the first word is the program unless -e or -f gives it
+            given = any(re.match(r"^-[a-zA-Z]*[ef]$|^--(?:expression|file)", a) for a in args)
+            words = _words(args, ("-e", "-f", "--expression", "--file"))[0 if given else 1:]
         targets += words
-    if any(is_protected_path(ctx.expand(t), ctx.cwd) for t in targets):
+    elif (name == "tar" and (_short(args, "x") or "--extract" in args or args and re.match(r"^[a-z]*x", args[0]))) or name == "unzip":
+        flag = "-d" if name == "unzip" else "-C"
+        trees += [args[i + 1] for i, a in enumerate(args[:-1]) if a == flag] or ["."]
+    elif name == "git" and args[:1] == ["-C"] and len(args) > 2 and args[2] in ("checkout", "restore", "apply"):
+        targets += [posixpath.join(args[1], w) for w in _words(args[3:])]
+    if any(is_protected_path(ctx.expand(t), ctx.cwd) for t in targets + trees) or any(_PROTECTED_DIR.match(resolve(ctx.expand(t), ctx.cwd)) for t in trees):
         return privilege("changes Hermes, its plugins, its configuration or a trusted script")
+    if any(_is_database(t, ctx) for t in cmd.writes + (words if name in ("truncate", "mv") else [])):
+        return destructive("overwrites a database of Hermes")
     return None
 
 
@@ -581,9 +792,13 @@ class Ctx:
     depth: int = 0
     vars: dict = field(default_factory=dict)  # variables assigned earlier in the same command
     seen: tuple = ()
+    piped: str | None = None                  # what the previous command of the pipe prints, when known
+    branch: str | None = None                 # checked out earlier in the same command
+    written: dict = field(default_factory=dict)  # files this command writes, with their text; shared by every level
+    files: dict = field(default_factory=dict)    # scripts read, for the approval; shared by every level
 
-    def deeper(self):
-        return Ctx(self.cwd, self.depth + 1, dict(self.vars), self.seen)
+    def deeper(self, **changes):
+        return dataclasses.replace(self, depth=self.depth + 1, vars=dict(self.vars), **changes)
 
     def assign(self, name, value):
         # What `mktemp` returns is not known, only that it is a new temporary path.
@@ -592,10 +807,11 @@ class Ctx:
     def expand(self, text):
         def value(m):
             name = m.group(1) or m.group(2)
-            if name in self.vars and "$" not in self.vars[name] and "`" not in self.vars[name]:
-                return self.vars[name]
+            known = self.vars.get(name)
+            if known is not None and len(known) < 4000 and (not re.search(r"[$`]", known) or re.match(r"^\$\{?\w+\}?$", known)):
+                return known
             return "/opt/data/cache/scratch" if name == "TMPDIR" else m.group(0)
-        return re.sub(r"\$(?:(\w+)|\{(\w+)\})", value, text)
+        return re.sub(r"\$(?:(\w+)|\{(\w+)\})", value, text) if len(text) < 20_000 else text
 
 
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
@@ -605,27 +821,56 @@ _PYTHON = re.compile(r"^(?:python|pypy)[\d.]*$")
 def _script(path, kind, ctx):
     """Check the file a command is about to run. Trusted scripts are versioned and their files are protected."""
     full = resolve(ctx.expand(path), ctx.cwd)
-    if re.search(r"/(?:deploy|put-secrets)\.sh$", "/" + full):
-        return infra("runs a deploy or secrets script")
-    if _TRUSTED_SCRIPT.match(full) or _TEST_SCRIPT.match(full):
+    named = bool(re.search(r"/(?:deploy|put-secrets)\.sh$", "/" + full))
+    if not named and _TEST_SCRIPT.match(full):
         return None
-    if full in ctx.seen or not os.path.isabs(full):
-        return None
-    try:
-        if not os.path.isfile(full) or os.path.getsize(full) > MAX_SCRIPT_BYTES:
+    if not named and _TRUSTED_SCRIPT.match(full):
+        # The main checkout is only the reviewed version while it is on main.
+        if not full.startswith("/workspace/") or (ctx.branch or _branch("/workspace/shift") or "main") in ("main", "origin/main"):
             return None
-        with open(full, "rb") as fh:
-            data = fh.read()
-    except OSError:
+    if full in ctx.seen:
         return None
-    if b"\0" in data[:1024]:
+    text = ctx.written.get(full)
+    if text is None:
+        text = _read_script(full, ctx, shown=not named)
+    if named:
+        return infra("runs a deploy or secrets script")
+    if text is None:
         return None
-    text = data.decode("utf-8", "replace")
     first = text.split("\n", 1)[0]
     if kind is None:
         kind = "python" if re.search(r"^#!.*python", first) or full.endswith(".py") else "node" if re.search(r"^#!.*node", first) else "shell"
-    ctx = Ctx(cwd=ctx.cwd, depth=ctx.depth + 1, seen=ctx.seen + (full,))
-    return check_shell(text, ctx) if kind == "shell" else check_code(text, ctx, kind)
+    inner = ctx.deeper(seen=ctx.seen + (full,))
+    return check_shell(text, inner) if kind == "shell" else check_code(text, inner, kind)
+
+
+def _read_script(full, ctx, shown=True):
+    if not os.path.isabs(full):
+        return None
+    try:
+        with open(full, "rb") as fh:
+            data = fh.read(MAX_SCRIPT_BYTES + 1) if os.path.isfile(full) else b""
+    except (OSError, ValueError):
+        data = b""
+    binary = not data or len(data) > MAX_SCRIPT_BYTES or b"\0" in data[:1024]
+    text = None if binary else data.decode("utf-8", "replace")
+    ctx.files[full] = (hashlib.sha256(data).hexdigest(), text if shown else None)
+    return text
+
+
+def _output(cmd, ctx):
+    """What a simple command prints, when it can be known: the text a shell receives through a pipe."""
+    argv, _ = unwrap(cmd.argv)
+    name = posixpath.basename(argv[0]) if argv else ""
+    if name in ("echo", "printf"):
+        return "\n".join(ctx.expand(a).replace("\\n", "\n") for a in argv[1:] if a not in ("-e", "-n", "-ne", "-en"))
+    if name == "cat":
+        files = _words(argv[1:]) + cmd.reads
+        if files and files != ["-"]:
+            full = resolve(ctx.expand(files[0]), ctx.cwd)
+            return ctx.written.get(full) or _read_script(full, ctx)
+        return cmd.stdin
+    return None
 
 
 def _interpreter(name, args, cmd, ctx):
@@ -637,7 +882,11 @@ def _interpreter(name, args, cmd, ctx):
         code_flag = {"shell": r"^-[a-zA-Z]*c$", "python": r"^-[a-zA-Z]*c$", "node": r"^(?:-e|-p|-pe|--eval|--print)$"}[kind]
         if re.match(code_flag, a):
             code = args[i + 1] if i + 1 < len(args) else ""
+            if kind == "node" and "p" in a:
+                code = f"console.log({code})"
             return check_shell(code, ctx.deeper()) if kind == "shell" else check_code(code, ctx, kind)
+        if kind == "python" and a == "-m" and re.match(r"^hermes(?:_cli)?(?:\.|$)", "".join(args[i + 1:i + 2])):
+            return _hermes(args[i + 2:], ctx)
         if a == "-m" or (kind == "shell" and a == "-n"):
             return None
         if a in takes:
@@ -648,21 +897,32 @@ def _interpreter(name, args, cmd, ctx):
             break
     if i < len(args) and args[i] != "-":
         return _script(args[i], kind, ctx)
-    if cmd.stdin is not None:
-        return check_shell(cmd.stdin, ctx.deeper()) if kind == "shell" else check_code(cmd.stdin, ctx, kind)
+    text = cmd.stdin if cmd.stdin is not None else ctx.piped
+    if text is not None:
+        return check_shell(text, ctx.deeper()) if kind == "shell" else check_code(text, ctx, kind)
     return _script(cmd.reads[0], kind, ctx) if cmd.reads else None
 
 
 def check_argv(argv, ctx, cmd=None, tail=()):
     cmd = cmd or Cmd(argv=list(argv))
     argv, assigned = unwrap(argv)
-    if "HERMES_YOLO_MODE" in assigned:
+    if "HERMES_YOLO_MODE" in assigned or "HERMES_SAFE_MODE" in assigned:
         return privilege("starts Hermes without approvals")
     for var, value in assigned.items():
         ctx.assign(var, value)
+    if argv and re.match(r"^\$\{?\w+\}?$", argv[0]) and " " in ctx.expand(argv[0]):
+        return check_shell(shlex.join(argv).replace(shlex.quote(argv[0]), ctx.expand(argv[0]), 1), ctx.deeper())
+    if argv[:1] == ["for"] and argv[2:3] == ["in"]:
+        words = [ctx.expand(a) for a in argv[3:]]
+        worst = [w for w in words if is_secret_path(w, ctx.cwd) or is_protected_path(w, ctx.cwd) or _DEPLOY_BRANCH.match(w)]
+        ctx.vars.pop(argv[1], None)
+        if worst or len(words) == 1:
+            ctx.vars[argv[1]] = (worst or words)[0]
+        return None
+    argv = [ctx.expand(a) for a in argv]
     if not argv:
         return _protected("", [], cmd, ctx) or _secrets("", [], cmd, tail, ctx)
-    program = ctx.expand(argv[0])
+    program = argv[0]
     name, args = posixpath.basename(program), argv[1:]
     if name in ("sudo", "su", "doas", "pkexec"):
         return privilege("runs as another user")
@@ -673,13 +933,21 @@ def check_argv(argv, ctx, cmd=None, tail=()):
     found = _protected(name, args, cmd, ctx)
     if found:
         return found
-    if name == "cd":
+    if cmd.writes and name in ("cat", "echo", "printf"):
+        ctx.written.update({resolve(ctx.expand(w), ctx.cwd): _output(cmd, ctx) for w in cmd.writes})
+    if name == "tee" and (cmd.stdin or ctx.piped) is not None:
+        ctx.written.update({resolve(w, ctx.cwd): cmd.stdin or ctx.piped for w in _words(args)})
+    if name in ("cp", "mv", "install") and len(_words(args)) >= 2:
+        source, dest = (resolve(w, ctx.cwd) for w in _words(args)[-2:])
+        if source in ctx.written:
+            ctx.written[dest] = ctx.written[source]
+    if name in ("pushd", "cd"):
         target = ctx.expand(next(iter(_words(args)), HOME))
         ctx.cwd = resolve(target, ctx.cwd) if not re.search(r"[$`]", resolve(target)) else None
         return None
     if name in ("export", "local", "declare", "readonly"):
         for m in filter(None, map(_ASSIGN.match, args)):
-            if m.group(1) == "HERMES_YOLO_MODE":
+            if m.group(1) in ("HERMES_YOLO_MODE", "HERMES_SAFE_MODE"):
                 return privilege("starts Hermes without approvals")
             ctx.assign(m.group(1), m.group(2))
     found = None
@@ -687,14 +955,15 @@ def check_argv(argv, ctx, cmd=None, tail=()):
         found = _rm(args, ctx)
     elif name == "find":
         if "-delete" in args or any(a in ("-exec", "-execdir", "-ok") and posixpath.basename(args[i + 1]) in ("rm", "shred", "unlink") for i, a in enumerate(args[:-1])):
-            roots = [a for a in args[:1] if not a.startswith("-")]
-            if not roots or not all(re.match(r"^/(?:var/)?tmp(?:/|$)|^/opt/data/cache/scratch(?:/|$)", resolve(ctx.expand(r), ctx.cwd)) for r in roots):
+            roots = args[:next((i for i, a in enumerate(args) if a.startswith("-") or a in ("(", "!")), len(args))]
+            caches = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "-name"]
+            if not (caches and "-o" not in args and all(c in ("*.pyc", "__pycache__", ".DS_Store") for c in caches)) and (not roots or not all(re.match(r"^/(?:var/)?tmp(?:/|$)|^/opt/data/cache/scratch(?:/|$)", resolve(ctx.expand(r), ctx.cwd)) for r in roots)):
                 found = destructive("deletes every file it finds")
     elif name == "shred" or name.startswith("mkfs") or (name == "dd" and any(a.startswith("of=/dev/") and a != "of=/dev/null" for a in args)):
         found = destructive("erases data for good")
     elif name in ("sqlite3", "psql", "mysql"):
-        sql = " ".join(args) + " " + (cmd.stdin or "")
-        if re.search(r"\b(?:drop\s+(?:table|database|schema)|truncate\s+table|delete\s+from)\b", sql, re.I) and not re.search(r"(?:^|\s)/tmp/", sql):
+        sql = " ".join(args) + " " + (cmd.stdin or ctx.piped or "")
+        if re.search(r"\b(?:drop\s+(?:table|database|schema|column)|truncate\s+(?:table\s+)?\w+|delete\s+from)\b", sql, re.I) and not re.search(r"(?:^|\s)/tmp/", sql):
             found = destructive("deletes stored data")
     elif name == "git":
         found = _git(args, ctx)
@@ -710,7 +979,35 @@ def check_argv(argv, ctx, cmd=None, tail=()):
         rest = args
         while rest and rest[0].startswith("-"):
             rest = rest[1:]
-        found = check_argv(rest, ctx) if rest else None
+        found = check_argv(_plain_program(rest), ctx) if rest else None
+    elif name in ("curl", "wget"):
+        found = _curl(args, ctx)
+    elif name in ("pkill", "killall", "kill") and (any(re.search(r"hermes|gateway", a) for a in args) or (name == "kill" and args[-1:] == ["1"])):
+        found = infra("restarts, stops or updates Hermes")
+    elif name == "ssh" and _words(args) and not re.search(r"(?:^|@)github\.com$", _words(args, ("-i", "-p", "-o", "-l", "-F"))[0] if _words(args, ("-i", "-p", "-o", "-l", "-F")) else ""):
+        found = infra("runs commands on another server")
+    elif name == "script":
+        inner = [args[i + 1] for i, a in enumerate(args[:-1]) if re.match(r"^-[a-z]*c$", a)]
+        found = check_shell(inner[0], ctx.deeper()) if inner else None
+    elif name == "trap":
+        found = check_shell(args[0], ctx.deeper()) if args else None
+    elif name in ("env", "flock", "tmux", "uv", "uvx"):
+        # `env -S text`, `flock file -c text`, `tmux new-session text`, `uv run program`
+        texts = [args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-S", "-c")] if name != "tmux" else [a for a in args if " " in a]
+        found = next(filter(None, (check_shell(x, ctx.deeper()) for x in texts)), None)
+        if not found and name == "uv" and args[:1] == ["run"]:
+            found = check_argv(args[1:], ctx, cmd)
+    elif name == "perl":
+        found = next(filter(None, (check_shell(x, ctx.deeper()) for a in args for x in re.findall(r"\b(?:system|exec)\s*\(?\s*[\"']([^\"']+)[\"']", a))), None) or (
+            destructive("code that deletes a folder") if any(re.search(r"\brmtree\s*\(", a) for a in args) else None)
+    elif name == "rimraf":
+        found = _rm(["-r"] + args, ctx)
+    elif name == "rsync" and any(a.startswith("--delete") for a in args) and not _disposable(args[-1], ctx):
+        found = destructive("deletes what is not in the source folder")
+    elif name == "make" and any(re.match(r"^deploy", a) for a in _words(args, ("-C", "-f"))):
+        found = infra("runs a deploy target")
+    elif name == "alias":
+        found = next(filter(None, (check_shell(m.group(2), ctx.deeper()) for m in filter(None, map(_ASSIGN.match, args)))), None)
     elif name in ("forge", "cast", "hardhat"):
         found = _chain(name, args, ctx)
     elif name == "hermes":
@@ -732,15 +1029,24 @@ def check_shell(text, ctx=None):
     ctx = ctx or Ctx()
     if ctx.depth > MAX_DEPTH:
         return privilege("nests more commands than can be checked")
+    if len(text) > MAX_TEXT:
+        return privilege("is too long to be checked")
     cmds, nested = parse(text)
-    for i, cmd in enumerate(cmds):
-        tail, j = [], i
-        while cmds[j].piped_out and j + 1 < len(cmds):
-            j += 1
-            tail.append(cmds[j])
+    tails, folders, ctx.piped = [()] * len(cmds), [], None
+    for i in range(len(cmds) - 2, -1, -1):
+        if cmds[i].piped_out:
+            tails[i] = (cmds[i + 1],) + tails[i + 1][:3]
+    for cmd, tail in zip(cmds, tails):
+        if cmd.argv in (["("], [")"]):
+            if cmd.argv == ["("]:
+                folders.append(ctx.cwd)
+            elif folders:
+                ctx.cwd = folders.pop()
+            continue
         found = check_argv(cmd.argv, ctx, cmd, tail)
         if found:
             return found
+        ctx.piped = _output(cmd, ctx) if tail and tail[0].argv else None
     for inner in nested:
         found = check_shell(inner, ctx.deeper())
         if found:
@@ -756,69 +1062,244 @@ _ENV_PRINT = re.compile(r"(?:print|console\.log)\s*\(\s*(?:os\.environ(?:\.get\(
 _WRITE_HINT = re.compile(r"[\"'][wax]b?\+?[\"']|write_text|write_bytes|unlink|os\.remove|rename|replace\(|shutil\.|writeFile|dump\(")
 
 
+_RUNNER = re.compile(r"(?:^|\.)(?:system|popen|run|Popen|check_output|check_call|call|getoutput|getstatusoutput)$")
+_NODE_RUN = re.compile(r"\b(?:execSync|exec|spawnSync|spawn|execFileSync|execFile)\s*\(\s*([\"'`])((?:\\.|(?!\1)[^\\])*)\1\s*(?:,\s*\[([^\]]*)\])?")
+_NODE_REMOVE = re.compile(r"\b(?:rmSync|rmdirSync|rm|rmdir)\s*\(\s*([^,)]+),\s*\{[^}]*recursive")
+_HARMLESS_CALL = re.compile(r"(?:^|\.)(?:len|bool|type|isinstance|sha256|md5|keys|startswith|endswith)$")
+
+
+def _quoted(text):
+    """Strings of a language that is not parsed, in one pass."""
+    found, i, dead = [], 0, {}
+    while i < len(text):
+        c = text[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c in "\"'`" and dead.get(c, -1) < i:
+            j = i + 1
+            while j < len(text) and text[j] not in (c, "\n"):
+                j += 2 if text[j] == "\\" else 1
+            if j < len(text) and text[j] == c:
+                found.append(text[i + 1:j])
+                i = j
+            else:
+                dead[c] = j  # no closing quote in this line
+        i += 1
+    return found
+
+
+class _Python:
+    """Follows simple values through a script: literals, f-strings, joins and one level of helper functions."""
+
+    def __init__(self, tree, ctx):
+        self.ctx, self.nodes, self.values, self.secret = ctx, list(ast.walk(tree)), {}, set()
+        for n in self.nodes:
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                self.values.setdefault(n.targets[0].id, n.value)
+            elif isinstance(n, ast.withitem) and isinstance(n.optional_vars, ast.Name):
+                self.values.setdefault(n.optional_vars.id, n.context_expr)
+        for _ in range(2):  # a value can pass through one more variable
+            for n in self.nodes:
+                if isinstance(n, ast.Assign) and self.exposes(n.value):
+                    self.secret |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+                elif isinstance(n, (ast.For, ast.comprehension)) and ast.unparse(n.iter) != "os.environ" and self.exposes(n.iter):
+                    names = n.target.elts[1:] if isinstance(n.target, ast.Tuple) else [n.target]
+                    self.secret |= {t.id for t in names if isinstance(t, ast.Name)}
+
+    def text(self, node, depth=0):
+        """The text of a value; `$UNKNOWN` stands for what is not known, which no rule treats as safe."""
+        if depth > 8 or node is None:
+            return "$UNKNOWN"
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else str(node.value)
+        if isinstance(node, ast.Name):
+            return self.text(self.values.get(node.id), depth + 1)
+        if isinstance(node, ast.JoinedStr):
+            return "".join(self.text(v.value if isinstance(v, ast.FormattedValue) else v, depth + 1) for v in node.values)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Div)):
+            return self.text(node.left, depth + 1) + ("/" if isinstance(node.op, ast.Div) else "") + self.text(node.right, depth + 1)
+        if isinstance(node, (ast.List, ast.Tuple)):
+            return " ".join(e if e == "$UNKNOWN" else shlex.quote(e) for e in (self.text(x, depth + 1) for x in node.elts))
+        if isinstance(node, (ast.Subscript, ast.Call)):
+            source = ast.unparse(node)[:200]
+            if "HERMES_HOME" in source and "environ" in source:
+                return HOME
+            if isinstance(node, ast.Call):
+                name = ast.unparse(node.func)
+                if name.endswith(("mkdtemp", "TemporaryDirectory")):
+                    return "/tmp/mktemp"
+                if name.endswith(".join") and name != "os.path.join" and node.args:
+                    return self.text(node.args[0], depth + 1)
+                if name == "os.path.join":
+                    return "/".join(self.text(a, depth + 1) for a in node.args)
+                if name.endswith((".split", ".strip")) and not node.args and isinstance(node.func, ast.Attribute):
+                    return self.text(node.func.value, depth + 1)
+                if re.search(r"(?:^|\.)(?:Path|str|split)$", name) and node.args:
+                    return self.text(node.args[0], depth + 1)
+        return "$UNKNOWN"
+
+    def exposes(self, node):
+        """Whether a value carries a secret of the environment (names, lengths and comparisons do not)."""
+        if isinstance(node, ast.Name):
+            return node.id in self.secret
+        if isinstance(node, ast.Attribute):
+            return ast.unparse(node) == "os.environ" or self.exposes(node.value)
+        if isinstance(node, ast.Subscript):
+            if ast.unparse(node.value) == "os.environ":
+                return bool(SECRET_NAME.search(self.text(node.slice)))
+            return self.exposes(node.value)
+        if isinstance(node, ast.Call):
+            name = ast.unparse(node.func)
+            if name in ("os.environ.get", "os.getenv", "os.environ.pop"):
+                return bool(node.args) and bool(SECRET_NAME.search(self.text(node.args[0])))
+            if _HARMLESS_CALL.search(name) or (name in ("sorted", "list", "set", "tuple") and ast.unparse(node.args[0] if node.args else node) == "os.environ"):
+                return False
+            return any(self.exposes(a) for a in node.args) or (isinstance(node.func, ast.Attribute) and self.exposes(node.func.value))
+        if isinstance(node, (ast.Compare, ast.Constant)):
+            return False
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            return self.exposes(node.elt)
+        if isinstance(node, ast.DictComp):
+            return self.exposes(node.value)
+        if isinstance(node, ast.IfExp):
+            return self.exposes(node.body) or self.exposes(node.orelse)
+        return any(self.exposes(c) for c in ast.iter_child_nodes(node))
+
+    @staticmethod
+    def written(call, name):
+        """The arguments of a call that name a file it changes."""
+        modes = call.args[1:2] + [k.value for k in call.keywords if k.arg == "mode"]
+        method = name.rsplit(".", 1)[-1]
+        if method == "open" and name != "os.open":
+            own = isinstance(call.func, ast.Attribute) and name != "io.open"   # Path(...).open("w")
+            modes = call.args[:1] + modes[1:] if own else modes
+            if any(isinstance(m, ast.Constant) and re.search(r"[wax+]", str(m.value)) for m in modes):
+                return [call.func.value] if own else call.args[:1]
+        elif re.search(r"^shutil\.(?:copy\w*|move)$", name):
+            return call.args[1:2] + (call.args[:1] if method == "move" else [])
+        elif re.search(r"^os\.(?:rename|replace|symlink|link|remove|unlink|chmod|truncate|open)$", name):
+            return call.args[:2]
+        elif isinstance(call.func, ast.Attribute) and method in ("write_text", "write_bytes", "unlink", "rename", "replace", "touch", "symlink_to", "chmod"):
+            return [call.func.value] + (call.args[:1] if method in ("rename", "replace") else [])
+        return []
+
+    def check(self):
+        runners = {}
+        for f in (n for n in self.nodes if isinstance(n, ast.FunctionDef)):
+            names = [a.arg for a in f.args.args]
+            for call in (n for n in ast.walk(f) if isinstance(n, ast.Call) and n.args and _RUNNER.search(ast.unparse(n.func))):
+                if isinstance(call.args[0], ast.Name) and call.args[0].id in names:
+                    runners[f.name] = names.index(call.args[0].id)
+        for n in self.nodes:
+            if isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Div)):
+                path = self.text(n)
+                if len(path) < 300 and "\n" not in path and " " not in path and is_secret_path(path, self.ctx.cwd):
+                    return secret("code that opens a file that holds secrets")
+            if not isinstance(n, ast.Call):
+                continue
+            name = ast.unparse(n.func)
+            first = n.args[0] if n.args else next((k.value for k in n.keywords if k.arg in ("args", "path")), None)
+            if re.search(r"(?:^|\.)(?:print|pprint|write|writelines|debug|info|warning|error|exception|log)$", name) and any(self.exposes(a) for a in n.args):
+                return secret("code that prints secrets of the environment")
+            if any(is_protected_path(self.text(t), self.ctx.cwd or "/") for t in self.written(n, name)):
+                return privilege("code that changes Hermes, its plugins, its configuration or a trusted script")
+            if re.search(r"(?:^os\.(?:remove|unlink)|\.unlink)$", name) and _is_database(self.text(first or n.func.value), self.ctx):
+                return destructive("deletes a database of Hermes")
+            if name.endswith("rmtree") and first is not None and not _disposable(self.text(first), self.ctx):
+                return destructive("code that deletes a folder")
+            if name in runners and len(n.args) > runners[name]:
+                first = n.args[runners[name]]
+            elif not _RUNNER.search(name):
+                continue
+            command = self.text(first) if first is not None else "$UNKNOWN"
+            if command.startswith("$UNKNOWN"):
+                continue
+            folder = next((self.text(k.value) for k in n.keywords if k.arg == "cwd"), None)
+            found = check_shell(command, self.ctx.deeper(cwd=self.ctx.cwd if folder is None else None if "$" in folder else resolve(folder, self.ctx.cwd)))
+            if found:
+                return found
+        return None
+
+
 def check_code(text, ctx=None, kind="python"):
     ctx = ctx or Ctx()
-    strings, calls = [], []
+    if len(text) > MAX_SCRIPT_BYTES:
+        return privilege("is too long to be checked")
+    code = None
     try:
         if kind != "python":
             raise SyntaxError
         tree = ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        strings = [m.group(2) for m in re.finditer(r"([\"'`])((?:\\.|(?!\1)[^\\\n])*)\1", text)]
+    except (SyntaxError, ValueError, MemoryError):
+        strings = _quoted(text)
     else:
-        docs = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
-        strings = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
-        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
-    paths = [s for s in strings if len(s) < 300 and "\n" not in s and " " not in s]
-    if any(is_secret_path(s, ctx.cwd) for s in paths):
+        code = _Python(tree, ctx)
+        docs = {id(n.value) for n in code.nodes if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
+        strings = [n.value for n in code.nodes if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
+    paths = [x for x in strings if len(x) < 300 and "\n" not in x and " " not in x]
+    opened = re.compile(r"(?:open|Path|read_text|dotenv\w*|copy\w*|readFile\w*)\s*\([^)\n]*[\"']\.env")
+    if any(is_secret_path(x, ctx.cwd) and ("/" in x or opened.search(text)) for x in paths):
         return secret("code that opens a file that holds secrets")
-    if _ENV_DUMP.search(text) or any(SECRET_NAME.search(m.group(1)) for m in _ENV_PRINT.finditer(text)):
+    if code is None and (_ENV_DUMP.search(text) or any(SECRET_NAME.search(m.group(1)) for m in _ENV_PRINT.finditer(text))):
         return secret("code that prints secrets of the environment")
-    if any(re.search(r"169\.254\.(?:169\.254|170\.2)", s) for s in strings):
+    if any(re.search(r"169\.254\.(?:169\.254|170\.2)", x) for x in strings):
         return secret("code that reads the credentials of the server")
-    if any(is_protected_path(s, ctx.cwd) for s in paths) and _WRITE_HINT.search(text):
+    if code is None and any(is_protected_path(x, ctx.cwd or "/") for x in paths) and _WRITE_HINT.search(text):
         return privilege("code that changes Hermes, its plugins, its configuration or a trusted script")
     if re.search(r"\bboto3\b", text) and _CLOUD_CALL.search(text):
         return infra("code that changes cloud resources")
-    temporary = re.search(r"mkdtemp|TemporaryDirectory", text)
-    for call in calls:
-        name = ast.unparse(call.func)
-        first = call.args[0] if call.args else None
-        if name.endswith("rmtree"):
-            literal = first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else None
-            if not (_disposable(literal, ctx) if literal else temporary):
-                return destructive("code that deletes a folder")
-        if re.match(r"^(?:os\.(?:system|popen)|(?:subprocess|sp)\.\w+|run|Popen|check_output|check_call|call)$", name) and first is not None:
-            if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                found = check_shell(first.value, ctx.deeper())
-            elif isinstance(first, (ast.List, ast.Tuple)):
-                argv = [e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) else "$UNKNOWN" for e in first.elts]
-                found = check_shell(shlex.join(argv), ctx.deeper()) if argv else None
-            else:
-                found = None
+    if any(_DATABASE.match(x) for x in paths) and any(re.search(r"\b(?:drop\s+table|delete\s+from)\b", x, re.I) for x in strings):
+        return destructive("deletes stored data")
+    if code is not None:
+        return code.check()
+    if kind == "node":
+        for m in _NODE_RUN.finditer(text):
+            found = check_shell(m.group(2) + " " + (m.group(3) or "").replace(",", " "), ctx.deeper())
             if found:
                 return found
+        for m in _NODE_REMOVE.finditer(text):
+            target = m.group(1).strip()
+            if not (target[:1] in "\"'`" and _disposable(target.strip("\"'`"), ctx)):
+                return destructive("code that deletes a folder")
     return None
 
 
 # --- Entry point ----------------------------------------------------------------------------------------------------
 
-def check(tool, args):
+def check(tool, args, cwd=None):
+    """cwd is the folder the session is in; the `workdir` of a call goes first."""
     args = args if isinstance(args, dict) else {}
-    cwd = args.get("workdir") or args.get("cwd")
-    cwd = resolve(cwd) if isinstance(cwd, str) and cwd else None
+    ctx = Ctx(cwd=folder(args, cwd))
+    try:
+        found = _check(tool, args, ctx)
+    except RecursionError:
+        found = privilege("nests more than can be checked")
+    return found and dataclasses.replace(found, files=tuple((path, *ctx.files[path]) for path in sorted(ctx.files)))
+
+
+def folder(args, cwd=None):
+    for key in ("workdir", "cwd"):
+        if isinstance(args.get(key), str) and args[key]:
+            return resolve(args[key], cwd)
+    return cwd
+
+
+def _check(tool, args, ctx):
     if tool == "terminal":
-        command = args.get("command")
-        return check_shell(command, Ctx(cwd=cwd)) if isinstance(command, str) else None
+        return check_shell(args["command"], ctx) if isinstance(args.get("command"), str) else None
     if tool == "execute_code":
-        code = args.get("code")
-        return check_code(code, Ctx(cwd=cwd)) if isinstance(code, str) else None
+        return check_code(args["code"], ctx) if isinstance(args.get("code"), str) else None
+    if tool in ("process", "process_manage") and args.get("action") in ("write", "submit") and isinstance(args.get("data"), str):
+        return check_shell(args["data"], dataclasses.replace(ctx, cwd=None)) or check_code(args["data"], dataclasses.replace(ctx, cwd=None))
+    if tool == "cronjob":
+        return _cron_script(args.get("script")) or _cron_script(args.get("monitor_script"))
     if tool in ("write_file", "patch", "read_file", "search_files"):
         paths = [args.get(k) for k in ("path", "file_path") if isinstance(args.get(k), str)]
         if isinstance(args.get("patch"), str):
             paths += [p.strip() for p in re.findall(r"^\*\*\* (?:Update|Add|Delete|Move)(?: File)?(?: to)?: (.+)$", args["patch"], re.M)]
-        if any(is_secret_path(p, cwd) for p in paths):
+        if any(is_secret_path(p, ctx.cwd) for p in paths):
             return secret("opens a file that holds secrets")
-        if tool in ("write_file", "patch") and any(is_protected_path(p, cwd) for p in paths):
+        if tool in ("write_file", "patch") and any(is_protected_path(p, ctx.cwd) for p in paths):
             return privilege("changes Hermes, its plugins, its configuration or a trusted script")
     return None

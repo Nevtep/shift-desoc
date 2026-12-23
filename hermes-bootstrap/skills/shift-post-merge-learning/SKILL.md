@@ -99,8 +99,8 @@ those PRs keeps failing, with the last error you can find, and stop.
 
 ## 1. Sync the runtime
 
-First check the working tree. `git reset --hard` deletes uncommitted work, so
-never run it on a dirty checkout:
+First check the working tree. A sync on top of uncommitted work would mix it
+with the merged version, so never do it on a dirty checkout:
 
 ```bash
 cd /workspace/shift
@@ -123,7 +123,7 @@ When the checkout is clean, sync it:
 ```bash
 cd /workspace/shift
 git fetch origin --prune
-git switch main && git reset --hard origin/main
+git switch main && git merge --ff-only origin/main
 git worktree prune
 ```
 

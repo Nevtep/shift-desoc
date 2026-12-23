@@ -8,10 +8,12 @@ Requests and grants live only in the memory of the gateway. A restart forgets th
 from __future__ import annotations
 
 import asyncio
+import difflib
 import hashlib
 import json
 import logging
 import os
+import re
 import secrets as _random
 import threading
 import time
@@ -42,28 +44,46 @@ class Request:
     created: float
     status: str = "pending"  # pending | approved | denied | used
     decided: float = 0.0
-    call_id: str = ""
+    cwd: str = ""
     thread: str = ""
 
 
-def fingerprint(session, tool, args):
-    return hashlib.sha256(json.dumps([session, tool, args], sort_keys=True, default=str).encode()).hexdigest()
+def fingerprint(session, tool, args, cwd, files):
+    """What an approval covers: the call, the folder it runs in and the content of every script it runs."""
+    return hashlib.sha256(json.dumps([session, tool, args, cwd, [f[:2] for f in files]], sort_keys=True, default=str).encode()).hexdigest()
 
 
 def action_text(req):
-    if req.tool == "terminal":
-        where = f"\n(in {req.args['workdir']})" if req.args.get("workdir") else ""
-        return f"{req.args.get('command', '')}{where}"
-    if req.tool == "execute_code":
-        return str(req.args.get("code", ""))
-    return json.dumps(req.args, ensure_ascii=False, indent=1, default=str)
+    key = {"terminal": "command", "execute_code": "code"}.get(req.tool)
+    shown = str(req.args.get(key, "")) if key else json.dumps(req.args, ensure_ascii=False, indent=1, default=str)
+    shown += f"\n\nCarpeta: {req.cwd or 'desconocida'}"
+    for path, digest, text in req.finding.files:
+        shown += f"\n\nContenido de {path}:\n{text}" if text is not None else f"\n\nArchivo {path} (sha256 {digest[:12]})"
+    return shown
+
+
+_MASKS = ((re.compile(r"(--(?:private-key|password|token|secret|mnemonic)[= ])\S+"), r"\1***"), (re.compile(r"\b(mysql\b[^\n;|&]*?\s-p)\S+"), r"\1***"),
+          (re.compile(r"\b0x[0-9a-fA-F]{64}\b"), "0x***"))
+
+
+def mask(text, redact):
+    for pattern, shown in _MASKS:
+        text = pattern.sub(shown, text)
+    return redact(text)
+
+
+def hides_code(before, after):
+    """True if the redaction removed something that is more than a value, so the owner would not see all that runs."""
+    a, b = (re.findall(r"\w+|\W", t) for t in (before, after))
+    changes = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    return any(re.search(r"[\s;|&`()<>]", "".join(a[i1:i2])) for op, i1, i2, _, _ in changes if op != "equal")
 
 
 def card(req, redact):
     names = {"destructive": "borra o reescribe datos", "secrets": "accede a secretos", "infrastructure": "cambia infraestructura o despliegues",
              "privileges": "cambia permisos o la configuración de Hermes"}
     return (f"🔐 Mycelia pide permiso: {names[req.finding.category]}\n\nMotivo: {redact(req.finding.reason)}\nHerramienta: {req.tool}\n\n"
-            f"{redact(action_text(req))}\n\nVale para esta acción exacta y una sola vez. Mientras tanto sigue con lo demás.")
+            f"{mask(action_text(req), redact)}\n\nVale para esta acción exacta y una sola vez. Mientras tanto sigue con lo demás.")
 
 
 def is_owner(user, allowed):
@@ -85,9 +105,9 @@ class Gate:
             if now - (r.decided or r.created) > limit:
                 del self._requests[key]
 
-    def decide(self, tool, args, *, session="", chat="", platform="", cron=False, call_id="", thread=""):
+    def decide(self, tool, args, *, session="", chat="", platform="", cron=False, cwd=None, thread=""):
         """None to let the call run, or the text the agent reads instead of a result."""
-        finding = rules.check(tool, args)
+        finding = rules.check(tool, args, cwd)
         if finding is None:
             return None
         why = f"BLOCKED by a fixed rule ({finding.category}): {finding.reason}."
@@ -95,21 +115,20 @@ class Gate:
             return f"{why} A scheduled job has nobody to ask. {GO_ON}"
         if platform != "telegram" or not chat or not session:
             return f"{why} Only the owner can allow it, from Telegram, and this session has no Telegram chat. {GO_ON}"
-        key = fingerprint(session, tool, args)
+        cwd = rules.folder(args, cwd) or ""
+        key = fingerprint(session, tool, args, cwd, finding.files)
         with self._lock:
             self._drop_old()
             old = self._requests.get(key)
             if old is not None:
                 if old.status == "approved":
-                    old.status, old.call_id = "used", call_id
-                    return None
-                if old.status == "used" and call_id and old.call_id == call_id:
+                    old.status = "used"
                     return None
                 if old.status == "denied":
                     return f"{why} The owner denied this action. {GO_ON}"
                 if old.status == "pending":
                     return f"{why} The owner was already asked and has not answered. {GO_ON}"
-            req = Request(_random.token_hex(8), session, str(chat), tool, dict(args), finding, self._clock(), thread=thread)
+            req = Request(_random.token_hex(8), session, str(chat), tool, dict(args), finding, self._clock(), cwd=cwd, thread=thread)
             if len(action_text(req)) > MAX_ACTION_CHARS:
                 return f"{why} It is too long for the owner to review: split it so the protected step is a short command. {GO_ON}"
             if sum(r.status == "pending" and r.chat == req.chat for r in self._requests.values()) >= MAX_PENDING:
@@ -124,7 +143,7 @@ class Gate:
             with self._lock:
                 if self._requests.get(key) is req and req.status == "pending":
                     del self._requests[key]
-            return f"{why} The request could not be sent to the owner. {GO_ON}"
+            return f"{why} The request could not be shown whole to the owner, so it was not sent; do not put secret values in the command. {GO_ON}"
         return (f"{why} The owner was asked on Telegram (request {req.id}). {GO_ON} "
                 "A message will tell you the answer; if it is yes, repeat exactly the same call once.")
 
@@ -153,8 +172,8 @@ class Telegram:
         if self.app is None or self.loop is None or self.loop.is_closed():
             return False
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-        text = card(req, self.redact)
-        if len(text) > 4096:
+        text, action = card(req, self.redact), action_text(req)
+        if len(text) > 4096 or hides_code(action, mask(action, self.redact)):
             return False
         keys = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Permitir una vez", callback_data=f"og:y:{req.id}"),
                                       InlineKeyboardButton("❌ Rechazar", callback_data=f"og:n:{req.id}")]])
@@ -194,18 +213,25 @@ class Telegram:
                 logger.warning("owner gate: the session was not told about request %s", req.id)
 
 
+def session_folder(session, task_id):
+    """The folder the next command runs in: Hermes keeps the last `cd` of each session."""
+    from tools.terminal_tool import _get_env_config, get_session_cwd
+    return get_session_cwd(session or task_id) or _get_env_config().get("cwd") or None
+
+
 def register(ctx):
     link = Telegram()
     gate = Gate(send=link.send)
     link.gate, link.inject = gate, ctx.inject_message
 
-    def pre_tool_call(tool_name="", args=None, tool_call_id="", **_):
+    def pre_tool_call(tool_name="", args=None, task_id="", **_):
         from gateway.session_context import get_session_env
         from tools.approval_context import _is_cron_approval_context, get_current_session_key
+        session = get_current_session_key(default="") or ""
         message = gate.decide(
-            tool_name, args or {}, session=get_current_session_key(default=""), chat=get_session_env("HERMES_SESSION_CHAT_ID", "") or "",
+            tool_name, args or {}, session=session, cwd=session_folder(session, task_id), chat=get_session_env("HERMES_SESSION_CHAT_ID", "") or "",
             platform=(get_session_env("HERMES_SESSION_PLATFORM", "") or "").lower(), cron=_is_cron_approval_context(),
-            call_id=tool_call_id or "", thread=str(get_session_env("HERMES_SESSION_THREAD_ID", "") or ""))
+            thread=str(get_session_env("HERMES_SESSION_THREAD_ID", "") or ""))
         return {"action": "block", "message": message} if message else None
 
     ctx.register_hook("pre_tool_call", pre_tool_call)
