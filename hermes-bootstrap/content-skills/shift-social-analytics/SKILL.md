@@ -4,7 +4,7 @@ description: "Use when measuring Shift posts and writing the weekly report."
 license: Apache-2.0
 metadata:
   author: Shift
-  version: "1.0"
+  version: "1.1"
   hermes:
     tags: ["shift", "analytics", "instagram", "report", "cron"]
     related_skills: ["shift-reels-series", "shift-social-growth", "shift-community-management", "shift-content-series"]
@@ -26,11 +26,17 @@ Publication date and hour, format, series, topic, opening type, duration, reach,
 
 ## Measurement windows
 
-24 h, 72 h, 7 d and 30 d after publication, once per window. `due` lists what is pending. Register every published post with `add-post` at the moment you publish it (from `shift-content-series` and `shift-reels-series`), including series, topic, opening and duration.
+24 h, 72 h, 7 d and 30 d after publication, once per window. `due` lists what is pending. Register a post with `add-post` only once its publication is confirmed (`content.post.get` says `published` for the channel; for Instagram it is also listed by `shift-instagram-meta.py media`). Until then it is `scheduled` and is not registered. Register from `shift-content-series` and `shift-reels-series`, including series, topic, opening and duration.
 
 ## Where the numbers come from today
 
-The Escarlet MCP does not expose statistics or insights (checked 2026-12-20: no capability for it). No Instagram Graph API token exists in the environment. So today every window stays pending unless the owner pastes the figures from the Instagram app (source `manual`). Say that in the report; do not hide it. When Escarlet or a Meta token appears, add the call here and keep the same store.
+Instagram numbers come only from the read-only adapter `/opt/shift-hermes/bootstrap/scripts/shift-instagram-meta.py` (source `insights`). The Escarlet MCP does not expose statistics. Never print, ask for or pass credentials: the adapter reads its own token from the server environment; if it says the token is missing or invalid, report that message and stop.
+
+X stays separate. Nobody has access to X statistics: every X window (`<postid>:x`) is reported as `no disponible` with the reason `no hay acceso a estadísticas de X`. Do not assume access, do not estimate, do not copy an Instagram number.
+
+A post stored without a permalink is matched by the adapter only through its `caption_start` (at least 12 normalized characters; the first 40 count) and a publication time within 6 hours, and only when the format agrees with the media (carousel or image: FEED; reel: REELS). Matching is one-to-one across all unlinked posts: a post with several candidates, or whose media is also a candidate of another post, stays `unmatched`. A post without `caption_start` is never matched and is reported as `sin caption_start`; the series name is never a key. When you `add-post` an Instagram post, always pass `--caption-start` (the first 40 characters of the caption as published). For a post that has none, bind it by hand and auditably: `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-meta.py link --post <store key> --media-id <id>` (the id must be in the newest media Meta returns). When Meta's real time replaces `published_at`, the original is kept once in `scheduled_at`.
+
+A window read long after it ended is a late read: Meta returns the totals up to the moment of the read, never the value at 24 h. The daily cron reads each window within 24 h of its end, so a read is late only when it comes more than 30 h after the window end (30 h = 24 h of cron cadence plus slack). The snapshot records the real `taken_at`, `window_ends_at` and `late: true`, and the report says `lectura tardía` and keeps it out of the averages. Never present it as the value at the window and never invent a historical metric.
 
 ## Weekly report (Sunday 20:00 America/Argentina/Cordoba, to Telegram)
 
@@ -44,4 +50,10 @@ First 30 days are a baseline: no definitive conclusions from small samples. Cale
 
 ## Measurement cron (daily 10:00)
 
-A daily cron owns the 24 h, 72 h, 7 d and 30 d windows; the Sunday report only reads them. It runs `shift-social-analytics.py due`, takes only what Escarlet or an authorized Instagram integration really returns for each due post, and records each with `snapshot --source`. If no source returns a metric, it records nothing and reports `no disponible`; it never estimates. It also records the follower count when a source exposes it.
+A daily cron owns the 24 h, 72 h, 7 d and 30 d windows; the Sunday report only reads them. Its text is versioned in `hermes-bootstrap/cron/shift-daily-measurements.prompt.md`. The run is, in this order:
+
+1. `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-meta.py check`
+2. only if `check` returns `ok: true`: `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-meta.py track` (records the due Instagram windows from the adapter; reports `recorded`, `unmatched`, `not_yet`, `errors`)
+3. `python3 /opt/shift-hermes/bootstrap/scripts/shift-social-analytics.py due` (Instagram windows still pending; X is listed apart)
+
+If `check` is not ok, skip `track`, report the problem it names and what stays pending. X windows are reported as `no disponible` (`no hay acceso a estadísticas de X`). Late reads are reported as `lectura tardía`. Nothing is estimated and no credential is printed.
