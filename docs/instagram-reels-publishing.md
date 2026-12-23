@@ -6,7 +6,7 @@ Reels are published to @shiftdesoc by `hermes-bootstrap/scripts/shift-instagram-
 
 1. The reel is rendered and passes the quality control.
 2. `shift-reel-approval.py request --key <key> --video <mp4> --caption-file <txt> --title ... --series ... --duration <s> --slot <ISO with zone> --qc-ok` stores a request. The Telegram plugin `reel-approval` sends the owner the video, the full caption, title, series, duration, the proposed slot and three buttons: Aprobar, Solicitar cambios, Rechazar.
-3. Aprobar authorizes that exact version at that slot. Solicitar cambios asks what to change and the next version is a new request. Rechazar cancels and keeps the material and history; nothing is regenerated.
+3. Aprobar authorizes that exact version at that slot. Solicitar cambios asks what to change: the owner's next message is kept with the request version when it is a Telegram reply to the request message, or when it is the only request waiting for changes and it was asked less than 24 h ago (the plugin then answers "Anotado, preparo una nueva versión"). Nothing waits for an LLM: the daily agent runs `shift-reel-approval.py changes` first, which prints the requests in `changes_received` (key, version, the owner's text) as JSON, regenerates the reel and calls `request` again; the new request supersedes the old one. Requests waiting for changes expire after the same 7 days as a pending one. Rechazar cancels and keeps the material and history; nothing is regenerated.
 4. At the slot, `shift-instagram-publish.py advance` publishes, inside a grace window (2 h). Before the slot it does nothing; after the window it does not publish and a new slot must be proposed (`shift-reel-approval.py renew --key <key> --slot <ISO>`).
 5. After a publication the owner receives the permalink, the state and the distribution check, and the media id is stored in the analytics store for the metrics windows.
 
@@ -24,7 +24,11 @@ The agent and the Telegram gateway run as the same system user, so the approval 
 
 ## Idempotence and recovery
 
-Each external step writes its intent to `ledger.jsonl` (append-only) before it is sent and its result after. `media_publish` is sent at most once per key. If the response is lost, the container and the recent media are read to decide; if it cannot be decided the reel goes to `needs_human` and nothing is retried blindly. A restart resumes from the ledger.
+Each external step writes its intent to `ledger.jsonl` (append-only) before it is sent and its result after. `media_publish` is sent **at most once per key, ever**. The approval is consumed before the first external step and checked again (still claimed, inside its expiry and slot window) right before `media_publish`; if it was superseded, renewed, retired or expired in between, nothing is sent. If the response is lost or Meta answers 5xx, the container status and the recent media are polled for 90 s every 10 s: if the media appears it is recorded as published, otherwise the reel goes to `needs_human` with a message and is never sent again (the owner checks Instagram and asks for a new approval if a new attempt is wanted). A definite Meta refusal is recorded as `failed`, also without a resend. A restart resumes from the ledger; a half-written last ledger line is ignored when reading, the next record starts on its own line, and a key whose last event cannot be decided is `needs_human`.
+
+The video is read once into memory, hashed, compared with the approved hash and uploaded from those same bytes (the ledger records the hash of what was sent); a file over 300 MB, a video outside `/opt/data/outputs`, `/opt/data/instagram-publish` or `SHIFT_REEL_ALLOWED_DIRS` (symlinks and `..` resolved), or an upload address that is not `https://rupload.facebook.com` is refused.
+
+Telegram delivery: each outbox item has its own try counter (1, 5, 15 min, at most 5 tries); the video part and the message part are marked sent separately, so a failed message never uploads the video again. A video over Telegram's 50 MB bot limit, or one that keeps failing, degrades to a text message with the key, title, series, slot, the video's path on the server and the same three buttons, plus a notice. When a request is retired the plugin removes the keyboard of its original message.
 
 ## What Meta guarantees about the main grid, and what it does not
 
@@ -44,14 +48,14 @@ The publisher uses its own version constant; the read adapter keeps the version 
 
 ## Environment
 
-`META_PUBLISH_ENABLED` (default off), `SHIFT_REEL_APPROVER_ID` (the owner's numeric Telegram id), `SHIFT_REEL_APPROVAL_DAYS` (default 7), `SHIFT_DATA_DIR` (default `/opt/data/instagram-publish`). The token is the one of the read adapter, installed through the existing SSM mechanism; this change adds no secret and no second mechanism.
+`META_PUBLISH_ENABLED` (default off), `SHIFT_REEL_APPROVER_ID` (the owner's numeric Telegram id), `SHIFT_REEL_APPROVAL_DAYS` (default 7), `SHIFT_DATA_DIR` (default `/opt/data/instagram-publish`), `SHIFT_REEL_ALLOWED_DIRS` (extra colon separated directories a reel may live in). Slots must be in the future and before the approval would expire; when a slot passes, the re-proposal is the next Monday, Wednesday or Friday at 16:00 America/Argentina/Cordoba strictly after now + 3 h. The token is the one of the read adapter, installed through the existing SSM mechanism; this change adds no secret and no second mechanism.
 
 ### Turning it on (owner or Claudio, after the merge; this change does not do it)
 
 - `SHIFT_REEL_APPROVER_ID` is not a secret: add it to `/opt/data/.env` (Hermes loads that file for the gateway and for the scripts). Without it the plugin stays inactive and `advance` refuses.
 - `META_PUBLISH_ENABLED=true` goes in the same file only for the first controlled publication, with the owner present, and goes back to `false` afterwards unless the owner decides otherwise.
 - The publisher has no cron in this change. After the first controlled publication the owner decides whether to schedule `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py advance` every few minutes; it is a no-op while the flag is off.
-- `bootstrap.sh` copies the plugin to `$HERMES_HOME/plugins/reel-approval` and enables it on every boot. The gateway loads it at start, so it takes effect after the next restart that Claudio already runs for the image rebuild.
+- `bootstrap.sh` copies the plugin to a temporary directory and swaps it into `$HERMES_HOME/plugins/reel-approval` and enables it on every boot; every step warns instead of aborting the boot and a failure leaves the previous plugin. The gateway loads it at start, so it takes effect after the next restart that Claudio already runs for the image rebuild.
 
 ## What was not verified yet
 
