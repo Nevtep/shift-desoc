@@ -74,6 +74,7 @@ done
 check "the publishing skill says only shift-instagram-publish.py publishes reels (SHI-373)" grep -q 'Reels are published only by shift-instagram-publish.py' "$CONTENT/shift-reels-publishing/SKILL.md"
 check "the reels skills describe only the approval flow, no Escarlet publication (SHI-373)" python3 -m unittest "$ROOT/hermes-bootstrap/tests/reels_skills_contract_test.py"
 check "the reels series no longer asks Escarlet to schedule 19:00 (SHI-373)" bash -c "! grep -q 'ask Escarlet to schedule 19:00' '$CONTENT/shift-reels-series/SKILL.md'"
+check "the reel publisher tick wrapper reports real failures and keeps its exit code (SHI-373)" python3 -m unittest "$ROOT/hermes-bootstrap/tests/reel_publisher_tick_test.py"
 check "the SHI-373 runbook has its five numbered sections, the cron definition and the exact strings" python3 -m unittest "$ROOT/hermes-bootstrap/tests/reel_publishing_runbook_test.py"
 
 echo

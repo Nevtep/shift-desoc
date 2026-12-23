@@ -44,6 +44,23 @@ class Runbook(unittest.TestCase):
         for bad in ("META_PUBLISH_ENABLED=", "curl "):
             self.assertNotIn(bad, body)
 
+    def test_permission_name_matches_the_token_type_and_is_not_left_to_confirm(self):
+        t = self.text
+        self.assertIn("Unified Login", t)
+        self.assertNotIn("which of the two names the installed token reports is to confirm", t)
+        self.assertNotIn("the exact state word is to confirm", t)
+
+    def test_first_publication_requires_every_test_request_closed(self):
+        sec = self.text.split("## Runbook 4.")[1].split("## Runbook 5.")[0]
+        self.assertLess(sec.index("Gate: no test request may be live"), sec.index("META_PUBLISH_ENABLED=true"))
+        for st in ("rejected", "superseded", "expired", "pending", "approved"):
+            self.assertIn(st, sec)
+
+    def test_cron_commands_use_flags_of_the_installed_cli(self):
+        cmd = re.search(r"^hermes cron create .+$", self.text, re.M).group(0)
+        for flag in re.findall(r"(--[a-z-]+)", cmd):
+            self.assertIn(flag, ("--name", "--no-agent", "--script", "--deliver", "--paused", "--paused-reason"))
+
     def test_no_secret_shaped_values(self):
         self.assertIsNone(re.search(r"(EAA[A-Za-z0-9]{20,}|IG[A-Za-z0-9]{30,})", self.text + CRON.read_text()))
 
