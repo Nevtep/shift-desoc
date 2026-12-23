@@ -238,6 +238,12 @@ class Store:
         with self._tx() as c:
             return self._dict(c.execute("select * from requests where id = ?", (request_id,)).fetchone())
 
+    def request_for_approval(self, approval_id):
+        """The request row an approval belongs to (what `due()` returns for it), or None."""
+        with self._tx() as c:
+            return self._dict(c.execute("select r.* from approvals a join requests r on r.id = a.request_id where a.id = ?",
+                                        (approval_id,)).fetchone())
+
     def latest(self, key):
         with self._tx() as c:
             return self._dict(c.execute("select * from requests where key = ? order by id desc limit 1", (key,)).fetchone())

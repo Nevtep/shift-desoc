@@ -41,9 +41,9 @@ Subject rule: a human scene or landscape that expresses the idea (anonymous neig
 
 Reels are no longer made by the daily cron. `shift-reels-series` owns the calendar (Mon/Wed/Fri 19:00 America/Argentina/Cordoba) and calls this skill for the technical steps (pipeline above, design rules, image style, retry rule).
 
-Owner authorization (2026-12-20): the original reels of the new series may be published automatically on @shiftdesoc without per-reel approval, following the calendar and the editorial controls. It does NOT cover the old reels that duplicate carousels, nor the historical draft queue.
+Reels are published only by shift-instagram-publish.py after the owner approves the exact video and caption on Telegram (shift-reel-approval.py request, then the buttons); the Escarlet route below is not used for publishing.
 
-Publishing order, stop at the first step that fails and record the exact error:
+Superseded by SHI-373: Publishing order, stop at the first step that fails and record the exact error:
 1. Make sure the post has a `video` variant that is `approved` with the uploaded asset.
 2. Try `publication.validate`, then `publication.schedule` (or `publication.publish`) for channel `instagram_reel` through the provider Escarlet offers (`publication.destination.list`, `publication.route`). Use `scheduledAt` 19:00 Cordoba converted to UTC and an idempotency key `reel:<yyyy-mm-dd>:instagram_reel:<series-slug>`.
 3. If the route is `human_required` or the tool token lacks permission, do NOT retry with other arguments and do NOT invent a workaround: set the state `needs_human`, keep the reel approved and send the owner the post link with the blocker.

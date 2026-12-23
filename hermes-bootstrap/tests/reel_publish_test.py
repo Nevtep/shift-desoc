@@ -694,7 +694,114 @@ class Crashes(Base):
         self.assertEqual(again["state"], "published")
         self.assertTrue(again["verified"])
         self.assertEqual(e.meta.count("publish"), 1)
-        self.assertEqual(len([o for o in e.store.pending_outbox() if o["kind"] == "notice"]), 1)
+        self.assertEqual(len([o for o in e.store.pending_outbox() if o["kind"] == "notice"]), 2)
+
+
+class Readback(Base):
+    """media_publish answers only an id. Until the readback gives the permalink the reel is live but unregistered: it stays
+    in unfinished(), nothing is claimed that is not true, and the metrics are registered exactly once when it is known."""
+
+    def notices(self, e):
+        return [o["text"] for o in e.store.pending_outbox() if o["kind"] == "notice"]
+
+    def cron(self, e):
+        return ip.run_advance(e.store, e.make_pub())
+
+    def test_a_failed_readback_stays_unfinished_registers_nothing_and_says_what_is_true(self):
+        e = Env(self)
+        e.approve()
+        e.meta.script["readback"] = [(500, {"error": {"message": "down"}})]
+        out = e.pub.advance(e.row())
+        self.assertEqual(out["state"], "published")
+        self.assertEqual([r["key"] for r in e.make_pub().unfinished()], [KEY])
+        self.assertEqual(an.load_store(str(e.analytics))["posts"], {})
+        self.assertEqual(e.events("registered"), [])
+        self.assertEqual(e.events("notified"), [])
+        notes = self.notices(e)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("media1", notes[0])
+        self.assertIn("todavía no disponible", notes[0])
+        self.assertNotIn("seguimiento a 24 h", notes[0])
+        self.assertNotIn("se vuelve a intentar", notes[0])
+
+    def test_the_next_advance_run_verifies_registers_once_and_sends_the_final_notice(self):
+        e = Env(self)
+        e.approve()
+        e.meta.script["readback"] = [(500, {"error": {"message": "down"}})]
+        e.pub.advance(e.row())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.cron(e)
+            self.cron(e)
+        self.assertEqual(e.make_pub().unfinished(), [])
+        self.assertEqual(len(e.events("registered")), 1)
+        self.assertEqual(len(e.events("verified")), 1)
+        posts = an.load_store(str(e.analytics))["posts"]
+        self.assertEqual(list(posts), ["media1"])
+        self.assertEqual(posts["media1"]["url"], "https://www.instagram.com/reel/media1/")
+        self.assertEqual(posts["media1"]["published_at"], "2026-12-28T22:00:05+00:00")
+        self.assertTrue(CAPTION.startswith(posts["media1"]["caption_start"]) and posts["media1"]["caption_start"])
+        notes = self.notices(e)
+        self.assertEqual(len(notes), 2)
+        self.assertIn("https://www.instagram.com/reel/media1/", notes[1])
+        self.assertIn("quedó registrado", notes[1])
+        self.assertEqual(e.meta.count("publish"), 1)
+
+    def test_a_readback_that_fails_for_48_hours_ends_in_needs_human_with_a_notice_and_no_second_publish(self):
+        e = Env(self)
+        e.approve()
+        e.meta.script["readback"] = [(500, {"error": {"message": "down"}})] * 500
+        e.pub.advance(e.row())
+        states = []
+        for _ in range(12):
+            e.clock.now += 6 * HOUR
+            states.append(e.make_pub().advance(dict(key=KEY, video_path=str(e.video), caption=CAPTION, id=1, title="t", series="s",
+                                                    duration_s=5.0))["state"])
+            if states[-1] == "needs_human":
+                break
+        self.assertEqual(states[:7], ["published"] * 7, states)       # 6 h .. 42 h: still retrying
+        self.assertEqual(states[-1], "needs_human", states)
+        self.assertEqual(e.make_pub().unfinished(), [])
+        self.assertEqual(e.meta.count("publish"), 1)
+        self.assertEqual(an.load_store(str(e.analytics))["posts"], {})
+        self.assertTrue(any("needs_human" in t and "media1" in t for t in self.notices(e)))
+
+    def test_a_crash_between_the_analytics_write_and_the_registered_line_does_not_duplicate_the_post(self):
+        e = Env(self)
+        e.approve()
+        row = e.row()
+        real = e.make_pub()
+        orig = real.ledger.append
+
+        def dies(ev):
+            if ev["ev"] == "registered":
+                raise Crash("registered")
+            return orig(ev)
+        real.ledger.append = dies
+        with self.assertRaises(Crash):
+            real.advance(row)
+        out = e.make_pub().advance(row)
+        self.assertEqual(out["state"], "published")
+        self.assertEqual(list(an.load_store(str(e.analytics))["posts"]), ["media1"])
+        self.assertEqual(e.meta.count("publish"), 1)
+
+    def test_a_crash_before_the_final_notified_line_keeps_it_unfinished_until_notified(self):
+        e = Env(self)
+        e.approve()
+        row = e.row()
+        real = e.make_pub()
+        orig = real.ledger.append
+
+        def dies(ev):
+            if ev["ev"] == "notified":
+                raise Crash("notified")
+            return orig(ev)
+        real.ledger.append = dies
+        with self.assertRaises(Crash):
+            real.advance(row)
+        self.assertEqual([r["key"] for r in e.make_pub().unfinished()], [KEY])
+        e.make_pub().advance(row)
+        self.assertEqual(e.make_pub().unfinished(), [])
+        self.assertEqual(e.meta.count("publish"), 1)
 
 
 class Revocation(Base):
@@ -842,6 +949,77 @@ class Resume(Base):
         self.assertNotEqual(rc, 0)
 
 
+class ConsumeWindow(Base):
+    """A crash anywhere between the ledger lines and the database claim never drops an approved reel."""
+
+    def run_cron(self, e):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return ip.run_advance(e.store, e.make_pub())
+
+    def test_a_crash_at_each_ledger_append_resumes_and_publishes_at_most_once(self):
+        for n in range(1, 18):
+            for when in ("before", "after"):
+                e = Env(self)
+                e.approve()
+                pub = e.make_pub()
+                orig, count = pub.ledger.append, [0]
+
+                def dies(ev, orig=orig, count=count, n=n, when=when):
+                    count[0] += 1
+                    if count[0] == n and when == "before":
+                        raise Crash(n)
+                    orig(ev)
+                    if count[0] == n and when == "after":
+                        raise Crash(n)
+                pub.ledger.append = dies
+                try:
+                    ip.run_advance(e.store, pub)
+                except Crash:
+                    pass
+                for _ in range(4):
+                    self.run_cron(e)
+                self.assertLessEqual(e.meta.count("publish"), 1, (n, when))
+                self.assertEqual(e.make_pub().unfinished(), [], (n, when))
+                if e.events("terminal"):     # the one window where the intent to publish was logged and the call never left
+                    self.assertEqual(([x["state"] for x in e.events("terminal")], len(e.meta.media)), (["needs_human"], 0), (n, when))
+                    continue
+                self.assertEqual(len(e.meta.media), 1, (n, when))
+                self.assertEqual(list(an.load_store(str(e.analytics))["posts"]), ["media1"], (n, when))
+
+    def test_the_content_line_is_written_before_the_consumed_line(self):
+        e = self.e
+        e.approve()
+        e.pub.advance(e.row())
+        names = [x["ev"] for x in e.ledger()]
+        self.assertLess(names.index("content"), names.index("consumed"))
+
+    def test_a_ledger_with_only_consumed_is_rebuilt_from_the_database_and_published_once(self):
+        e = self.e
+        e.approve()
+        row = e.row()
+        e.meta.crash = {("quota", "before")}
+        with self.assertRaises(Crash):
+            e.make_pub().advance(row)
+        e.meta.crash = set()
+        lines = [x for x in (e.dir / "ledger.jsonl").read_text().splitlines() if json.loads(x)["ev"] == "consumed"]
+        (e.dir / "ledger.jsonl").write_text("\n".join(lines) + "\n")
+        self.assertEqual([x["ev"] for x in e.ledger()], ["consumed"])
+        self.assertEqual(e.store.due(), [])
+        rebuilt = e.make_pub().unfinished()
+        self.assertEqual([r["key"] for r in rebuilt], [KEY])
+        self.assertEqual((rebuilt[0]["caption"], rebuilt[0]["video_path"]), (CAPTION, str(e.video)))
+        self.assertEqual(e.make_pub().advance(rebuilt[0])["state"], "published")
+        self.assertEqual(e.meta.count("publish"), 1)
+
+    def test_a_consumed_line_whose_database_row_is_gone_ends_in_needs_human_not_in_silence(self):
+        e = self.e
+        e.approve()
+        e.ledger_path = e.dir / "ledger.jsonl"
+        e.make_pub().ledger.append({"ts": 1.0, "key": KEY, "ver": "v" * 32, "ev": "consumed", "approval_id": 999})
+        self.assertEqual([r for r in e.make_pub().unfinished() if r["key"] == KEY and r.get("id") == 999], [])
+        self.assertEqual([x["state"] for x in e.events("terminal")], ["needs_human"])
+
+
 class LedgerTail(Base):
     """A power cut can leave half a line at the end of the ledger. It must not break every command."""
 
@@ -956,6 +1134,16 @@ class Failures(Base):
         out = e.pub.advance(e.row())
         self.assertEqual(out["state"], "failed")
         self.assertEqual(e.meta.count("publish"), 1)
+
+    def test_the_failed_notice_asks_for_a_new_key_not_a_new_approval_of_the_same_content(self):
+        e = Env(self)
+        e.meta.script["publish"] = [(400, {"error": {"message": "Media not ready", "code": 9007}})]
+        e.approve()
+        e.pub.advance(e.row())
+        text = [o for o in e.store.pending_outbox() if o["kind"] == "notice"][0]["text"]
+        self.assertIn("--key", text)
+        self.assertNotIn("Ask for a new approval", text)
+        self.assertIn("clave", text)
 
     def test_a_window_that_lapsed_before_publishing_publishes_nothing_and_proposes_again(self):
         e = Env(self)

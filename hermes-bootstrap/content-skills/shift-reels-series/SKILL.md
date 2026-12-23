@@ -43,7 +43,7 @@ Before writing: `content.topic.check` for the topic and review the recent posts 
 
 ## Pipeline (two crons, never one)
 
-1. **Prepare** (Mon/Wed/Fri 13:00): pick the day's seed, write script and caption, render, upload, approve, then ask Escarlet to schedule 19:00 (see `shift-reels-publishing` section "Publishing reels"). Rendering takes 10 to 30 minutes, so this leaves hours of margin.
+1. **Prepare** (Mon/Wed/Fri 13:00): pick the day's seed, write script and caption, render, upload, approve, then create the approval request with shift-reel-approval.py request (the owner approves on Telegram; shift-instagram-publish.py publishes at the approved slot) (see `shift-reels-publishing` section "Publishing reels"). Rendering takes 10 to 30 minutes, so this leaves hours of margin.
 2. **Verify** (Mon/Wed/Fri 19:20): read the real state, record it, report. If it is not published, report the exact blocker; do not duplicate.
 
 ## Narration (Mycelia voice)

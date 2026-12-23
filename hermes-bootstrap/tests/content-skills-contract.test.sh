@@ -67,6 +67,14 @@ check "social content report lists the claims verified and the branch" grep -qi 
 check "the series skill requires code verification on Wednesday and the maturity wording" bash -c "grep -q 'shift-social-content' '$SERIES' && grep -q 'en desarrollo' '$SERIES' && grep -q 'disponible en testnet' '$SERIES' && grep -q 'ia/develop' '$SERIES'"
 check "the series skill registers a post only when confirmed" bash -c "grep -qi 'only when confirmed' '$SERIES'"
 
+for name in shift-reels-publishing shift-reels-series; do
+  check "$name mentions shift-reel-approval.py (SHI-373)" grep -q 'shift-reel-approval.py' "$CONTENT/$name/SKILL.md"
+  check "$name does not allow reels without per-reel approval (SHI-373)" bash -c "! grep -qi 'without per-reel approval' '$CONTENT/$name/SKILL.md'"
+done
+check "the publishing skill says only shift-instagram-publish.py publishes reels (SHI-373)" grep -q 'Reels are published only by shift-instagram-publish.py' "$CONTENT/shift-reels-publishing/SKILL.md"
+check "the Escarlet publishing order is marked superseded (SHI-373)" grep -q 'Superseded by SHI-373:' "$CONTENT/shift-reels-publishing/SKILL.md"
+check "the reels series no longer asks Escarlet to schedule 19:00 (SHI-373)" bash -c "! grep -q 'ask Escarlet to schedule 19:00' '$CONTENT/shift-reels-series/SKILL.md'"
+
 echo
 if [[ "$failures" -ne 0 ]]; then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all content-skills checks passed"

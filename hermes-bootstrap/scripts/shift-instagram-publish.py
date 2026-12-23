@@ -42,6 +42,7 @@ UNKNOWN_WINDOW_S, UNKNOWN_STEP_S = 90, 10   # how long an unknown media_publish 
 RATE_CODES = {4, 17, 32, 613}
 DEFAULT_DIR = "/opt/data/instagram-publish"
 MAX_VIDEO_BYTES = 300 * 1024 * 1024
+READBACK_WINDOW_S = 48 * 3600   # how long the permalink readback of a published reel is retried before a human is asked
 
 
 def _load(name, file):
@@ -329,7 +330,7 @@ class Publisher:
         events = [e for e in self.ledger.events() if e.get("key") == key]
         other = [e for e in events if e["ver"] != ver]
         st = SimpleNamespace(cid=None, uri=None, upload_started=False, uploaded=False, finished=False, attempts=0, published=None,
-                             verified=None, registered=False, notified=False, terminal=None, consumed=None, blocked=None,
+                             verified=None, registered=False, notified=False, pending=False, terminal=None, consumed=None, blocked=None,
                              other_published=any(e["ev"] == "published" for e in other),
                              other_open=False, content=False)
         opened = {}
@@ -365,6 +366,8 @@ class Publisher:
                 st.registered = True
             elif ev == "notified":
                 st.notified = True
+            elif ev == "notice_pending":
+                st.pending = True
             elif ev == "terminal":
                 st.terminal = e
             elif ev == "consumed":
@@ -442,11 +445,8 @@ class Publisher:
         if st.consumed:
             self._resume_claim(row, ver, st)
         else:
-            self._claim(row, ver, st, video_sha)
-        if not st.content:
-            self._log(row, ver, "content", video_sha=video_sha, caption_sha=caption_sha, request_id=row.get("id"),
-                      video_path=str(row["video_path"]), caption=row["caption"], title=row.get("title"), series=row.get("series"),
-                      duration_s=row.get("duration_s"))
+            self._claim(row, ver, st, video_sha, caption_sha)
+        self._log_content(row, ver, st, video_sha, caption_sha)
         if not st.cid:
             problems = file_problems(self.inspect(row["video_path"])) + caption_problems(row["caption"])
             if problems:
@@ -468,7 +468,16 @@ class Publisher:
         self._log(row, ver, "withdrawn", detail=why)
         raise Stop("lapsed" if "window" in why else "refused", why)
 
-    def _claim(self, row, ver, st, video_sha):
+    def _log_content(self, row, ver, st, video_sha, caption_sha):
+        """What was approved, in the ledger, so the reel can be resumed without the database row. Written before `consumed`."""
+        if st.content:
+            return
+        self._log(row, ver, "content", video_sha=video_sha, caption_sha=caption_sha, request_id=row.get("id"),
+                  video_path=str(row["video_path"]), caption=row["caption"], title=row.get("title"), series=row.get("series"),
+                  duration_s=row.get("duration_s"))
+        st.content = True
+
+    def _claim(self, row, ver, st, video_sha, caption_sha):
         """Consume the approval before the first external step that matters; if it is not 'approved' any more, send nothing."""
         try:
             approval = self.store.valid_approval(row["key"], row["video_path"], row["caption"], video_sha=video_sha)
@@ -479,6 +488,7 @@ class Publisher:
             raise Stop("lapsed", str(e))
         except self.store.ApprovalError as e:
             raise Stop("refused", str(e))
+        self._log_content(row, ver, st, video_sha, caption_sha)
         self._log(row, ver, "consumed", approval_id=approval["id"])
         st.consumed = {"approval_id": approval["id"]}
         if not self.store.consume(approval["id"]):
@@ -593,11 +603,11 @@ class Publisher:
             kind = classify(e)
             self._log(row, ver, "result", step="publish", ok=False, kind=kind, detail=self._redact(str(e)))
             if kind != "transient":     # Meta answered with a definite error: it did not publish, and it is not sent again
-                self._terminal(row, ver, "failed", f"Meta refused to publish ({kind}): {e}. Ask for a new approval to try again")
+                self._terminal(row, ver, "failed", f"Meta refused to publish ({kind}): {e}. It is not retried: a new approval of the same content never sends it again; a new request with a different key (shift-reel-approval.py request --key <otra clave>) is needed")
             st.attempts += 1
             return self._decide_unknown(row, ver, st)
         self._log(row, ver, "result", step="publish", ok=True)
-        self._log(row, ver, "published", media_id=body.get("id"), permalink=None, config_issue=body.get("config_issue"))
+        self._log(row, ver, "published", media_id=body.get("id"), permalink=None, timestamp=None, config_issue=body.get("config_issue"))
         return self._complete(row, ver, self._scan(row["key"], ver))
 
     def _decide_unknown(self, row, ver, st):
@@ -621,7 +631,8 @@ class Publisher:
             except MetaError as e:
                 last = f"recent media unreadable: {self._redact(str(e))}"
             if found:
-                self._log(row, ver, "published", media_id=found["id"], permalink=found.get("permalink"), config_issue=None, reconciled=True)
+                self._log(row, ver, "published", media_id=found["id"], permalink=found.get("permalink"), timestamp=found.get("timestamp"),
+                          config_issue=None, reconciled=True)
                 return self._complete(row, ver, self._scan(row["key"], ver))
             if waited >= UNKNOWN_WINDOW_S:
                 break
@@ -632,28 +643,40 @@ class Publisher:
 
     # -- after publishing -------------------------------------------------------------------------------------------
     def _complete(self, row, ver, st):
+        """After media_publish: read the media back for its permalink and feed flag. The reel is finished (registered for the
+        metrics, final notice sent) only once Meta has given a permalink; until then it stays in unfinished() and the readback is
+        retried on every run, for READBACK_WINDOW_S, then a human decides. media_publish is never sent again here."""
         media_id = st.published["media_id"]
-        permalink = st.published.get("permalink")
-        shared, verified = None, bool(st.verified)
+        permalink, stamp = st.published.get("permalink"), st.published.get("timestamp")
+        shared, verified = None, False
         if st.verified:
-            shared, permalink = st.verified.get("shared"), st.verified.get("permalink") or permalink
-        else:
+            shared, permalink, stamp, verified = st.verified.get("shared"), st.verified.get("permalink") or permalink, \
+                st.verified.get("timestamp") or stamp, bool(st.verified.get("permalink"))
+        if not verified:
             try:
                 self._account = getattr(self, "_account", None) or self._account_id()
                 item = self._graph("GET", media_id, {"fields": READBACK_FIELDS})
-                permalink = item.get("permalink") or permalink
-                shared = item.get("is_shared_to_feed")
-                self._log(row, ver, "verified", shared=shared, permalink=permalink)
+                if not item.get("permalink"):
+                    raise MetaError("the readback has no permalink")
+                permalink, stamp, shared = item["permalink"], item.get("timestamp") or stamp, item.get("is_shared_to_feed")
+                self._log(row, ver, "verified", shared=shared, permalink=permalink, timestamp=item.get("timestamp"))
                 verified = True
             except (MetaError, Stop) as e:
                 self._log(row, ver, "readback_failed", detail=self._redact(str(e)))
-        if not st.registered and permalink:
-            self._register(row, media_id, permalink)
+                if self.clock() - st.published.get("ts", self.clock()) >= READBACK_WINDOW_S:
+                    self._terminal(row, ver, "needs_human", f"the media {media_id} is published but its permalink could not be read "
+                                   f"in {READBACK_WINDOW_S // 3600} h, so it is not registered for the metrics; check it on Instagram "
+                                   "and register it by hand. media_publish will not be sent again")
+        if permalink and not st.registered:
+            self._register(row, media_id, permalink, stamp)
             self._log(row, ver, "registered", media_id=media_id)
             st.registered = True
-        if not st.notified:
-            self.store.notice(row["id"], self._notice(row, media_id, permalink, shared, verified, st.published.get("config_issue")))
+        if verified and permalink and not st.notified:
+            self.store.notice(row["id"], self._notice(row, media_id, permalink, shared, True, st.published.get("config_issue")))
             self._log(row, ver, "notified")
+        elif not verified and not st.pending:
+            self.store.notice(row["id"], self._notice(row, media_id, permalink, shared, False, st.published.get("config_issue")))
+            self._log(row, ver, "notice_pending")
         return {"state": "published", "media_id": media_id, "permalink": permalink, "verified": verified}
 
     def _notice(self, row, media_id, permalink, shared, verified, config_issue):
@@ -663,7 +686,12 @@ class Publisher:
         lines.append(f"Enlace: {permalink or 'todavía no disponible'}")
         lines.append(f"Estado: publicado (id {media_id})")
         if not verified:
-            lines.append("Distribución: todavía no pude verificarla; se vuelve a intentar.")
+            lines = [lines[0], "Estado: publicado (id %s), el enlace todavía no está disponible y falta registrarlo para las métricas." % media_id,
+                     f"Enlace: {permalink or 'todavía no disponible'}",
+                     "Voy a leer el enlace de nuevo en las próximas ejecuciones y te aviso cuando quede verificado y registrado."]
+            if config_issue:
+                lines.append(f"⚠️ Aviso de Meta: {config_issue}")
+            return "\n".join(lines)
         elif shared is False:
             lines.append("Distribución: is_shared_to_feed=false, Meta confirma que no se compartió en el feed.")
         elif shared is True:
@@ -675,30 +703,54 @@ class Publisher:
         lines.append("Métricas: quedó registrado para el seguimiento a 24 h, 72 h, 7 d y 30 d.")
         return "\n".join(lines)
 
-    def _register(self, row, media_id, permalink):
+    def _register(self, row, media_id, permalink, stamp=None):
+        """Add the reel to the analytics store, keyed by the media id: a second call (a re-run, a crash before the ledger line)
+        finds the key and adds nothing."""
+        when = None
+        if stamp:
+            try:
+                when = datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).astimezone(timezone.utc)
+            except ValueError:
+                when = None
+        when = when or datetime.fromtimestamp(self.clock(), timezone.utc)
         an = ig._analytics()
         path = self.analytics_path
         with an._store_lock(path):
             store = an.load_store(path)
             an.try_add(store, {"id": media_id, "format": "reel", "series": row.get("series"), "topic": row.get("title"),
-                               "duration_sec": row.get("duration_s"), "url": permalink,
-                               "published_at": datetime.fromtimestamp(self.clock(), timezone.utc).isoformat()})
+                               "duration_sec": row.get("duration_s"), "url": permalink, "published_at": when.isoformat(),
+                               "caption_start": (row.get("caption") or "").strip()[:60]})
             an.save_store(store, path)
 
     # -- work in flight, for the cron ------------------------------------------------------------------------------
     def unfinished(self):
-        """Rows rebuilt from the ledger for reels whose approval was consumed but that are not done."""
-        rows, closed = {}, set()
+        """Rows for reels whose approval was consumed and that are not closed: closed means terminal, withdrawn, or the final
+        notice sent (which needs a verified permalink). A `consumed` with no `content` line (an older ledger, a crash) is rebuilt
+        from the approval database; if the database has nothing for it, it ends in needs_human instead of being dropped."""
+        rows, consumed, closed = {}, {}, set()
         for e in self.ledger.events():
             k = (e["key"], e["ver"])
             if e["ev"] == "content":
                 rows[k] = {"key": e["key"], "id": e.get("request_id"), "video_path": e["video_path"], "caption": e["caption"],
                            "title": e.get("title"), "series": e.get("series"), "duration_s": e.get("duration_s")}
             elif e["ev"] == "consumed":
+                consumed[k] = e.get("approval_id")
                 closed.discard(k)
             elif e["ev"] in ("terminal", "notified", "withdrawn"):
                 closed.add(k)
-        return [r for k, r in rows.items() if k not in closed]
+        out = [r for k, r in rows.items() if k in consumed and k not in closed]
+        for k, approval_id in consumed.items():
+            if k in rows or k in closed:
+                continue
+            req = self.store.request_for_approval(approval_id)
+            if req is None:
+                with self.ledger.lock():
+                    self._log({"key": k[0]}, k[1], "terminal", state="needs_human",
+                              detail=f"the approval {approval_id} was consumed but the ledger has no content and the database has no request")
+                print(f"needs_human: {k[0]}: consumed approval {approval_id} has no content and no database request", file=sys.stderr)
+                continue
+            out.append(req)
+        return out
 
 
 # -- command line -------------------------------------------------------------------------------------------------------
