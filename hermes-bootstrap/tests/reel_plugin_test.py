@@ -4,6 +4,7 @@
 """
 import asyncio
 import importlib.util
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -238,6 +239,24 @@ class Registration(unittest.TestCase):
         src = (ROOT / "plugins" / "reel-approval" / "__init__.py").read_text()
         for word in ("graph.facebook", "media_publish", "META_ACCESS_TOKEN", "instagram-publish.py"):
             self.assertNotIn(word, src)
+
+
+class InstalledCopy(unittest.TestCase):
+    """bootstrap.sh copies the plugin under HERMES_HOME/plugins; it must still find the approval store script there."""
+
+    def test_script_is_found_from_the_installed_location(self):
+        import shutil, subprocess, sys, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            dest = Path(d) / "plugins" / "reel-approval"
+            shutil.copytree(ROOT / "plugins" / "reel-approval", dest)
+            boot = ROOT
+            code = ("import importlib.util,sys;"
+                    "s=importlib.util.spec_from_file_location('p',sys.argv[1]);m=importlib.util.module_from_spec(s);"
+                    "s.loader.exec_module(m);print(m._approval_module().__name__)")
+            r = subprocess.run([sys.executable, "-c", code, str(dest / "__init__.py")],
+                               env={**os.environ, "SHIFT_BOOTSTRAP_DIR": str(boot)}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("shift_reel_approval", r.stdout)
 
 
 if __name__ == "__main__":

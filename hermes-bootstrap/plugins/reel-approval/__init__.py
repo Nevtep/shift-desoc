@@ -22,11 +22,19 @@ logger = logging.getLogger(__name__)
 CALLBACK_PATTERN = r"^rv:"
 TICK_SECONDS = 60
 DEFAULT_DIR = "/opt/data/instagram-publish"
-_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "shift-reel-approval.py"
+
+
+def _script_path():
+    """Repo layout (tests) has the script two levels up; the installed copy lives under HERMES_HOME/plugins, so the
+    bootstrap directory comes from SHIFT_BOOTSTRAP_DIR (default /opt/shift-hermes/bootstrap)."""
+    near = Path(__file__).resolve().parents[2] / "scripts" / "shift-reel-approval.py"
+    if near.exists():
+        return near
+    return Path(os.environ.get("SHIFT_BOOTSTRAP_DIR", "/opt/shift-hermes/bootstrap")) / "scripts" / "shift-reel-approval.py"
 
 
 def _approval_module():
-    spec = importlib.util.spec_from_file_location("shift_reel_approval", _SCRIPT)
+    spec = importlib.util.spec_from_file_location("shift_reel_approval", _script_path())
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

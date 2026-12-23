@@ -276,6 +276,13 @@ fi
 mkdir -p "$HERMES_HOME/scripts" "$HERMES_HOME/shift" "$HERMES_HOME/cache/shift"
 install -m 0755 "$BOOTSTRAP"/scripts/shift-*.sh "$HERMES_HOME/scripts/"
 
+# Reel approval on Telegram (SHI-373): the plugin only moves messages; it stays inactive until SHIFT_REEL_APPROVER_ID is set
+# and does nothing about publishing. Refreshed on every boot, enabled once (idempotent).
+mkdir -p "$HERMES_HOME/plugins"
+rm -rf "$HERMES_HOME/plugins/reel-approval"
+cp -r "$BOOTSTRAP/plugins/reel-approval" "$HERMES_HOME/plugins/reel-approval"
+hermes plugins enable reel-approval </dev/null || echo "WARN: could not enable the reel-approval plugin" >&2
+
 # Local voice stack (Piper TTS + faster-whisper STT pin). Idempotent, runs on
 # every boot so fresh volumes and image upgrades converge; it warns instead of
 # failing, since voice must never block a boot.
