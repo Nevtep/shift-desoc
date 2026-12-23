@@ -279,7 +279,10 @@ class Publisher:
 
     def _upload(self, uri, data):
         """`data` is the exact byte string that was hashed and compared with the approval; the file is never read again."""
-        if urllib.parse.urlparse(uri).hostname != UPLOAD_HOST:
+        parsed = urllib.parse.urlparse(uri)
+        if parsed.scheme != "https":
+            raise MetaError("the upload address is not https; the token is not sent over plain http")
+        if parsed.hostname != UPLOAD_HOST:
             raise MetaError("the upload address is not the Meta upload host")
         headers = {"Authorization": f"OAuth {self._token}", "offset": "0", "file_size": str(len(data))}
         status, body = self._transport("POST", uri, {}, headers, data)
@@ -410,6 +413,10 @@ class Publisher:
         return None
 
     def _advance(self, row):
+        try:
+            self.store.check_video_path(row["video_path"])
+        except self.store.ApprovalError as e:
+            raise Stop("refused", str(e))
         doubt = self._ledger_doubt(row["key"])
         if doubt:
             raise Stop("needs_human", f"{doubt}; check the ledger and Instagram by hand before any retry")
@@ -721,7 +728,8 @@ def main(argv, environ=None, transport=_http, clock=time.time):
     if not approver:
         print("refused: SHIFT_REEL_APPROVER_ID is not set", file=sys.stderr)
         return 2
-    store = ra.Store(data / "approvals.db", data / "approval.key", approver_id=approver, clock=clock)
+    store = ra.Store(data / "approvals.db", data / "approval.key", approver_id=approver, clock=clock,
+                     allowed_dirs=ra.allowed_dirs_from(environ))
     pub = Publisher(token, settings.get("META_APP_ID"), settings.get("META_APP_SECRET"), transport, store, data / "ledger.jsonl",
                     environ.get("SHIFT_ANALYTICS_STORE", ig._analytics().DEFAULT_STORE), clock=clock, enabled=enabled_from(environ))
     if args.cmd == "check":

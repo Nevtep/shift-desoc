@@ -367,6 +367,20 @@ class Retired(Base):
         self.assertEqual(self.store.pending_outbox(), [])
 
 
+class EventLoop(Base):
+    def test_the_hashing_of_an_approval_runs_off_the_event_loop_thread(self):
+        import threading
+        seen = []
+        real = self.store.handle_callback
+
+        def spy(*a, **k):
+            seen.append(threading.current_thread() is threading.main_thread())
+            return real(*a, **k)
+        self.store.handle_callback = spy
+        self.tap("a")
+        self.assertEqual(seen, [False])
+
+
 class Registration(unittest.TestCase):
     def test_register_scopes_the_handlers_and_never_swallows_the_core_buttons(self):
         seen = {}

@@ -563,6 +563,69 @@ class SlotPolicy(Base):
         self.assertIs(s.next_slot, ra.next_slot_policy)
 
 
+class LowFindings(Base):
+    def test_a_stranger_update_is_not_recorded_but_the_owner_update_is(self):
+        req = self.make()
+        self.tap("a", req, user=OTHER, chat=OTHER, update_id=4001)
+        with sqlite3.connect(self.db) as c:
+            self.assertEqual(c.execute("select count(*) from seen_updates").fetchone()[0], 0)
+        self.tap("r", req, update_id=4002)
+        with sqlite3.connect(self.db) as c:
+            self.assertEqual([r[0] for r in c.execute("select update_id from seen_updates")], [4002])
+
+    def test_a_stranger_cannot_burn_an_update_id_the_owner_will_use(self):
+        req = self.make()
+        self.tap("a", req, user=OTHER, chat=OTHER, update_id=4100)
+        self.assertTrue(self.tap("a", req, update_id=4100)["ok"])
+
+    def test_tick_prunes_seen_updates_older_than_30_days(self):
+        req = self.make()
+        self.tap("c", req, update_id=4200)
+        self.clock.now = T0 + 29 * DAY
+        self.store.tick()
+        with sqlite3.connect(self.db) as c:
+            self.assertEqual(c.execute("select count(*) from seen_updates").fetchone()[0], 1)
+        self.clock.now = T0 + 31 * DAY
+        self.store.tick()
+        with sqlite3.connect(self.db) as c:
+            self.assertEqual(c.execute("select count(*) from seen_updates").fetchone()[0], 0)
+
+    def test_a_video_outside_the_allowed_directories_is_refused(self):
+        inside = self.dir / "outputs"
+        inside.mkdir()
+        s = ra.Store(self.db, self.keyfile, approver_id=OWNER, clock=self.clock, allowed_dirs=[inside])
+        with self.assertRaises(ra.ApprovalError) as cm:
+            self.make(store=s)
+        self.assertIn("allowed", str(cm.exception))
+        ok = inside / "r.mp4"
+        ok.write_bytes(b"x" * 100)
+        req = s.create_request(key=KEY, video_path=ok, caption="c", title="t", series="s", duration_s=5.0, slot=SLOT, qc_ok=True)
+        self.assertEqual(req["status"], "pending")
+
+    def test_a_symlink_that_escapes_the_allowed_directory_is_refused(self):
+        inside = self.dir / "outputs"
+        inside.mkdir()
+        link = inside / "link.mp4"
+        link.symlink_to(self.video)
+        s = ra.Store(self.db, self.keyfile, approver_id=OWNER, clock=self.clock, allowed_dirs=[inside])
+        with self.assertRaises(ra.ApprovalError):
+            s.create_request(key=KEY, video_path=link, caption="c", title="t", series="s", duration_s=5.0, slot=SLOT, qc_ok=True)
+
+    def test_dot_dot_traversal_is_refused(self):
+        inside = self.dir / "outputs"
+        inside.mkdir()
+        s = ra.Store(self.db, self.keyfile, approver_id=OWNER, clock=self.clock, allowed_dirs=[inside])
+        with self.assertRaises(ra.ApprovalError):
+            s.create_request(key=KEY, video_path=inside / ".." / "reel.mp4", caption="c", title="t", series="s", duration_s=5.0,
+                             slot=SLOT, qc_ok=True)
+
+    def test_the_default_allowed_directories_and_the_env_list(self):
+        self.assertEqual([str(p) for p in ra.allowed_dirs_from({})], ["/opt/data/outputs", "/opt/data/instagram-publish"])
+        got = ra.allowed_dirs_from({"SHIFT_REEL_ALLOWED_DIRS": f"{self.dir}:/srv/more"})
+        self.assertIn(str(self.dir.resolve()), [str(p) for p in got])
+        self.assertIn("/opt/data/outputs", [str(p) for p in got])
+
+
 class SealKey(Base):
     def test_an_empty_key_file_is_refused_with_a_clear_error(self):
         self.keyfile.write_bytes(b"")

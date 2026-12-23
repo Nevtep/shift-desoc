@@ -93,6 +93,15 @@ def next_slot_policy(now):
     raise ApprovalError("no slot found")
 
 
+DEFAULT_ALLOWED = ("/opt/data/outputs", "/opt/data/instagram-publish")
+
+
+def allowed_dirs_from(environ):
+    """The directories a reel may live in: the defaults plus SHIFT_REEL_ALLOWED_DIRS (colon separated)."""
+    extra = [x for x in (environ.get("SHIFT_REEL_ALLOWED_DIRS") or "").split(":") if x.strip()]
+    return [Path(x).resolve() for x in (*DEFAULT_ALLOWED, *extra)]
+
+
 def _slot_text(slot):
     utc = datetime.fromtimestamp(slot, timezone.utc)
     local = utc + timedelta(hours=-3)
@@ -103,10 +112,11 @@ class Store:
     # The error classes travel with the store so a caller that loaded this file as its own module catches the right ones.
     ApprovalError, NotYet, Lapsed, ContentChanged = ApprovalError, NotYet, Lapsed, ContentChanged
 
-    def __init__(self, db_path, key_path, approver_id, clock=time.time, days=7, reminder_hours=24, grace_hours=2, next_slot=None):
+    def __init__(self, db_path, key_path, approver_id, clock=time.time, days=7, reminder_hours=24, grace_hours=2, next_slot=None, allowed_dirs=None):
         self.db_path, self.key_path = Path(db_path), Path(key_path)
         self.approver_id, self.clock, self.days, self.reminder_hours = int(approver_id), clock, days, reminder_hours
         self.grace = grace_hours * HOUR
+        self.allowed_dirs = [Path(p).resolve() for p in allowed_dirs] if allowed_dirs is not None else None
         self.next_slot = next_slot or next_slot_policy
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._key = self._load_key()
@@ -177,12 +187,21 @@ class Store:
     def create_request(self, key, video_path, caption, title, series, duration_s, slot, qc_ok):
         if not qc_ok:
             raise ApprovalError("the reel has not passed the quality control")
+        self.check_video_path(video_path)
         if not Path(video_path).is_file():
             raise ApprovalError("the video file does not exist")
         self._check_slot(float(slot))
         video_sha, caption_sha = sha256_file(video_path), sha256_text(caption)
         with self._tx() as c:
             return self._insert(c, key, str(video_path), video_sha, caption, caption_sha, title, series, duration_s, float(slot))
+
+    def check_video_path(self, video_path):
+        """The video must resolve (symlinks and .. followed) to a place under one of the allowed directories."""
+        if self.allowed_dirs is None:
+            return
+        real = Path(video_path).resolve()
+        if not any(real == d or d in real.parents for d in self.allowed_dirs):
+            raise ApprovalError(f"the video is not under an allowed directory ({', '.join(str(d) for d in self.allowed_dirs)})")
 
     def _check_slot(self, slot):
         now = self.clock()
@@ -307,12 +326,12 @@ class Store:
             return no("Botón no válido.")
         action, request_id, nonce = parts[1], int(parts[2]), parts[3]
         with self._tx() as c:
+            if int(user_id) != self.approver_id or int(chat_id) != self.approver_id:
+                return no("No estás autorizado para aprobar reels.")      # a stranger's update is never recorded
             if update_id is not None:
                 if c.execute("select 1 from seen_updates where update_id = ?", (update_id,)).fetchone():
                     return no("Ese toque ya fue procesado.")
                 c.execute("insert into seen_updates (update_id, at) values (?,?)", (update_id, self.clock()))
-            if int(user_id) != self.approver_id or int(chat_id) != self.approver_id:
-                return no("No estás autorizado para aprobar reels.")
             req = c.execute("select * from requests where id = ?", (request_id,)).fetchone()
             if req is None or not hmac.compare_digest(str(req["nonce"]), nonce):
                 return no("Botón no válido.")
@@ -396,6 +415,7 @@ class Store:
         """Expire, remind once, and re-propose when an approved slot passed. Cheap and idempotent: no LLM, no process waiting."""
         now, done = self.clock(), {"expired": 0, "reminded": 0, "reproposed": 0}
         with self._tx() as c:
+            c.execute("delete from seen_updates where at < ?", (now - 30 * DAY,))
             for r in c.execute("select * from requests where status in ('pending', 'awaiting_changes', 'changes_received')").fetchall():
                 if now >= r["expires_at"]:
                     self._retire(c, r["id"], "expired", "expired", "Esta solicitud venció sin respuesta. No se publicó nada.")
@@ -423,6 +443,7 @@ class Store:
             if req is None or req["status"] != "expired":
                 raise ApprovalError("only an expired request can be asked again")
             self._check_slot(float(slot))
+            self.check_video_path(req["video_path"])
             video_sha = sha256_file(req["video_path"])
             return self._insert(c, key, req["video_path"], video_sha, req["caption"], sha256_text(req["caption"]), req["title"],
                                 req["series"], req["duration_s"], float(slot))
@@ -516,7 +537,8 @@ def _store_from(environ, clock):
         raise ApprovalError("SHIFT_REEL_APPROVER_ID is not set")
     data = Path(environ.get("SHIFT_DATA_DIR", "/opt/data/instagram-publish"))
     days = int(environ.get("SHIFT_REEL_APPROVAL_DAYS", "7"))
-    return Store(data / "approvals.db", data / "approval.key", approver_id=int(approver), clock=clock, days=days)
+    return Store(data / "approvals.db", data / "approval.key", approver_id=int(approver), clock=clock, days=days,
+                 allowed_dirs=allowed_dirs_from(environ))
 
 
 def main(argv, environ=None, clock=time.time):

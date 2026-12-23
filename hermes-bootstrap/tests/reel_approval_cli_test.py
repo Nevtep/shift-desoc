@@ -36,7 +36,8 @@ class Cli(unittest.TestCase):
         self.video.write_bytes(b"video-bytes")
         self.caption = d / "c.txt"
         self.caption.write_text("Caption completo #Shift", encoding="utf-8")
-        self.env = {"SHIFT_DATA_DIR": str(d / "data"), "SHIFT_REEL_APPROVER_ID": "8333518753"}
+        self.env = {"SHIFT_DATA_DIR": str(d / "data"), "SHIFT_REEL_APPROVER_ID": "8333518753",
+                    "SHIFT_REEL_ALLOWED_DIRS": str(d)}
         self.base = ["request", "--key", "reel:2026-12-28", "--video", str(self.video), "--caption-file", str(self.caption),
                      "--title", "Vecinos", "--series", "Experimentos colectivos", "--duration", "41.2", "--slot", SLOT_ISO]
 
@@ -93,6 +94,12 @@ class Cli(unittest.TestCase):
         self.assertEqual((got[0]["key"], got[0]["version"], got[0]["text"]), ("reel:2026-12-28", 1, "Hacelo más corto"))
         run(self.base + ["--qc-ok"], self.env)
         self.assertEqual(json.loads(run(["changes"], self.env)[1]), [])
+
+    def test_the_cli_refuses_a_video_outside_the_allowed_directories(self):
+        env = {k: v for k, v in self.env.items() if k != "SHIFT_REEL_ALLOWED_DIRS"}
+        rc, _, err = run(self.base + ["--qc-ok"], env)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("allowed", err)
 
     def test_renew_only_after_expiry(self):
         run(self.base + ["--qc-ok"], self.env)

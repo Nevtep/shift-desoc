@@ -120,7 +120,8 @@ class FakeMeta:
         if step == "container":
             cid = f"cont{len(self.containers) + 1}"
             self.containers[cid] = {"params": dict(params), "uploaded": False, "polls": 0, "published": None}
-            return 200, {"id": cid, "uri": f"https://rupload.facebook.com/ig-api-upload/v27.0/{cid}"}
+            uri = getattr(self, "upload_uri", None) or f"https://rupload.facebook.com/ig-api-upload/v27.0/{cid}"
+            return 200, {"id": cid, "uri": uri}
         if step == "upload":
             cid = path.rsplit("/", 1)[1]
             self.containers[cid]["uploaded"] = True
@@ -894,6 +895,25 @@ class LedgerTail(Base):
         with contextlib.redirect_stdout(out):
             rc = ip.main(["status"], environ={"SHIFT_DATA_DIR": str(e.dir)})
         self.assertEqual(rc, 0)
+
+
+class Hardening(Base):
+    def test_an_http_upload_address_is_refused_and_nothing_is_sent_to_it(self):
+        e = self.e
+        e.approve()
+        e.meta.upload_uri = "http://rupload.facebook.com/ig-api-upload/v27.0/cont1"
+        out = e.pub.advance(e.row())
+        self.assertEqual(e.meta.count("upload"), 0)
+        self.assertNotEqual(out["state"], "published")
+
+    def test_the_publisher_refuses_a_video_outside_the_allowed_directories(self):
+        e = self.e
+        e.approve()
+        e.store.allowed_dirs = [e.dir / "elsewhere"]
+        out = e.pub.advance(e.row())
+        self.assertEqual(out["state"], "refused")
+        self.assertIn("allowed", out["detail"])
+        self.assertEqual(e.meta.calls, [])
 
 
 class Failures(Base):

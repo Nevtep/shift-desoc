@@ -55,7 +55,9 @@ def build_store(environ=None, clock=time.time):
         return None
     data = Path(environ.get("SHIFT_DATA_DIR", DEFAULT_DIR))
     days = int(environ.get("SHIFT_REEL_APPROVAL_DAYS", "7"))
-    return _approval_module().Store(data / "approvals.db", data / "approval.key", approver_id=int(approver), clock=clock, days=days)
+    mod = _approval_module()
+    return mod.Store(data / "approvals.db", data / "approval.key", approver_id=int(approver), clock=clock, days=days,
+                     allowed_dirs=mod.allowed_dirs_from(environ))
 
 
 async def on_callback(update, context, store):
@@ -66,7 +68,9 @@ async def on_callback(update, context, store):
         await query.answer(text="La aprobación de reels no está configurada.")
         return
     chat = query.message.chat_id if query.message is not None else 0
-    result = store.handle_callback(query.data, user_id=query.from_user.id, chat_id=chat, update_id=update.update_id)
+    # Approving hashes the whole video: off the event loop so the bot keeps answering while it reads.
+    result = await asyncio.to_thread(store.handle_callback, query.data, user_id=query.from_user.id, chat_id=chat,
+                                     update_id=update.update_id)
     await query.answer(text=result.get("answer"))
     # Any answer about a real request (decided, already used, stale) retires its keyboard; an unauthorised tap has no request.
     if result.get("request_id") is not None:
