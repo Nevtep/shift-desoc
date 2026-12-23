@@ -356,16 +356,73 @@ class Store:
             return True
 
 
-def main(argv):
-    """Operator view: `list` prints the requests without any secret."""
-    db = os.environ.get("SHIFT_REEL_APPROVAL_DB", "/opt/data/instagram-publish/approvals.db")
-    if len(argv) != 1 or argv[0] != "list":
-        print("usage: shift-reel-approval.py list", file=sys.stderr)
-        return 2
-    with sqlite3.connect(db) as c:
-        for r in c.execute("select id, key, version, status, slot, expires_at from requests order by id"):
-            print(*r)
-    return 0
+def _slot(text):
+    when = datetime.fromisoformat(text)
+    if when.tzinfo is None:
+        raise ApprovalError("the slot needs a time zone, for example 2026-12-28T16:00:00-03:00")
+    return when.timestamp()
+
+
+def _store_from(environ, clock):
+    approver = (environ.get("SHIFT_REEL_APPROVER_ID") or "").strip()
+    if not approver.isdigit():
+        raise ApprovalError("SHIFT_REEL_APPROVER_ID is not set")
+    data = Path(environ.get("SHIFT_DATA_DIR", "/opt/data/instagram-publish"))
+    days = int(environ.get("SHIFT_REEL_APPROVAL_DAYS", "7"))
+    return Store(data / "approvals.db", data / "approval.key", approver_id=int(approver), clock=clock, days=days)
+
+
+def main(argv, environ=None, clock=time.time):
+    """`request` asks the owner to approve a reel, `renew` asks again after expiry, `tick` expires and reminds, `list` is the
+    operator view. Sending the message is the Telegram plugin's job; nothing here talks to Telegram or Meta."""
+    import argparse
+    environ = os.environ if environ is None else environ
+    ap = argparse.ArgumentParser(prog="shift-reel-approval.py")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    rq = sub.add_parser("request")
+    rq.add_argument("--key", required=True)
+    rq.add_argument("--video", required=True)
+    rq.add_argument("--caption-file", required=True)
+    rq.add_argument("--title", required=True)
+    rq.add_argument("--series", required=True)
+    rq.add_argument("--duration", type=float, required=True)
+    rq.add_argument("--slot", required=True)
+    rq.add_argument("--qc-ok", action="store_true", help="the reel passed the quality control")
+    rn = sub.add_parser("renew")
+    rn.add_argument("--key", required=True)
+    rn.add_argument("--slot", required=True)
+    sub.add_parser("tick")
+    sub.add_parser("list")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as e:
+        return int(e.code or 2)
+    try:
+        if args.cmd == "list":
+            db = environ.get("SHIFT_REEL_APPROVAL_DB", "/opt/data/instagram-publish/approvals.db")
+            with sqlite3.connect(db) as c:
+                for r in c.execute("select id, key, version, status, slot, expires_at from requests order by id"):
+                    print(*r)
+            return 0
+        store = _store_from(environ, clock)
+        if args.cmd == "tick":
+            print(json.dumps({"changed": store.tick()}, default=str))
+            return 0
+        if args.cmd == "request":
+            if not args.qc_ok:
+                raise ApprovalError("the reel has not passed the quality control (pass --qc-ok only after it did)")
+            caption = Path(args.caption_file).read_text(encoding="utf-8")
+            rid = store.create_request(args.key, args.video, caption, args.title, args.series, args.duration, _slot(args.slot), True)
+        else:
+            rid = store.renew(args.key, _slot(args.slot))
+        req = store.get(rid) if not isinstance(rid, dict) else rid
+        req = dict(req)
+        print(json.dumps({"id": req["id"], "key": req["key"], "version": req["version"], "status": req["status"],
+                          "expires_at": req["expires_at"]}))
+        return 0
+    except (ApprovalError, OSError, ValueError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
