@@ -19,12 +19,16 @@ Non-goals: deploy, restart, IAM, infrastructure, editorial cron jobs, Developmen
 - [x] T2 (S3, S4) card, answer to the session, SOUL rule. Inline.
 - [x] T3 (S2, S5) replay of the real history and regression tests. Inline.
 - [x] T4 (S6, S7) cron classification and code policy, `docs/hermes-owner-gate.md`. Inline.
-- [ ] T5 independent audit on the final HEAD, then the PR.
+- [x] T5 (S1, S4, S5) corrections of the first audit. Inline.
+- [ ] T6 independent audit on the final HEAD, then the PR.
 
 ## Log
 - L1 2026-12-23, owner: the seven quotes above, plus "No implementes cambios adicionales de infraestructura, IAM ni despliegues sin mi autorización. Coordinaremos el reinicio después de SHI-373."
 - 2026-12-23 design: a bundled `backend` plugin, because it loads without `config.yaml` and its files belong to root. The hook refuses instead of using the approval of Hermes, which holds the conversation, is skipped by `yolo` and accepts "Always". Grants live in memory: a file could be forged by the agent.
 - 2026-12-23 replay over about 11,500 real tool calls, read only: the first version stopped 384, of which 269 were scheduled work. After reading scripts by exact path, following variables and allowing scratch folders it stops 97: 48 in scheduled jobs, 33 of them already blocked by Hermes. The other 15 are `env | grep ESCARLET` (11), which does print a token, editing a versioned reel script (2) and `git branch -D` that Hermes had not caught (2).
+- 2026-12-23 first independent audit of `2d9cd828`: not ready. An approved script could be changed after the tap, the folder kept by the terminal was ignored, scripts written or piped in the same command were not read, trusted scripts could be replaced through a folder, and several ordinary commands passed. Corrected: the approval covers the folder and the content of every script, and each reported command has a regression test. Claude Code as a separate process stays as a stated limit, because the Development Loop is out of scope.
+- 2026-12-23 replay after the corrections, 11,666 calls: 117 stopped, 52 in scheduled jobs, 33 of them already blocked by Hermes. The other 19: `env | grep ESCARLET` (11), deleting local branches with `git update-ref -d` (4) or `git branch -D` (2), and editing a versioned reel script (2). These figures replace the ones above.
+- 2026-12-23 two skills told the agent to run `git reset --hard origin/main`; they now use `git merge --ff-only`. Branch deletion stays in SHI-154.
 - 2026-12-23 cron history: 148 text matches, 33 only quote the message, 115 real blocks in 95 of 295 sessions between October and December.
 
 | Cause | Blocks | Verdict |
