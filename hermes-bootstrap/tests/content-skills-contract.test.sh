@@ -50,6 +50,23 @@ check "the reels skill lists the quality gate checks" bash -c "grep -qi 'reel_qc
 check "the reels skill says metrics do not replace human listening" grep -qi 'do not replace the human' "$REELS_SKILL"
 check "the reels skill names the approved quality reference without making it a template" bash -c "grep -qi 'vecinos-que-florecen' '$REELS_SKILL' && grep -qi 'not a template' '$REELS_SKILL'"
 
+# Claims are verified against code and publication is recorded only when confirmed (SHI-386).
+SOCIAL="$CONTENT/shift-social-content/SKILL.md"
+SERIES="$CONTENT/shift-content-series/SKILL.md"
+check "social content names the three branches and their roles" bash -c "grep -q 'ia/develop' '$SOCIAL' && grep -q 'origin/testnet' '$SOCIAL' && grep -qi 'future production' '$SOCIAL'"
+check "social content names the three maturity classes" bash -c "grep -q 'en desarrollo' '$SOCIAL' && grep -q 'disponible en testnet' '$SOCIAL' && grep -q 'desplegado en producción' '$SOCIAL'"
+check "social content forbids 'ya está en producción'" grep -q 'ya está en producción' "$SOCIAL"
+check "social content says documents are leads, never proof, and code wins" bash -c "grep -qi 'leads, never proof' '$SOCIAL' && grep -qi 'code wins' '$SOCIAL'"
+check "social content points to the claim_maturity helper by its deployed path" grep -q '/opt/shift-hermes/bootstrap/content-skills/shift-social-content/scripts/claim_maturity.py' "$SOCIAL"
+check "the claim_maturity helper exists in the versioned tree" test -f "$CONTENT/shift-social-content/scripts/claim_maturity.py"
+check "social content records a post only after content.post.get reports published" bash -c "grep -q 'content.post.get' '$SOCIAL' && grep -qi 'only after' '$SOCIAL' && grep -q 'shift-instagram-meta.py media' '$SOCIAL'"
+check "social content reports X as published according to Escarlet, unverified" grep -q 'publicado según Escarlet, sin verificación independiente' "$SOCIAL"
+check "social content reports programado until confirmed" bash -c "grep -q 'programado' '$SOCIAL' && grep -qi 'marked scheduled' '$SOCIAL'"
+check "social content never treats a missing publication.status.get as published" grep -qi 'publication.status.get was not called' "$SOCIAL"
+check "social content report lists the claims verified and the branch" grep -qi 'claims verified against' "$SOCIAL"
+check "the series skill requires code verification on Wednesday and the maturity wording" bash -c "grep -q 'shift-social-content' '$SERIES' && grep -q 'en desarrollo' '$SERIES' && grep -q 'disponible en testnet' '$SERIES' && grep -q 'ia/develop' '$SERIES'"
+check "the series skill registers a post only when confirmed" bash -c "grep -qi 'only when confirmed' '$SERIES'"
+
 echo
 if [[ "$failures" -ne 0 ]]; then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all content-skills checks passed"

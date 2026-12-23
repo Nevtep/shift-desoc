@@ -15,7 +15,7 @@ Run exactly one content cycle: at most one new Instagram post for Shift per
 calendar day (America/Argentina/Cordoba). Follow `escarlet-mcp-content` for
 every Escarlet operation; this skill only adds Shift's job policy.
 
-> Since 2026-12-20 this daily job does not produce reels: carousel (instagram) and X only. Reels live in `shift-reels-series`. Register each published post with `shift-social-analytics`.
+> Since 2026-12-20 this daily job does not produce reels: carousel (instagram) and X only. Reels live in `shift-reels-series`. Register a post with `shift-social-analytics` only when its publication is confirmed (step 5).
 
 ## Job policy (set outside the prompt)
 
@@ -47,9 +47,12 @@ or push the repo from this job):
 2. PRs merged into `main` in the last 14 days (`gh pr list --state merged`).
 3. `README.md`, then `docs/EN/**` only when cross-checked against 1–2.
 
+Those are leads, never proof: verify every technical claim in the code (step 2b)
+before it reaches the copy.
+
 Rules:
-- Claim only capabilities the status docs or merged code show as implemented.
-  Roadmap items must be labeled as such.
+- Claim only capabilities the code shows as implemented. Roadmap items must be
+  labeled as such.
 - No invented numbers, users, partners, quotes, prices, token value,
   returns or financial promises. No contract addresses, keys or internal URLs.
 - Keep Shift terminology (communities, valuable actions, engagements,
@@ -57,6 +60,30 @@ Rules:
 - Vary angles: check Hermes memory for the last topics used by this job and
   avoid repeating one within 14 days. Then run `content.topic.check`; if
   `isOriginal: false`, pick another angle.
+
+## 2b. Verify claims in the code and classify maturity
+
+Branches: `ia/develop` is active product development (contracts, Manager and
+indexer live there); `testnet` is the integrated staging and test version;
+`main` is Hermes automation and future production. `main` therefore does not
+show what Shift does today.
+
+1. `git -C /workspace/shift fetch origin`, then before any technical claim open
+   the code on the right branch (`git show origin/ia/develop:<path>` or
+   `git grep -n <symbol> origin/ia/develop -- <path>`) and write file and line
+   in the working notes. STATUS_REVIEW, ODD documents, Engram and old posts are
+   leads, never proof. When the code contradicts a document, the code wins and
+   the claim changes or is dropped.
+2. Classify each claim with
+   `python3 /opt/shift-hermes/bootstrap/content-skills/shift-social-content/scripts/claim_maturity.py /workspace/shift <path> '<symbol or regex>'`:
+   - `en desarrollo`: exists on `origin/ia/develop` only.
+   - `disponible en testnet`: exists on `origin/testnet`.
+   - `desplegado en producción`: only with evidence of a production deployment
+     (`--production-evidence`). Today there is none, so never write
+     `ya está en producción` or an equivalent.
+   - No evidence in the code: drop the claim.
+3. The wording must match the class: `en desarrollo`, `ya se puede probar en
+   testnet`. Mixed claims take the least mature class.
 
 ## 3. Copy
 
@@ -95,6 +122,15 @@ findings before continuing.
 - Otherwise resume without `publish` and leave it `ready_for_review`.
 - Then `publication.status.get` / `content.post.get` until a terminal state.
   `awaiting_provider`, `unknown` or `failed` is not success.
+- Publication is confirmed per channel, never assumed. Say `publicado` and call
+  `shift-social-analytics add-post` only after `content.post.get` reports status
+  `published` for that channel. For Instagram also list the account with
+  `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-meta.py media`
+  and match the post by caption start and time. X is reported as `publicado
+  según Escarlet, sin verificación independiente`.
+- Until confirmed, report `programado` and register `published_at` as the
+  scheduled time marked scheduled; correct it after confirmation. Never register
+  a publication as effective because publication.status.get was not called.
 
 ## Stop conditions
 
@@ -107,7 +143,7 @@ create a second post for the same day.
 ## Report and learn
 
 End with: date, topic, `postId`, `postUrl`, `assetId`s, `publicationId`,
-final state, and anything blocked. Save the topic and outcome to Hermes
+final state per channel (`publicado`, `publicado según Escarlet, sin verificación independiente` or `programado`), the claims verified against which branch (`ia/develop`, `testnet`) with their maturity class, and anything blocked. Save the topic and outcome to Hermes
 memory so the next runs vary their angle.
 
 ## Language
