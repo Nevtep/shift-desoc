@@ -825,6 +825,7 @@ class Ctx:
     branch: str | None = None                 # checked out earlier in the same command
     written: dict = field(default_factory=dict)  # files this command writes, with their text; shared by every level
     loops: dict = field(default_factory=dict)    # values of the variable of each `for`
+    grouped: set = field(default_factory=set)    # files that the fingerprint of a wildcard covers
     files: dict = field(default_factory=dict)    # scripts read, for the approval; shared by every level
 
     def deeper(self, **changes):
@@ -849,15 +850,33 @@ _PYTHON = re.compile(r"^(?:python|pypy)[\d.]*$")
 
 
 def _script(path, kind, ctx):
-    """Check the file a command is about to run. Trusted scripts are versioned and their files are protected."""
-    variable = re.match(r"^\$\{?(\w+)\}?$", path)
-    several = ctx.loops.get(variable.group(1)) if variable else _matches(path, ctx) if "*" in path else None
-    if several:
-        before = set(ctx.files)
-        found = [_script(one, kind, ctx) for one in several[:MAX_MATCHES]]
-        for new in set(ctx.files) - before:
-            del ctx.files[new]  # _collect already covers the group with one fingerprint
-        return next(filter(None, found), None)
+    """Check every file a command is about to run: a loop variable or a wildcard can name several."""
+    paths = [one for value in _values(path, ctx) for one in _group(value, ctx) or [value]]
+    if len(paths) > MAX_MATCHES:
+        ctx.files[f"{path} ({len(paths)} archivos)"] = (os.urandom(16).hex(), None)  # too many to cover: never approved
+    before = set(ctx.files)
+    found = [_one_script(one, kind, ctx) for one in paths[:MAX_MATCHES]]
+    for new in (set(ctx.files) - before) & ctx.grouped:
+        del ctx.files[new]  # the wildcard covers it; what the script calls stays
+    return next(filter(None, found), None)
+
+
+def _values(path, ctx):
+    """Every value of a path that uses the variable of a `for`."""
+    values = [path]
+    for _ in range(4):
+        after = []
+        for value in values:
+            m = next((m for m in re.finditer(r"\$(?:(\w+)|\{(\w+)\})", value) if (m.group(1) or m.group(2)) in ctx.loops), None)
+            after += [value[:m.start()] + one + value[m.end():] for one in ctx.loops[m.group(1) or m.group(2)]] if m else [value]
+        if after == values:
+            break
+        values = after[:MAX_MATCHES + 1]
+    return values
+
+
+def _one_script(path, kind, ctx):
+    """Check one file. Trusted scripts are versioned and their files are protected."""
     full = resolve(ctx.expand(path), ctx.cwd)
     named = bool(re.search(r"/(?:deploy|put-secrets)\.sh$", "/" + full))
     if not named and _TEST_SCRIPT.match(full):
@@ -905,9 +924,21 @@ def _read_script(full, ctx, shown=True):
 _SCRIPT_NAME = re.compile(r"\.(?:sh|bash|py|[cm]?[jt]s|sol|sql|pl|rb)$")
 
 
-def _matches(pattern, ctx):
+_WILDCARD = re.compile(r"[*?\[]")
+
+
+def _group(pattern, ctx):
+    """The files of a wildcard, named as the shell names them. One fingerprint covers all of them and their names."""
     full = resolve(pattern, ctx.cwd)
-    return sorted(m for m in glob.glob(full) if os.path.isfile(m)) if os.path.isabs(full) else []
+    if not _WILDCARD.search(pattern) or not os.path.isabs(full):
+        return []
+    matches = sorted(m for m in glob.glob(full) if os.path.isfile(m))
+    key = f"{full} ({len(matches)} archivos)"
+    if matches and key not in ctx.files:
+        whole = json.dumps([(m, _digest(m)) for m in matches]) if len(matches) <= MAX_MATCHES else os.urandom(16).hex()  # too many to cover: never approved
+        ctx.files[key] = (hashlib.sha256(whole.encode()).hexdigest(), None)
+        ctx.grouped.update(matches)
+    return matches if pattern.startswith("/") or not ctx.cwd else [os.path.relpath(m, ctx.cwd) for m in matches]
 
 
 def _digest(path):
@@ -923,16 +954,12 @@ def _collect(cmd, ctx):
     argv, _ = unwrap(cmd.argv)
     argv = [ctx.expand(a) for a in argv]
     runs = bool(argv) and any(posixpath.basename(a) in _SHELLS | {"source", "."} or _PYTHON.match(posixpath.basename(a)) for a in argv[:3])
+    loop = argv[:1] == ["for"]
     for i, word in enumerate(argv + cmd.reads):
-        if "*" in word and (runs or _SCRIPT_NAME.search(word) or argv[0] == "for"):
-            matches = _matches(word, ctx)
-            if matches:  # one fingerprint for all of them; it includes the names, so a new file changes it too
-                every = [(m, _digest(m)) for m in matches[:MAX_MATCHES]]
-                whole = json.dumps(every) if len(matches) <= MAX_MATCHES else os.urandom(16).hex()  # too many to cover: never approved
-                ctx.files[f"{resolve(word, ctx.cwd)} ({len(matches)} archivos)"] = (hashlib.sha256(whole.encode()).hexdigest(), None)
-                continue
+        if (runs or loop or _SCRIPT_NAME.search(word)) and _group(word, ctx):
+            continue
         word = re.sub(r"(\.sol):\w+$", r"\1", word)
-        if word.startswith("-") or len(word) > 1000 or not (_SCRIPT_NAME.search(word) or runs or (i == 0 and "/" in word)):
+        if word.startswith("-") or len(word) > 1000 or not (_SCRIPT_NAME.search(word) or runs or (loop and i > 2) or (i == 0 and "/" in word)):
             continue
         full = resolve(word, ctx.cwd)
         if full in ctx.files or full in ctx.written or is_secret_path(full) or not (os.path.isabs(full) and (_SCRIPT_NAME.search(full) or os.path.isfile(full))):
@@ -1000,7 +1027,7 @@ def check_argv(argv, ctx, cmd=None, tail=()):
         words = [ctx.expand(a) for a in argv[3:]]
         worst = [w for w in words if is_secret_path(w, ctx.cwd) or is_protected_path(w, ctx.cwd) or _DEPLOY_BRANCH.match(w)]
         ctx.vars.pop(argv[1], None)
-        ctx.loops[argv[1]] = [m for w in words for m in (_matches(w, ctx) if "*" in w else [w])]
+        ctx.loops[argv[1]] = [m for w in words for m in _group(w, ctx) or [w]]
         if worst or len(words) == 1:
             ctx.vars[argv[1]] = (worst or words)[0]
         return None

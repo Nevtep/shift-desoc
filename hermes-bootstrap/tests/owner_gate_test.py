@@ -402,6 +402,37 @@ class Grants(unittest.TestCase):
             for command in ("echo ok | tee -a x2.sh; bash x2.sh", "cp x2.sh z.sh && bash z.sh"):
                 self.assertIsNotNone(rules.check("terminal", {"command": command}, d))
 
+    def test_a_grant_covers_the_scripts_of_a_loop_and_what_they_call(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            Path(d, "h").mkdir()
+            Path(d, "lib").mkdir()
+            Path(d, "one").write_text("echo 1\n")
+            Path(d, "two").write_text("echo 1\n")
+            Path(d, "lib/helper.sh").write_text("echo 1\n")
+            Path(d, "h/a.sh").write_text("bash lib/helper.sh\n")
+            Path(d, "h/b.sh").write_text("echo 1\n")
+            for command, changed in (("for f in h/*.sh; do bash $f; done", "lib/helper.sh"), ("for f in h/*.sh; do bash $f; done", "h/b.sh"),
+                                     ("bash h/*.sh", "lib/helper.sh"), ("bash h/?.sh", "h/a.sh"), ("bash h/[ab].sh", "lib/helper.sh"),
+                                     ("for f in h/a.sh h/b.sh; do bash $f; done", "lib/helper.sh"), ("for f in one two; do bash $f; done", "two"),
+                                     ("for f in a b; do bash h/$f.sh; done", "h/b.sh"), ("for f in a b; do bash h/${f}.sh; done", "lib/helper.sh"),
+                                     ("for x in h lib; do for f in a helper; do bash $x/$f.sh; done; done", "lib/helper.sh"),
+                                     ("for f in main two; do bash $f; done", "two"), ("cd h; for f in *.sh; do bash $f; done", "h/b.sh")):
+                for text in (f"rm -rf /opt/data/j; {command}", f"{command}; rm -rf /opt/data/j"):
+                    with self.subTest(command=text, changed=changed):
+                        gate, file = og.Gate(send=lambda r: self.sent.append(r) or True, clock=self.clock), Path(d, changed)
+                        old = file.read_text()
+                        gate.decide("terminal", {"command": text}, cwd=d, **self.CTX)
+                        self.assertTrue(gate.resolve(self.sent[-1].id, True, "42")[0])
+                        file.write_text(old + "echo 2\n")
+                        self.assertIsNotNone(gate.decide("terminal", {"command": text}, cwd=d, **self.CTX))
+                        file.write_text(old)
+                        self.assertIsNone(gate.decide("terminal", {"command": text}, cwd=d, **self.CTX))
+            for command in ("while read l; do echo $l; done < /tmp/out-*.txt", "for f in a b; do bash h/$f.sh; done", "for f in $f x$f; do bash $f; done"):
+                self.assertIsNone(rules.check("terminal", {"command": command}, d), command)
+            Path(d, "h/b.sh").write_text("rm -rf /opt/data/x\n")
+            self.assertIsNotNone(rules.check("terminal", {"command": "for f in a b; do bash h/$f.sh; done"}, d))
+
     def test_a_grant_belongs_to_its_session(self):
         self.ask()
         self.gate.resolve(self.sent[0].id, True, "42")
