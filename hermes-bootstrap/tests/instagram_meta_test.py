@@ -9,6 +9,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import timedelta
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -440,7 +441,7 @@ class NothingReturned(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             store = Path(d) / "store.json"
             an.save_store(fresh_store(), str(store))
-            env = {"META_ACCESS_TOKEN": TOKEN, "SHIFT_ANALYTICS_STORE": str(store), "HERMES_HOME": d}
+            env = {"META_ACCESS_TOKEN": TOKEN, "SHIFT_ANALYTICS_STORE": str(store), "HERMES_HOME": d, "SHIFT_ANALYTICS_TEST_CLOCK": "1"}
             table = self.refused_everything()
             table["debug_token"] = debug()
             table["178414"] = {"id": "178414", "username": "shiftdesoc"}
@@ -467,9 +468,10 @@ class NothingReturned(unittest.TestCase):
         self.assertFalse(hasattr(ig, "TRANSIENT_CODES"))
 
 
-def run_main(cmd_args, table, store_dir, token_data=None):
-    env = {"META_ACCESS_TOKEN": TOKEN, "HERMES_HOME": store_dir, "SHIFT_ANALYTICS_STORE": str(Path(store_dir) / "store.json")}
-    an.save_store(fresh_store(), env["SHIFT_ANALYTICS_STORE"])
+def run_main(cmd_args, table, store_dir, token_data=None, store=None, extra_env=None):
+    env = {"META_ACCESS_TOKEN": TOKEN, "HERMES_HOME": store_dir, "SHIFT_ANALYTICS_STORE": str(Path(store_dir) / "store.json"),
+           "SHIFT_ANALYTICS_TEST_CLOCK": "1", **(extra_env or {})}
+    an.save_store(store if store is not None else fresh_store(), env["SHIFT_ANALYTICS_STORE"])
     fake = Fake(table)
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -795,10 +797,93 @@ class MatchWithoutPermalink(unittest.TestCase):
         report2, _ = self.run_track(s2, [media_row("M9", long_start[:60] + " distinto", "2026-12-22T12:24:22+0000")])
         self.assertEqual(report2["recorded"], [("e1:instagram", "24h")])
 
-    def test_without_caption_start_the_series_name_is_the_key(self):
+    def test_without_caption_start_a_post_is_never_matched_even_when_the_series_would_fit(self):
         s = caption_store(caption_start=None)
         report, _ = self.run_track(s, [REAL])
+        self.assertEqual(report["recorded"], [])
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+        self.assertEqual(report["reasons"]["e1:instagram"], "sin caption_start")
+        self.assertIsNone(s["posts"]["e1:instagram"]["url"])
+        self.assertEqual(s["posts"]["e1:instagram"]["published_at"], "2026-12-22T12:23:35Z")
+
+    def test_audit_scenario_post_without_media_does_not_take_the_media_of_another_post_of_the_series(self):
+        s = caption_store(caption_start=None)
+        an.add_post(s, {"id": "b:instagram", "format": "carousel", "series": "Cripto sin miedo", "caption_start": "Cripto sin miedo, lección 3.",
+                        "published_at": "2026-12-22T14:00:00Z"})
+        m_b = media_row("M_B", "Cripto sin miedo, lección 3. Otra cosa", "2026-12-22T14:00:40+0000")
+        m, _ = meta({"178414/media": {"data": [m_b]}, "M_B/insights": caption_table([])["M9/insights"]})
+        report = ig.track(m, s, "178414", "2026-12-23T15:00:00+00:00")
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+        self.assertEqual(report["recorded"], [("b:instagram", "24h")])
+        a, b = s["posts"]["e1:instagram"], s["posts"]["b:instagram"]
+        self.assertIsNone(a["url"])
+        self.assertEqual(a["published_at"], "2026-12-22T12:23:35Z")
+        self.assertEqual(a["snapshots"], {})
+        self.assertEqual(b["url"], "https://www.instagram.com/p/M_B/")
+
+    def test_one_media_that_is_the_candidate_of_two_posts_binds_to_neither(self):
+        s = caption_store()
+        an.add_post(s, {"id": "dup:instagram", "format": "carousel", "series": "Cripto sin miedo", "caption_start": "Cripto sin miedo, lección 2",
+                        "published_at": "2026-12-22T12:30:00Z"})
+        report, fake = self.run_track(s, [REAL])
+        self.assertEqual(report["recorded"], [])
+        self.assertEqual(sorted(p for p, _ in report["unmatched"]), ["dup:instagram", "e1:instagram"])
+        self.assertIsNone(s["posts"]["e1:instagram"]["url"])
+        self.assertIsNone(s["posts"]["dup:instagram"]["url"])
+        self.assertFalse([c for c in fake.calls if "insights" in c[1]])
+
+    def test_a_post_with_two_candidate_media_binds_none_and_leaves_the_other_post_free(self):
+        s = caption_store()
+        an.add_post(s, {"id": "o:instagram", "format": "carousel", "series": "Cripto sin miedo", "caption_start": "Cripto sin miedo, lección 3",
+                        "published_at": "2026-12-22T12:40:00Z"})
+        twin = media_row("M10", "Cripto sin miedo, lección 2. Otra", "2026-12-22T12:30:00+0000")
+        other = media_row("M11", "Cripto sin miedo, lección 3. Hola", "2026-12-22T12:41:00+0000")
+        m, _ = meta({"178414/media": {"data": [REAL, twin, other]}, "M11/insights": caption_table([])["M9/insights"]})
+        report = ig.track(m, s, "178414", "2026-12-23T13:00:00+00:00")
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+        self.assertEqual(report["recorded"], [("o:instagram", "24h")])
+
+    def test_format_must_agree_with_the_media(self):
+        feed_reel = media_row("M9", "Cripto sin miedo, lección 2. Al crear", "2026-12-22T12:24:22+0000")
+        feed_reel["media_product_type"] = "REELS"
+        report, _ = self.run_track(caption_store(), [feed_reel])
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+        self.assertIn("formato", report["reasons"]["e1:instagram"])
+        reel_post = caption_store(format="reel")
+        report, _ = self.run_track(reel_post, [REAL])
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+        video = dict(REAL, media_type="VIDEO")
+        report, _ = self.run_track(caption_store(), [video])
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+        for kind in ("CAROUSEL_ALBUM", "IMAGE"):
+            report, _ = self.run_track(caption_store(), [dict(REAL, media_type=kind)])
+            self.assertEqual(report["recorded"], [("e1:instagram", "24h")], kind)
+        reel_ok = dict(REAL, media_product_type="REELS", media_type="VIDEO")
+        report, _ = self.run_track(caption_store(format="reel"), [reel_ok])
         self.assertEqual(report["recorded"], [("e1:instagram", "24h")])
+
+    def test_unknown_format_skips_the_format_check(self):
+        s = caption_store(format=None)
+        report, _ = self.run_track(s, [dict(REAL, media_product_type="REELS")])
+        self.assertEqual(report["recorded"], [("e1:instagram", "24h")])
+
+    def test_a_caption_start_shorter_than_twelve_characters_is_ignored_with_a_reason(self):
+        s = caption_store(caption_start="Cripto sin!")
+        report, _ = self.run_track(s, [REAL])
+        self.assertEqual(report["recorded"], [])
+        self.assertEqual(report["unmatched"], [("e1:instagram", "24h")])
+        self.assertIn("demasiado corto", report["reasons"]["e1:instagram"])
+
+    def test_the_original_published_at_is_kept_once_as_scheduled_at(self):
+        s = caption_store()
+        self.run_track(s, [REAL])
+        post = s["posts"]["e1:instagram"]
+        self.assertEqual(post["scheduled_at"], "2026-12-22T12:23:35Z")
+        self.assertNotEqual(post["published_at"], "2026-12-22T12:23:35Z")
+        s2 = caption_store()
+        s2["posts"]["e1:instagram"]["scheduled_at"] = "2026-12-22T12:00:00Z"
+        self.run_track(s2, [REAL])
+        self.assertEqual(s2["posts"]["e1:instagram"]["scheduled_at"], "2026-12-22T12:00:00Z")
 
     def test_a_post_with_an_url_is_never_matched_by_caption(self):
         s = caption_store(url="https://www.instagram.com/p/OTHER/")
@@ -864,6 +949,85 @@ class LateReads(unittest.TestCase):
             self.assertNotIn(word, src)
 
 
+class LinkCommand(unittest.TestCase):
+    KEY = "e1:instagram"
+
+    def link(self, args, rows=None, store=None):
+        table = good_table(**{"178414/media": {"data": [REAL, OTHER_DAY] if rows is None else rows}})
+        with tempfile.TemporaryDirectory() as d:
+            st = store if store is not None else caption_store(caption_start=None)
+            rc, out, err, fake = run_main(["link"] + args, table, d, store=st)
+            return rc, out, err, fake, an.load_store(str(Path(d) / "store.json"))
+
+    def test_link_stores_the_permalink_and_the_real_time_and_keeps_the_original_time(self):
+        rc, out, err, fake, s = self.link(["--post", self.KEY, "--media-id", "M9"])
+        self.assertEqual(rc, 0, err)
+        post = s["posts"][self.KEY]
+        self.assertEqual(post["url"], "https://www.instagram.com/p/M9/")
+        self.assertEqual(an.parse(post["published_at"]), an.parse("2026-12-22T12:24:22+00:00"))
+        self.assertEqual(post["scheduled_at"], "2026-12-22T12:23:35Z")
+        self.assertEqual({c[0] for c in fake.calls}, {"GET"})
+
+    def test_link_refuses_a_media_id_that_is_not_in_the_list_returned_by_meta(self):
+        rc, _, err, _, s = self.link(["--post", self.KEY, "--media-id", "NOPE"])
+        self.assertEqual(rc, 1)
+        self.assertIn("NOPE", err)
+        self.assertIsNone(s["posts"][self.KEY]["url"])
+
+    def test_link_refuses_an_unknown_post_and_a_media_already_bound_to_another_post(self):
+        rc, _, err, _, _ = self.link(["--post", "zzz", "--media-id", "M9"])
+        self.assertEqual(rc, 1)
+        s = caption_store(caption_start=None)
+        an.add_post(s, {"id": "o:instagram", "format": "carousel", "series": "S", "published_at": "2026-12-22T12:24:00Z",
+                        "url": "https://www.instagram.com/p/M9/"})
+        rc, _, err, _, s2 = self.link(["--post", self.KEY, "--media-id", "M9"], store=s)
+        self.assertEqual(rc, 1)
+        self.assertIsNone(s2["posts"][self.KEY]["url"])
+
+    def test_link_needs_both_arguments_and_never_touches_an_x_post(self):
+        self.assertEqual(self.link(["--post", self.KEY])[0], 2)
+        self.assertEqual(self.link(["--media-id", "M9"])[0], 2)
+        rc, _, _, _, s = self.link(["--post", "e1:x", "--media-id", "M9"])
+        self.assertEqual(rc, 1)
+        self.assertIsNone(s["posts"]["e1:x"]["url"])
+
+
+class TestClock(unittest.TestCase):
+    def test_track_now_is_refused_without_the_test_clock_variable(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err, fake = run_main(["track", "--now", "2026-12-22T23:00:00+00:00"], good_table(), d, extra_env={"SHIFT_ANALYTICS_TEST_CLOCK": ""})
+            self.assertEqual(rc, 2)
+            self.assertIn("SHIFT_ANALYTICS_TEST_CLOCK", err)
+            self.assertEqual(fake.calls, [])
+
+    def test_track_now_works_with_the_test_clock_variable(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc, _, err, _ = run_main(["track", "--now", "2026-12-22T23:00:00+00:00"], good_table(), d)
+            self.assertEqual(rc, 0, err)
+
+
+class DailyCadence(unittest.TestCase):
+    def test_a_daily_cron_at_10_reads_every_window_within_the_grace(self):
+        for hour in range(24):
+            published = an.parse("2026-12-21T00:00:00+00:00") + timedelta(hours=hour, minutes=17)
+            end = published + an.WINDOWS["24h"]
+            read = end.replace(hour=10, minute=0, second=0, microsecond=0)
+            if read < end:
+                read += timedelta(days=1)
+            s = an.new_store()
+            an.add_post(s, {"id": "p", "format": "reel", "series": "S", "published_at": published.isoformat()})
+            an.record_snapshot(s, "p", "24h", {"reach": 1}, taken_at=read.isoformat())
+            self.assertLessEqual(read - end, timedelta(hours=24))
+            self.assertFalse(s["posts"]["p"]["snapshots"]["24h"]["late"], (hour, read - end))
+
+    def test_a_read_forty_hours_after_the_window_is_late(self):
+        s = an.new_store()
+        an.add_post(s, {"id": "p", "format": "reel", "series": "S", "published_at": "2026-12-21T12:00:00+00:00"})
+        an.record_snapshot(s, "p", "24h", {"reach": 1}, taken_at="2026-12-24T04:00:00+00:00")
+        self.assertTrue(s["posts"]["p"]["snapshots"]["24h"]["late"])
+        self.assertEqual(an.LATE_GRACE, timedelta(hours=30))
+
+
 class CronAndSkill(unittest.TestCase):
     def skill(self):
         return (wt_root() / "content-skills" / "shift-social-analytics" / "SKILL.md").read_text()
@@ -877,6 +1041,14 @@ class CronAndSkill(unittest.TestCase):
         for part in ("shift-instagram-meta.py check", "shift-instagram-meta.py track", "shift-social-analytics.py due",
                      "no hay acceso a estadísticas de X", "lectura tardía"):
             self.assertIn(part, text, part)
+
+    def test_skill_and_docs_say_the_new_rules(self):
+        docs = (wt_root().parent / "docs" / "instagram-meta.md").read_text()
+        for text in (self.skill(), docs):
+            for part in ("30 h", "link --post", "sin caption_start", "scheduled_at"):
+                self.assertIn(part, text, part)
+        self.assertNotIn("or the series name", docs)
+        self.assertNotIn("más de 6", self.skill())
 
     def test_the_cron_prompt_is_versioned_and_runs_check_then_track_then_due(self):
         text = self.prompt()

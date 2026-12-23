@@ -124,6 +124,11 @@ check "cli: due defaults to instagram only" bash -c "[ \"\$($CLI due --now 2026-
 check "cli: due says X is not available on stderr" bash -c "$CLI due --now 2026-12-22T13:00:00+00:00 2>&1 >/dev/null | grep -q 'no hay acceso a estadísticas de X'"
 check "cli: due --channel all lists both" bash -c "$CLI due --channel all --now 2026-12-22T13:00:00+00:00 | grep -q 'z:x'"
 check "cli: add-post stores caption_start" bash -c "$CLI add-post --json '{\"id\":\"q:instagram\",\"format\":\"carousel\",\"series\":\"S\",\"caption_start\":\"Hola\",\"published_at\":\"2026-12-21T12:00:00+00:00\"}' >/dev/null && grep -q '\"caption_start\": \"Hola\"' $SHIFT_ANALYTICS_STORE"
+CAP='{"id":"r:instagram","format":"carousel","series":"S","published_at":"2026-12-21T12:00:00+00:00"}'
+$CLI add-post --caption-start "Cripto sin miedo 2" --json "$CAP" >/dev/null
+check "cli: add-post accepts --caption-start" grep -q "Cripto sin miedo 2" "$SHIFT_ANALYTICS_STORE"
+check "a daily-cron read 29h after the window is not late" pre CH "(a.record_snapshot(s, 'e1:instagram', '24h', {'reach': 5}, source='insights', taken_at='2026-12-23T17:00:00+00:00'), s['posts']['e1:instagram']['snapshots']['24h']['late'] is False)[-1]"
+check "a read 40h after the window is late" pre CH "(a.record_snapshot(s, 'e1:instagram', '24h', {'reach': 5}, source='insights', taken_at='2026-12-24T04:00:00+00:00'), s['posts']['e1:instagram']['snapshots']['24h']['late'] is True)[-1]"
 unset SHIFT_ANALYTICS_STORE
 
 echo

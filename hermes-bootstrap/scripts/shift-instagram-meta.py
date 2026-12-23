@@ -32,8 +32,8 @@ REQUIRED_SCOPES = ("instagram_basic", "instagram_content_publish", "instagram_ma
 EXPECTED_USERNAME = "shiftdesoc"
 # What each operation needs on top of a healthy token and the right account.
 OPERATION_SCOPES = {"media": ("instagram_basic",), "insights": ("instagram_basic", "instagram_manage_insights"),
-                    "track": ("instagram_basic", "instagram_manage_insights")}
-MEDIA_FIELDS = "id,permalink,media_product_type,timestamp,caption,is_shared_to_feed"
+                    "track": ("instagram_basic", "instagram_manage_insights"), "link": ("instagram_basic",)}
+MEDIA_FIELDS = "id,permalink,media_product_type,media_type,timestamp,caption,is_shared_to_feed"
 # Meta's metric name -> the name in the analytics store. The reel metrics are the ones the official guide lists.
 REEL_METRICS = {"reach": "reach", "views": "views", "likes": "likes", "comments": "comments", "shares": "shares",
                 "saved": "saves", "ig_reels_avg_watch_time": "avg_watch_sec"}
@@ -198,7 +198,7 @@ def check(m, required=REQUIRED_SCOPES):
 
 def list_media(m, account_id, limit=25):
     body = m.get(f"{account_id}/media", {"fields": MEDIA_FIELDS, "limit": limit})
-    return [{"id": i.get("id"), "permalink": i.get("permalink"), "media_product_type": i.get("media_product_type"),
+    return [{"id": i.get("id"), "permalink": i.get("permalink"), "media_product_type": i.get("media_product_type"), "media_type": i.get("media_type"),
              "timestamp": i.get("timestamp"), "caption": i.get("caption"), "is_shared_to_feed": i.get("is_shared_to_feed")}
             for i in body.get("data", [])]
 
@@ -249,7 +249,9 @@ def _analytics():
 
 
 MATCH_CHARS = 40
+MIN_CAPTION_CHARS = 12
 MATCH_HOURS = 6
+FEED_FORMATS = ("carousel", "image")
 
 
 def _norm(text):
@@ -257,16 +259,30 @@ def _norm(text):
     return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
 
-def _caption_matches(an, post, media, items):
-    """The one media that starts like the post and was published within MATCH_HOURS of it, or None when there are zero
-    or several. The key is the post's `caption_start` or, when the record has none, its series name."""
-    key = _norm(post.get("caption_start") or post.get("series"))[:MATCH_CHARS]
-    if not key:
-        return None
-    claimed = {(p.get("url") or "").rstrip("/") for p in items}
-    found = []
+def _format_fits(post, item):
+    """False only when the store format is known and Meta says the media is of another kind."""
+    fmt = str(post.get("format") or "").lower()
+    kind = item.get("media_product_type")
+    if fmt.startswith("reel"):
+        return kind == "REELS"
+    if fmt in FEED_FORMATS:
+        return kind == "FEED" and item.get("media_type") in (None, "CAROUSEL_ALBUM", "IMAGE")
+    return True
+
+
+def _candidates(an, post, media, claimed):
+    """(media that start like the post's caption_start, within MATCH_HOURS and of a compatible format; reason when none).
+    The key is only `caption_start`: with none, the post is never matched (the series name is shared by many posts)."""
+    raw = _norm(post.get("caption_start"))
+    if not raw:
+        return [], "sin caption_start"
+    if len(raw) < MIN_CAPTION_CHARS:
+        return [], f"caption_start demasiado corto (mínimo {MIN_CAPTION_CHARS} caracteres)"
+    key = raw[:MATCH_CHARS]
+    found, wrong_format = [], False
     for item in media:
-        if not item.get("permalink") or item["permalink"].rstrip("/") in claimed or not item.get("timestamp"):
+        link = (item.get("permalink") or "").rstrip("/")
+        if not link or link in claimed or not item.get("timestamp"):
             continue
         if not _norm(item.get("caption"))[:MATCH_CHARS].startswith(key):
             continue
@@ -274,40 +290,80 @@ def _caption_matches(an, post, media, items):
             gap = abs(an.parse(item["timestamp"]) - an.parse(post["published_at"]))
         except ValueError:
             continue
-        if gap <= timedelta(hours=MATCH_HOURS):
-            found.append(item)
-    return found[0] if len(found) == 1 else None
+        if gap > timedelta(hours=MATCH_HOURS):
+            continue
+        if not _format_fits(post, item):
+            wrong_format = True
+            continue
+        found.append(item)
+    if found:
+        return found, None
+    return [], "formato incompatible con el media" if wrong_format else "ningún media coincide con caption_start"
+
+
+def _bind(an, post, item):
+    """Stores Meta's permalink and real time; the first time the original time is kept as scheduled_at."""
+    post["url"] = item["permalink"]
+    real = an.parse(item["timestamp"])
+    if real != an.parse(post["published_at"]):
+        post.setdefault("scheduled_at", post["published_at"])
+        post["published_at"] = real.isoformat()
+
+
+def _match_all(an, store, media):
+    """One-to-one binding over every Instagram post without permalink: a post gets a media only when it has exactly one
+    candidate and that media is the candidate of that post alone. Returns ({post id: media}, {post id: reason})."""
+    claimed = {(p.get("url") or "").rstrip("/") for p in store["posts"].values()}
+    free = [pid for pid, p in store["posts"].items() if an.post_channel(pid, p) == "instagram" and not p.get("url")]
+    cands, reasons = {}, {}
+    for pid in free:
+        cands[pid], why = _candidates(an, store["posts"][pid], media, claimed)
+        if why:
+            reasons[pid] = why
+    owners = {}
+    for pid, items in cands.items():
+        for item in items:
+            owners.setdefault(item["id"], set()).add(pid)
+    bound = {}
+    for pid, items in cands.items():
+        if not items:
+            continue
+        if len(items) > 1:
+            reasons[pid] = "varios media coinciden"
+        elif owners[items[0]["id"]] != {pid}:
+            reasons[pid] = "el media también es candidato de otro post"
+        else:
+            bound[pid] = items[0]
+    return bound, reasons
 
 
 def track(m, store, account_id, now):
-    """Records the due windows of Instagram posts. A post is matched by its permalink or, when it has none, by exactly
-    one media whose caption starts like the post, published within 6 hours; the permalink and Meta's real time are then
-    stored. Posts that cannot be matched are reported, never guessed. X posts are never read here. `now` is the real
-    time of the read and is stored as taken_at."""
+    """Records the due windows of Instagram posts. A post is matched by its permalink or, when it has none, by its
+    `caption_start` (see _match_all); the permalink and Meta's real time are then stored. Posts that cannot be matched are
+    reported with the reason, never guessed. X posts are never read here. `now` is the real time of the read."""
     an = _analytics()
     due = an.due_snapshots(store, now, "instagram")
-    report = {"recorded": [], "unmatched": [], "not_yet": [], "errors": []}
+    report = {"recorded": [], "unmatched": [], "not_yet": [], "errors": [], "reasons": {}}
     if not due:
         return report
     try:
-        list_media_cache = list_media(m, account_id, limit=100)
-        media = {i["permalink"].rstrip("/"): i for i in list_media_cache if i.get("permalink")}
+        all_media = list_media(m, account_id, limit=100)
     except MetaError as e:
         report["errors"].append(str(e))
         return report
-    all_media = list_media_cache
+    media = {i["permalink"].rstrip("/"): i for i in all_media if i.get("permalink")}
+    bound, reasons = _match_all(an, store, all_media)
     for post_id, window in due:
         post = store["posts"][post_id]
         url = (post.get("url") or "").rstrip("/")
         item = media.get(url)
         if item is None and not url:
-            item = _caption_matches(an, post, all_media, list(store["posts"].values()))
+            item = bound.get(post_id)
             if item is not None:
-                post["url"] = item["permalink"]
-                if an.parse(item["timestamp"]) != an.parse(post["published_at"]):
-                    post["published_at"] = an.parse(item["timestamp"]).isoformat()
+                _bind(an, post, item)
         if item is None:
             report["unmatched"].append((post_id, window))
+            report["reasons"][post_id] = reasons.get(post_id) or "el permalink no está entre los media recientes"
             continue
         if an.parse(post["published_at"]) + an.WINDOWS[window] > an.parse(now):
             report["not_yet"].append((post_id, window))
@@ -321,6 +377,26 @@ def track(m, store, account_id, now):
         if an.try_snapshot(store, post_id, window, returned, source="insights", taken_at=now, unavailable=unavailable):
             report["recorded"].append((post_id, window))
     return report
+
+
+def link(m, store, account_id, post_id, media_id):
+    """Explicit, auditable binding of one store post to one media id that Meta returns in the newest media list.
+    Returns the media. Raises MetaError when it cannot be done; nothing is changed then."""
+    an = _analytics()
+    post = store["posts"].get(post_id)
+    if post is None:
+        raise MetaError(f"unknown post {post_id}")
+    if an.post_channel(post_id, post) != "instagram":
+        raise MetaError(f"{post_id} is not an Instagram post")
+    item = next((i for i in list_media(m, account_id, limit=100) if i["id"] == media_id), None)
+    if item is None or not item.get("permalink") or not item.get("timestamp"):
+        raise MetaError(f"media id {media_id} is not in the newest media list returned by Meta")
+    link_ = item["permalink"].rstrip("/")
+    for other_id, other in store["posts"].items():
+        if other_id != post_id and (other.get("url") or "").rstrip("/") == link_:
+            raise MetaError(f"media {media_id} is already bound to {other_id}")
+    _bind(an, post, item)
+    return item
 
 
 def _env_file(home, name=".env"):
@@ -371,11 +447,19 @@ def main(argv, environ=None, transport=_urllib_transport):
         return 2
     m = Meta(token, env.get("META_APP_ID"), env.get("META_APP_SECRET"), transport)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["check", "media", "insights", "track"])
+    ap.add_argument("cmd", choices=["check", "media", "insights", "track", "link"])
     ap.add_argument("media_id", nargs="?")
     ap.add_argument("--limit", type=int, default=10)
     ap.add_argument("--now")
+    ap.add_argument("--post")
+    ap.add_argument("--media-id", dest="link_media_id")
     args = ap.parse_args(argv)
+    if args.now and environ.get("SHIFT_ANALYTICS_TEST_CLOCK") != "1":
+        print("refused: --now is only for tests (needs SHIFT_ANALYTICS_TEST_CLOCK=1); a real read always uses the real clock", file=sys.stderr)
+        return 2
+    if args.cmd == "link" and not (args.post and args.link_media_id):
+        print("refused: link needs --post <store key> and --media-id <id>", file=sys.stderr)
+        return 2
     try:
         if args.cmd == "check":
             r = check(m)
@@ -396,6 +480,16 @@ def main(argv, environ=None, transport=_urllib_transport):
             item = next((i for i in list_media(m, account, 100) if i["id"] == args.media_id), {})
             metrics, unavailable = media_insights(m, args.media_id, item.get("media_product_type", "FEED"))
             print(json.dumps({"metrics": metrics, "unavailable": unavailable}, indent=1))
+        elif args.cmd == "link":
+            an = _analytics()
+            path = environ.get("SHIFT_ANALYTICS_STORE", an.DEFAULT_STORE)
+            with an._store_lock(path):
+                store = an.load_store(path)
+                item = link(m, store, account, args.post, args.link_media_id)
+                an.save_store(store, path)
+            print(json.dumps({"linked": args.post, "media_id": item["id"], "url": store["posts"][args.post]["url"],
+                              "published_at": store["posts"][args.post]["published_at"],
+                              "scheduled_at": store["posts"][args.post].get("scheduled_at")}, indent=1))
         else:
             an = _analytics()
             path = environ.get("SHIFT_ANALYTICS_STORE", an.DEFAULT_STORE)

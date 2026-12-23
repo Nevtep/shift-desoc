@@ -46,7 +46,7 @@ LABELS = {
 }
 BASELINE_DAYS = 30
 SMALL_SAMPLE = 5
-LATE_GRACE = timedelta(hours=6)   # a read later than this after the window end is a late read
+LATE_GRACE = timedelta(hours=30)   # the daily cron reads a window within 24 h of its end, plus slack; later is a late read
 X_UNAVAILABLE = "no hay acceso a estadísticas de X"
 
 
@@ -278,6 +278,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["add-post", "snapshot", "due", "followers", "report"])
     ap.add_argument("--json")
+    ap.add_argument("--caption-start", dest="caption_start")
     ap.add_argument("--post")
     ap.add_argument("--window")
     ap.add_argument("--source", default="manual")
@@ -311,7 +312,10 @@ def _store_lock(path):
 def _run(args, path, now):
     store = load_store(path)
     if args.cmd == "add-post":
-        ok = try_add(store, json.loads(args.json))
+        post = json.loads(args.json)
+        if args.caption_start:
+            post["caption_start"] = args.caption_start
+        ok = try_add(store, post)
         save_store(store, path)
         print("added" if ok else "ignored (duplicate or invalid)")
     elif args.cmd == "snapshot":
