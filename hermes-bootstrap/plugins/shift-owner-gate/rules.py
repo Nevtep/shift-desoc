@@ -24,6 +24,7 @@ WORKTREES = "/workspace/shift/.worktrees/"
 MAX_SCRIPT_BYTES = 512 * 1024
 MAX_TEXT = 256 * 1024
 MAX_DEPTH = 6
+MAX_MATCHES = 500  # files of one wildcard
 
 
 @dataclass(frozen=True)
@@ -600,10 +601,10 @@ def _package_entry(script, args, ctx):
         text = entries.get(script) if isinstance(entries, dict) else None
         key = f"{posixpath.join(folder, 'package.json')} > {script}"
         if isinstance(text, str):
-            if key in ctx.seen:
-                return None
+            if key in ctx.files:
+                return None  # already read in this command
             ctx.files[key] = (hashlib.sha256(text.encode()).hexdigest(), text)
-            return check_shell(text, ctx.deeper(cwd=folder, seen=ctx.seen + (key,)))
+            return check_shell(text, ctx.deeper(cwd=folder))
         if folder == "/":
             break
         folder = posixpath.dirname(folder)
@@ -823,6 +824,7 @@ class Ctx:
     piped: str | None = None                  # what the previous command of the pipe prints, when known
     branch: str | None = None                 # checked out earlier in the same command
     written: dict = field(default_factory=dict)  # files this command writes, with their text; shared by every level
+    loops: dict = field(default_factory=dict)    # values of the variable of each `for`
     files: dict = field(default_factory=dict)    # scripts read, for the approval; shared by every level
 
     def deeper(self, **changes):
@@ -848,6 +850,14 @@ _PYTHON = re.compile(r"^(?:python|pypy)[\d.]*$")
 
 def _script(path, kind, ctx):
     """Check the file a command is about to run. Trusted scripts are versioned and their files are protected."""
+    variable = re.match(r"^\$\{?(\w+)\}?$", path)
+    several = ctx.loops.get(variable.group(1)) if variable else _matches(path, ctx) if "*" in path else None
+    if several:
+        before = set(ctx.files)
+        found = [_script(one, kind, ctx) for one in several[:MAX_MATCHES]]
+        for new in set(ctx.files) - before:
+            del ctx.files[new]  # _collect already covers the group with one fingerprint
+        return next(filter(None, found), None)
     full = resolve(ctx.expand(path), ctx.cwd)
     named = bool(re.search(r"/(?:deploy|put-secrets)\.sh$", "/" + full))
     if not named and _TEST_SCRIPT.match(full):
@@ -895,16 +905,32 @@ def _read_script(full, ctx, shown=True):
 _SCRIPT_NAME = re.compile(r"\.(?:sh|bash|py|[cm]?[jt]s|sol|sql|pl|rb)$")
 
 
+def _matches(pattern, ctx):
+    full = resolve(pattern, ctx.cwd)
+    return sorted(m for m in glob.glob(full) if os.path.isfile(m)) if os.path.isabs(full) else []
+
+
+def _digest(path):
+    try:
+        with open(path, "rb") as fh:
+            return hashlib.sha256(fh.read(MAX_SCRIPT_BYTES + 1)).hexdigest()
+    except OSError:
+        return ""
+
+
 def _collect(cmd, ctx):
     """Record the scripts a command names, so that an approval stops being valid if one of them changes."""
     argv, _ = unwrap(cmd.argv)
     argv = [ctx.expand(a) for a in argv]
     runs = bool(argv) and any(posixpath.basename(a) in _SHELLS | {"source", "."} or _PYTHON.match(posixpath.basename(a)) for a in argv[:3])
-    words = []
-    for word in argv + cmd.reads:
-        found = sorted(glob.glob(resolve(word, ctx.cwd)))[:50] if "*" in word and _SCRIPT_NAME.search(word) else []
-        words += found or [word]
-    for i, word in enumerate(words):
+    for i, word in enumerate(argv + cmd.reads):
+        if "*" in word and (runs or _SCRIPT_NAME.search(word) or argv[0] == "for"):
+            matches = _matches(word, ctx)
+            if matches:  # one fingerprint for all of them; it includes the names, so a new file changes it too
+                every = [(m, _digest(m)) for m in matches[:MAX_MATCHES]]
+                whole = json.dumps(every) if len(matches) <= MAX_MATCHES else os.urandom(16).hex()  # too many to cover: never approved
+                ctx.files[f"{resolve(word, ctx.cwd)} ({len(matches)} archivos)"] = (hashlib.sha256(whole.encode()).hexdigest(), None)
+                continue
         word = re.sub(r"(\.sol):\w+$", r"\1", word)
         if word.startswith("-") or len(word) > 1000 or not (_SCRIPT_NAME.search(word) or runs or (i == 0 and "/" in word)):
             continue
@@ -974,6 +1000,7 @@ def check_argv(argv, ctx, cmd=None, tail=()):
         words = [ctx.expand(a) for a in argv[3:]]
         worst = [w for w in words if is_secret_path(w, ctx.cwd) or is_protected_path(w, ctx.cwd) or _DEPLOY_BRANCH.match(w)]
         ctx.vars.pop(argv[1], None)
+        ctx.loops[argv[1]] = [m for w in words for m in (_matches(w, ctx) if "*" in w else [w])]
         if worst or len(words) == 1:
             ctx.vars[argv[1]] = (worst or words)[0]
         return None

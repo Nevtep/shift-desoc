@@ -214,6 +214,11 @@ class Rules(unittest.TestCase):
             start = time.monotonic()
             shell(command)
             self.assertLess(time.monotonic() - start, 5, command[:40])
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "package.json").write_text('{"scripts": {%s, "s9": "ls"}}' % ", ".join(f'"s{i}": "{"; ".join([f"pnpm s{i + 1}"] * 9)}"' for i in range(9)))
+            start = time.monotonic()
+            rules.check("terminal", {"command": "pnpm s0"}, d)
+            self.assertLess(time.monotonic() - start, 5)
         for code in ("( " + "'\\" * 30000, "( " + "\"'`" * 30000, "a" + ".b()" * 900):
             start = time.monotonic()
             rules.check("execute_code", {"code": code})
@@ -380,7 +385,20 @@ class Grants(unittest.TestCase):
                     self.assertIsNone(gate.decide("terminal", {"command": command}, cwd=d, **self.CTX))
             self.assertIsNone(rules.check("terminal", {"command": "pnpm loop"}, d))
             self.assertIsNone(rules.check("terminal", {"command": "pnpm step"}, d))
-            Path(d, "x2.sh").write_text("rm -rf /opt/data/x\n")
+            for i in range(60):
+                Path(d, f"n{i}.sh").write_text("echo 1\n")
+            gate = og.Gate(send=lambda r: self.sent.append(r) or True, clock=self.clock)
+            loop = {"command": "rm -rf /opt/data/j; for f in *.sh; do bash $f; done"}
+            gate.decide("terminal", loop, cwd=d, **self.CTX)
+            gate.resolve(self.sent[-1].id, True, "42")
+            Path(d, "n59.sh").write_text("echo 2\n")
+            self.assertIsNotNone(gate.decide("terminal", loop, cwd=d, **self.CTX))
+            for command in ("bash *.sh", "for f in *.sh; do bash $f; done", "for f in n1.sh x2.sh; do bash $f; done"):
+                Path(d, "x2.sh").write_text("echo 1\n")
+                Path(d, "deploy.sh").unlink(missing_ok=True)
+                self.assertIsNone(rules.check("terminal", {"command": command}, d), command)
+                Path(d, "x2.sh").write_text("rm -rf /opt/data/x\n")
+                self.assertIsNotNone(rules.check("terminal", {"command": command}, d), command)
             for command in ("echo ok | tee -a x2.sh; bash x2.sh", "cp x2.sh z.sh && bash z.sh"):
                 self.assertIsNotNone(rules.check("terminal", {"command": command}, d))
 
