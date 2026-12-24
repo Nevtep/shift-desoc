@@ -27,7 +27,9 @@ PENDING_SECONDS = 7200   # same as approvals.timeout on the server
 GRANT_SECONDS = 1800
 MAX_PENDING = 5          # open cards per chat
 MAX_ACTION_CHARS = 3000  # the owner must see all of what is approved; a Telegram message holds 4096
-SEND_SECONDS = 10        # below the 30 s Hermes gives a hook
+MAX_FILES = 5            # scripts attached to a card that cannot show them whole
+MAX_NOTES = 8            # findings listed in that card; the attached scripts hold the rest
+SEND_SECONDS = 10        # for everything a request sends; below the 30 s Hermes gives a hook
 
 GO_ON = ("Do not retry it, reword it or reach the same result another way. Continue with every task that does not depend on it, "
          "and say in your answer what is waiting.")
@@ -53,13 +55,46 @@ def fingerprint(session, tool, args, cwd, files):
     return hashlib.sha256(json.dumps([session, tool, args, cwd, [f[:2] for f in files]], sort_keys=True, default=str).encode()).hexdigest()
 
 
-def action_text(req):
+def _command(req):
     key = {"terminal": "command", "execute_code": "code"}.get(req.tool)
     shown = str(req.args.get(key, "")) if key else json.dumps(req.args, ensure_ascii=False, indent=1, default=str)
-    shown += f"\n\nCarpeta: {req.cwd or 'desconocida'}"
+    return shown + f"\n\nCarpeta: {req.cwd or 'desconocida'}"
+
+
+def _whole(req):
+    shown = _command(req)
     for path, digest, text in req.finding.files:
         shown += f"\n\nContenido de {path}:\n{text}" if text is not None else f"\n\nArchivo {path} (sha256 {digest[:12]})"
     return shown
+
+
+def attached(req):
+    """The scripts that go as files, because the message cannot hold them: (path, digest, text)."""
+    return [f for f in req.finding.files if f[2] is not None] if len(_whole(req)) > MAX_ACTION_CHARS else []
+
+
+def action_text(req):
+    """What the owner reads: the command whole, always, and the scripts whole, here or as attached files."""
+    files = attached(req)
+    if not files:
+        return _whole(req)
+    shown = _command(req) + "\n\nLos scripts no entran en el mensaje: van completos en los archivos adjuntos. El permiso vale solo para este contenido exacto:"
+    for path, digest, text in req.finding.files:
+        size = f", {len(text.splitlines())} líneas, adjunto" if text is not None else ""
+        shown += f"\n• {path}{size}\n  sha256 {digest}"
+    shown += "\n\nLo que encontraron las reglas:"
+    for _, reason, where in req.finding.notes[:MAX_NOTES]:
+        shown += f"\n• {reason}" + (f" — {where[:160]}" if where else "")
+    rest = req.finding.notes[MAX_NOTES:]
+    return shown + (f"\n• y {len(rest)} más ({', '.join(sorted({n[0] for n in rest}))}), en los adjuntos" if rest else "")
+
+
+def reviewable(req):
+    """Whether the owner can read all of what an approval would cover."""
+    files = attached(req)
+    # A text that does not give back the bytes of its fingerprint is not what will run.
+    return len(action_text(req)) <= MAX_ACTION_CHARS and len(files) <= MAX_FILES and all(
+        hashlib.sha256(text.encode("utf-8", "replace")).hexdigest() == digest for _, digest, text in files)
 
 
 _MASKS = ((re.compile(r"(--(?:private-key|password|token|secret|mnemonic)[= ])\S+"), r"\1***"), (re.compile(r"\b(mysql\b[^\n;|&]*?\s-p)\S+"), r"\1***"),
@@ -72,11 +107,32 @@ def mask(text, redact):
     return redact(text)
 
 
-def hides_code(before, after):
-    """True if the redaction removed something that is more than a value, so the owner would not see all that runs."""
+def hidden(before, after):
+    """The pieces of a text that a redaction removed."""
     a, b = (re.findall(r"\w+|\W", t) for t in (before, after))
     changes = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
-    return any(re.search(r"[\s;|&`()<>]", "".join(a[i1:i2])) for op, i1, i2, _, _ in changes if op != "equal")
+    return ["".join(a[i1:i2]) for op, i1, i2, _, _ in changes if op != "equal"]
+
+
+def hides_code(before, after):
+    """True if the redaction removed something that is more than a value, so the owner would not see all that runs."""
+    return any(re.search(r"[\s;|&`()<>]", piece) for piece in hidden(before, after))
+
+
+def redacted_file(text, redact):
+    """A script without its secret values, or None if that would hide code. Lines keep their place."""
+    lines, shown = text.split("\n"), mask(text, redact).split("\n")
+    if len(lines) != len(shown):
+        return None
+    for i, (line, seen) in enumerate(zip(lines, shown)):
+        if line != seen and hides_code(line, seen):
+            # The redactor took code for a value: hide instead what is between quotes, when it is only a word.
+            quoted = r"\"([^\"\\]*)\"|'([^'\\]*)'"
+            bare = re.sub(quoted, lambda m: f"{m.group(0)[0]}***{m.group(0)[0]}", line)
+            if any(re.search(r"[^\w.:+=-]", x or y) for x, y in re.findall(quoted, line)) or any(re.search(r"\w", x) for x in hidden(bare, mask(bare, redact))):
+                return None  # code would stay hidden, or a value outside the quotes would show
+            shown[i] = bare
+    return "\n".join(shown)
 
 
 def card(req, redact):
@@ -129,7 +185,7 @@ class Gate:
                 if old.status == "pending":
                     return f"{why} The owner was already asked and has not answered. {GO_ON}"
             req = Request(_random.token_hex(8), session, str(chat), tool, dict(args), finding, self._clock(), cwd=cwd, thread=thread)
-            if len(action_text(req)) > MAX_ACTION_CHARS:
+            if not reviewable(req):
                 return f"{why} It is too long for the owner to review: split it so the protected step is a short command. {GO_ON}"
             if sum(r.status == "pending" and r.chat == req.chat for r in self._requests.values()) >= MAX_PENDING:
                 return f"{why} The owner already has {MAX_PENDING} requests to answer. {GO_ON}"
@@ -177,9 +233,20 @@ class Telegram:
             return False
         keys = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Permitir una vez", callback_data=f"og:y:{req.id}"),
                                       InlineKeyboardButton("❌ Rechazar", callback_data=f"og:n:{req.id}")]])
-        thread = {"message_thread_id": int(req.thread)} if req.thread.isdigit() else {}
-        future = asyncio.run_coroutine_threadsafe(
-            self.app.bot.send_message(chat_id=int(req.chat), text=text, reply_markup=keys, disable_notification=False, **thread), self.loop)
+        files = [(path, digest, script, redacted_file(script, self.redact)) for path, digest, script in attached(req)]
+        if any(shown is None for *_, shown in files):
+            return False
+        where = {"chat_id": int(req.chat), **({"message_thread_id": int(req.thread)} if req.thread.isdigit() else {})}
+
+        async def deliver():
+            """The scripts first: without all of them there are no buttons to press."""
+            for path, digest, script, shown in files:
+                hidden = "\nCon valores secretos ocultos: el archivo no coincide con el sha256" if shown != script else ""
+                await self.app.bot.send_document(document=shown.encode(), filename=f"{req.id[:4]}-{os.path.basename(path)[-60:]}.txt",
+                                                 caption=f"{path[-600:]}\nsha256 {digest}{hidden}", disable_notification=True, **where)
+            await self.app.bot.send_message(text=text, reply_markup=keys, disable_notification=False, **where)
+
+        future = asyncio.run_coroutine_threadsafe(deliver(), self.loop)
         try:
             future.result(SEND_SECONDS)
         except BaseException:
