@@ -10,7 +10,8 @@ the Telegram plugin `community-discovery` delivers to the owner.
     shift-community-discovery.py known                            # every account already seen, to avoid repeats
     shift-community-discovery.py weights                          # what the owner's decisions have taught so far
 
-Env: SHIFT_SOCIAL_STATE_DIR (default /opt/data/social-state), SHIFT_REEL_APPROVER_ID (the owner's Telegram id).
+Env: SHIFT_SOCIAL_STATE_DIR (default /opt/data/social-state), SHIFT_COMMUNITY_MANAGER_ID (the Community Manager's Telegram id,
+shared with the reel approval; see shift-community-manager.py).
 """
 from __future__ import annotations
 
@@ -314,10 +315,18 @@ class Registry:
                 for k, a in d["accounts"].items() if isinstance(a, dict)]
 
 
+def _identity():
+    """The shared Community Manager resolver (shift-community-manager.py, next to this script)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("shift_community_manager", Path(__file__).resolve().parent / "shift-community-manager.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _registry(environ=os.environ):
     base = Path(environ.get("SHIFT_SOCIAL_STATE_DIR", "/opt/data/social-state"))
-    approver = (environ.get("SHIFT_REEL_APPROVER_ID") or "").strip()
-    return Registry(base / "growth" / "registry.json", approver_id=int(approver) if approver.isdigit() else 0)
+    return Registry(base / "growth" / "registry.json", approver_id=_identity().resolve(environ).id or 0)
 
 
 def main(argv=None):

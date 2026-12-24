@@ -537,13 +537,22 @@ def _slot(text):
     return when.timestamp()
 
 
+def _identity():
+    """The shared Community Manager resolver (shift-community-manager.py, next to this script)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("shift_community_manager", Path(__file__).resolve().parent / "shift-community-manager.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _store_from(environ, clock):
-    approver = (environ.get("SHIFT_REEL_APPROVER_ID") or "").strip()
-    if not approver.isdigit():
-        raise ApprovalError("SHIFT_REEL_APPROVER_ID is not set")
+    who = _identity().resolve(environ)
+    if who.id is None:
+        raise ApprovalError(who.problem)
     data = Path(environ.get("SHIFT_DATA_DIR", "/opt/data/instagram-publish"))
     days = int(environ.get("SHIFT_REEL_APPROVAL_DAYS", "7"))
-    return Store(data / "approvals.db", data / "approval.key", approver_id=int(approver), clock=clock, days=days,
+    return Store(data / "approvals.db", data / "approval.key", approver_id=who.id, clock=clock, days=days,
                  allowed_dirs=allowed_dirs_from(environ))
 
 

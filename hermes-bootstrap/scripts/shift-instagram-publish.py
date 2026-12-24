@@ -54,6 +54,7 @@ def _load(name, file):
 
 ig = _load("shift_instagram_meta", "shift-instagram-meta.py")
 ra = _load("shift_reel_approval", "shift-reel-approval.py")
+cm = _load("shift_community_manager", "shift-community-manager.py")
 MetaError = ig.MetaError
 
 
@@ -775,11 +776,11 @@ def main(argv, environ=None, transport=_http, clock=time.time):
     if problem:
         print(f"refused: {problem}", file=sys.stderr)
         return 2
-    approver = environ.get("SHIFT_REEL_APPROVER_ID") or _env_value(environ, "SHIFT_REEL_APPROVER_ID")
-    if not approver:
-        print("refused: SHIFT_REEL_APPROVER_ID is not set", file=sys.stderr)
+    who = cm.resolve(environ, reader=lambda name: _env_value(environ, name))
+    if who.id is None:
+        print(f"refused: {who.problem}", file=sys.stderr)
         return 2
-    store = ra.Store(data / "approvals.db", data / "approval.key", approver_id=approver, clock=clock,
+    store = ra.Store(data / "approvals.db", data / "approval.key", approver_id=who.id, clock=clock,
                      allowed_dirs=ra.allowed_dirs_from(environ))
     pub = Publisher(token, settings.get("META_APP_ID"), settings.get("META_APP_SECRET"), transport, store, data / "ledger.jsonl",
                     environ.get("SHIFT_ANALYTICS_STORE", ig._analytics().DEFAULT_STORE), clock=clock, enabled=enabled_from(environ))

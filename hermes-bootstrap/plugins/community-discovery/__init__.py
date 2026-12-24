@@ -45,14 +45,26 @@ def Keyboard(rows):
     return InlineKeyboardMarkup([[InlineKeyboardButton(b["text"], callback_data=b["callback_data"]) for b in row] for row in rows])
 
 
+def _identity():
+    """The shared Community Manager resolver. Repo layout (tests) has it two levels up; the installed copy lives under HERMES_HOME/plugins,
+    so the bootstrap directory comes from SHIFT_BOOTSTRAP_DIR (default /opt/shift-hermes/bootstrap)."""
+    near = Path(__file__).resolve().parents[2] / "scripts" / "shift-community-manager.py"
+    path = near if near.exists() else Path(os.environ.get("SHIFT_BOOTSTRAP_DIR", "/opt/shift-hermes/bootstrap")) / "scripts" / "shift-community-manager.py"
+    spec = importlib.util.spec_from_file_location("shift_community_manager", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def build_store(environ=None):
-    """The registry for the configured owner, or None. Without a numeric owner id every decision is refused."""
+    """The registry for the Community Manager, or None. With no valid, non-conflicting id every decision is refused."""
     environ = os.environ if environ is None else environ
-    owner = (environ.get("SHIFT_REEL_APPROVER_ID") or "").strip()
-    if not owner.isdigit():
+    who = _identity().resolve(environ)
+    if who.id is None:
+        logger.warning("community-discovery: %s; the plugin is inactive", who.problem)
         return None
     base = Path(environ.get("SHIFT_SOCIAL_STATE_DIR", DEFAULT_STATE_DIR))
-    return _module().Registry(base / "growth" / "registry.json", approver_id=int(owner))
+    return _module().Registry(base / "growth" / "registry.json", approver_id=who.id)
 
 
 async def on_callback(update, context, store):
@@ -110,8 +122,7 @@ def _factory(native, adapter):
     """Called by the Telegram adapter when it connects. Handlers are scoped by pattern so other buttons keep working."""
     from telegram.ext import CallbackQueryHandler, MessageHandler, filters
     store = build_store()
-    if store is None:
-        logger.warning("community-discovery: SHIFT_REEL_APPROVER_ID is not set; the plugin is inactive")
+    if store is None:      # build_store already logged why
         return
 
     async def callback(update, context):
