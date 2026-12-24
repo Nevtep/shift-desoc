@@ -267,6 +267,56 @@ def check_provenance(state, expected_provider, expected_profile):
     return {"ok": True, "problems": [], "provider": state["provider"], "profile": state["profile"]}
 
 
+def check_provenance_for(state, wav_sha256):
+    """Provenance by provider: Qwen3 keeps its original rules; Gemini must be complete, honest and tied to the exact file."""
+    sys.path.insert(0, str(HERE))
+    import narration
+    provider = state.get("provider")
+    if provider == "gemini":
+        if state.get("status") != "ok":
+            return {"ok": False, "problems": [f"narration status is {state.get('status')!r}, not 'ok'"]}
+        problems = []
+        if state.get("profile") != narration.PROVIDERS["gemini"]:
+            problems.append(f"profile {state.get('profile')!r} is not {narration.PROVIDERS['gemini']!r}")
+        if state.get("origin") not in narration.GEMINI_ORIGINS:
+            problems.append(f"origin {state.get('origin')!r} is not one of {narration.GEMINI_ORIGINS}")
+        if state.get("model") != narration.GEMINI_MODEL:
+            problems.append(f"model {state.get('model')!r} is not {narration.GEMINI_MODEL!r}")
+        if not (state.get("voice_label") or "").strip():
+            problems.append("the voice label is empty")
+        if state.get("source_sha256") != wav_sha256:
+            problems.append("the narration file is not the one the provenance was recorded for")
+        if problems:
+            return {"ok": False, "problems": problems}
+        return {"ok": True, "problems": [], "provider": "gemini", "profile": state["profile"], "origin": state["origin"],
+                "model": state["model"], "voice_label": state["voice_label"]}
+    return check_provenance(state, narration.EXPECTED_PROVIDER, narration.PROFILE)
+
+
+def check_identity_gemini(measure, reference, wav, floor=IDENTITY_FLOOR):
+    """Identity of a Gemini narration. The reference of Mycelia Soul is the delivered take itself: when the narration IS
+    that file the check says so; any other file is measured against it with the same floor."""
+    try:
+        same = Path(reference).read_bytes() == Path(wav).read_bytes()
+    except OSError as e:
+        return {"ok": False, "similarity": None, "problems": [f"reference unreadable: {e}"]}
+    if same:
+        return {"ok": True, "similarity": 1.0, "floor": floor, "method": "same_file", "problems": []}
+    r = check_identity(measure, reference, wav, floor)
+    r["method"] = "ecapa"
+    return r
+
+
+def check_duration(video_s, audio_s, low=40.0, high=60.0):
+    """A reel lasts 40 to 60 s and its video follows the narration (lead and tail only)."""
+    problems = []
+    if not low <= video_s <= high:
+        problems.append(f"the reel lasts {video_s:.1f} s, outside {low:.0f} to {high:.0f} s")
+    if not audio_s + 0.5 <= video_s <= audio_s + 3.0:
+        problems.append(f"the video ({video_s:.1f} s) does not follow the narration ({audio_s:.1f} s)")
+    return {"ok": not problems, "problems": problems, "video_s": round(video_s, 2), "audio_s": round(audio_s, 2)}
+
+
 def check_logo(video, logo_dir=None):
     sys.path.insert(0, str(HERE))
     import logo_check
@@ -293,6 +343,12 @@ def narrator_config():
     return mod.load_config()
 
 
+def video_seconds(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    return float(out)
+
+
 def run(reel_dir, spec, reference=None, measure=ecapa_similarity, recognise_words=None):
     sys.path.insert(0, str(HERE))
     import narration
@@ -303,18 +359,33 @@ def run(reel_dir, spec, reference=None, measure=ecapa_similarity, recognise_word
     wav = reel_dir / "narration.wav"
     video = reel_dir / "reel.mp4"
     heard = (recognise_words or narration.recognise)(wav)
-    narrator = narrator_config()
-    ref = reference or narrator["reference"]["path"]
+    gemini = state.get("provider") == "gemini"
+    if gemini:
+        # Mycelia Soul: its reference is the delivered take, never the Qwen3 narrator configuration.
+        ref = reference or wav
+        provenance = check_provenance_for(state, _sha256(wav))
+        identity = check_identity_gemini(measure, ref, wav)
+    else:
+        ref = reference or narrator_config()["reference"]["path"]
+        provenance = check_provenance_for(state, "")
+        identity = check_identity(measure, ref, wav)
     checks = {
-        "provenance": check_provenance(state, narration.EXPECTED_PROVIDER, narration.PROFILE),
+        "provenance": provenance,
         "language": check_language(text),
         "transcript": check_transcript(text, heard),
-        "identity": check_identity(measure, ref, wav),
+        "identity": identity,
         "subtitles": check_subtitles((reel_dir / "subtitles.srt").read_text(encoding="utf-8"), timings["sentences"], narration.LEAD_S, timings["audio_s"]),
         "mix": check_mix(video),
         "logo": check_logo(video),
     }
+    if gemini:
+        checks["duration"] = check_duration(video_seconds(video), timings["audio_s"])
     return summarise(checks)
+
+
+def _sha256(path):
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def main(argv):

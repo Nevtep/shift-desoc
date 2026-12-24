@@ -29,6 +29,10 @@ MAX_TOTAL_S = 80.0      # same ceiling the spec validator enforces
 SCENE_PAUSE_S = 0.35    # pause the voice leaves between scenes
 EXPECTED_PROVIDER = "qwen3"
 PROFILE = "narrative-D"
+PROVIDERS = {"qwen3": "narrative-D", "gemini": "mycelia-soul"}   # provider -> the only profile it may carry
+GEMINI_MODEL = "gemini-3.8-flash-tts"
+GEMINI_ORIGINS = ("ai_studio_manual", "api")    # how the audio was produced: by hand in AI Studio, or by the adapter
+TAG = re.compile(r"\s*[<\[][a-zA-Z_ ]{2,20}[>\]]\s*")   # interpretation tags such as <gasp> or [laughs]
 BANNED_DASHES = ("\u2014", "\u2013")
 
 
@@ -46,8 +50,14 @@ def script_parts(spec):
     return parts
 
 
+def clean_text(text):
+    """The words of the reel: interpretation tags (<gasp>, [laughs]) are for the voice only."""
+    out = re.sub(r"\s{2,}", " ", TAG.sub(" ", text)).strip()
+    return re.sub(r"\s+([.,;:!?»])", r"\1", out)
+
+
 def full_text(spec):
-    return " ".join(p["text"].strip() for p in script_parts(spec))
+    return " ".join(clean_text(p["text"]) for p in script_parts(spec))
 
 
 def _weight(text):
@@ -266,6 +276,73 @@ def narrate(spec, out_dir, synthesize=default_synthesize, state_path=None, recog
     _write_state(state_path, payload)
     (out_dir / "narration.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
     return payload
+
+
+def gemini_provenance(origin, model, voice_label):
+    """The real provenance of a Gemini narration. Incomplete or foreign values are refused, never defaulted."""
+    if origin not in GEMINI_ORIGINS:
+        raise NarrationError(f"origin {origin!r} is not one of {GEMINI_ORIGINS}")
+    if model != GEMINI_MODEL:
+        raise NarrationError(f"model {model!r} is not {GEMINI_MODEL!r}")
+    if not (voice_label or "").strip():
+        raise NarrationError("the voice label is empty")
+    return {"provider": "gemini", "profile": PROVIDERS["gemini"], "origin": origin, "model": model, "voice_label": voice_label}
+
+
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def narrate_wav(spec, out_dir, source_wav, provenance, state_path=None, recognise_words=None):
+    """Same outputs as narrate(), from a WAV that already exists (a Gemini take). The file is copied as is: no
+    resampling, no gain, no trimming. Any failure ends as needs_human and leaves no narration.wav behind."""
+    import shutil
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    base = {"slug": spec.get("slug"), "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    wav = out_dir / "narration.wav"
+    try:
+        text = full_text(spec)
+        if not Path(source_wav).is_file():
+            raise NarrationError(f"the narration file {source_wav} does not exist")
+        shutil.copyfile(source_wav, wav)
+        qc = check_audio(wav, _expected_seconds(text))
+        if not qc["ok"]:
+            raise NarrationError("audio quality check failed: " + "; ".join(qc["problems"]))
+        audio_s = qc["audio_s"]
+        recognise_words = recognise_words or recognise
+        try:
+            sentences = align_sentences(text, recognise_words(wav), audio_s)
+            timings = scene_timings_from_sentences(spec, sentences, audio_s)
+        except NarrationError:
+            raise
+        except Exception as error:
+            raise NarrationError(f"timing from the real audio failed: {error}")
+        heard = " ".join(w for w, _, _ in recognise_words(wav))
+        if not _heard_matches(text, heard):
+            raise NarrationError("the recognised speech does not match the script")
+        (out_dir / "timings.json").write_text(json.dumps({"audio_s": audio_s, "scenes": timings, "sentences": sentences},
+                                                          ensure_ascii=False, indent=1), encoding="utf-8")
+        (out_dir / "subtitles.srt").write_text(to_srt(sentences, offset_s=LEAD_S), encoding="utf-8")
+        payload = dict(base, status="ok", **provenance, source_sha256=_sha256(source_wav), audio_s=audio_s, quality=qc, timing="recogniser")
+    except Exception as error:
+        wav.unlink(missing_ok=True)
+        payload = dict(base, status="needs_human", error=str(error))
+    _write_state(state_path, payload)
+    (out_dir / "narration.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    return payload
+
+
+def _heard_matches(text, heard, floor=0.6):
+    """A coarse guard: most of the script words must be in what was heard (the QC does the exact transcript check)."""
+    a = [_norm(w) for w in text.split() if _norm(w)]
+    b = {_norm(w) for w in heard.split()}
+    return bool(a) and sum(1 for w in a if w in b) / len(a) >= floor
 
 
 def _norm(word):
