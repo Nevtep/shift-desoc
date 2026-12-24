@@ -1,6 +1,6 @@
 """Gemini TTS adapter for Mycelia (SHI-402). Model gemini-3.8-flash-tts through the Interactions API (v1beta).
 
-Contract: docs/gemini-tts-config.md. The key, model and voice id come from /opt/data/.env.gemini-tts (parsed, never
+Contract: docs/gemini-tts-config.md. The key, model and voice id come from the Gemini env file (parsed, never
 sourced). The key is sent in the x-goog-api-key header only and never reaches a log, an error or a result.
 Standard library only. Selecting the provider (reels, Telegram) is a separate, explicit setting; nothing here turns
 Gemini on by itself.
@@ -15,8 +15,12 @@ import urllib.request
 import wave
 from pathlib import Path
 
-ENV_FILE = Path("/opt/data/.env.gemini-tts")
-ENV_MAIN = Path("/opt/data/.env")
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import reels_env
+
+ENV_FILE = reels_env.GEMINI_ENV_FILE
+ENV_MAIN = reels_env.MAIN_ENV_FILE
 DEFAULT_MODEL = "gemini-3.8-flash-tts"
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 RATE = 24000
