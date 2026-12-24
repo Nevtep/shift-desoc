@@ -100,7 +100,7 @@ if cmd == "save":
             sys.stderr.write("engram: unknown save flag: %s\\n" % a[i]); sys.exit(1)
         pos.append(a[i]); i += 1
     topic = a[a.index("--topic") + 1]
-    recs.append({{"title": pos[0], "content": pos[1], "topic": topic}})
+    recs.append({{"title": pos[0], "content": pos[1], "topic": topic, "project": a[a.index("--project") + 1]}})
     json.dump(recs, open(db, "w")); print("Memory saved")
 elif cmd == "search":
     q = sys.argv[2]
@@ -108,8 +108,30 @@ elif cmd == "search":
     if not hits:
         print('No memories found for: "%s"' % q)
     for r in hits:
+        print("[learning] %s (topic: %s)\\n%s\\n" % (r["title"], r["topic"], r["content"][:20]))
+elif cmd == "export":
+    if mode == "export_fail":
+        sys.stderr.write("export boom\\n"); sys.exit(1)
+    a = sys.argv[2:]
+    path = a[0]
+    proj = a[a.index("--project") + 1] if "--project" in a else "default"
+    out = []
+    for r in recs:
         c = r["content"] + (" ALTERED" if mode == "alter" else "")
-        print("[learning] %s (topic: %s)\\n%s\\n" % (r["title"], r["topic"], c))
+        o = {{"topic_key": r["topic"], "content": c, "project": r.get("project", "synthetic-project"),
+              "scope": "project", "type": "learning"}}
+        if r.get("deleted"):
+            o["deleted_at"] = "2026-12-24 00:00:00"
+        out.append(o)
+    if mode == "wrong_project":
+        for o in out:
+            o["project"] = "other-project"
+    if mode == "dup_export":
+        out = out + out
+    json.dump({{"version": "1", "observations": out}}, open(path, "w"))
+    with open(os.environ["FAKE_ENGRAM_LOG"] + ".exportpaths", "a") as f:
+        f.write(path + "\\n")
+    print("Exported to " + path)
 else:
     sys.exit(2)
 """
@@ -371,6 +393,96 @@ class ArchiveTests(Base):
         self.assertEqual(r["_code"], 1)
         self.assertFalse((self.e.backup / "archive-receipt.json").exists())
         self.assertEqual(self.e.engram_calls(), [])
+
+
+class ReadBackFromFullExportTests(Base):
+    """Read-back uses `engram export`, which carries the full content; `engram search` is
+    only an excerpt and must never decide existence or integrity."""
+
+    def exports(self):
+        f = Path(str(self.e.log) + ".exportpaths")
+        return f.read_text().split() if f.exists() else []
+
+    def test_long_entry_is_verified_exactly_not_by_excerpt(self):
+        r = self.archive_ok()
+        self.assertTrue(r["ok"])
+        self.assertEqual([c[0] for c in self.e.engram_calls()].count("search"), 0)
+        self.assertGreater(len([c for c in self.e.engram_calls() if c[0] == "export"]), 0)
+
+    def test_altered_content_is_a_mismatch_even_when_the_prefix_matches(self):
+        r = self.e.run("archive", mode="alter")
+        self.assertEqual(r["_code"], 1)
+        self.assertIn("read-back mismatch", r["refusal"])
+        self.assertFalse((self.e.backup / "archive-receipt.json").exists())
+
+    def test_same_content_in_another_project_does_not_count(self):
+        self.archive_ok()
+        r = self.e.run("archive", mode="wrong_project")
+        self.assertEqual(r["_code"], 1)
+        self.assertFalse(r["ok"])
+
+    def test_same_content_under_another_topic_does_not_count(self):
+        db = self.e.db
+        db.write_text(json.dumps([{"title": "t", "content": "x", "topic": "memory/archive/2026-12-24/other",
+                                   "project": "synthetic-project"}]))
+        r = self.archive_ok()
+        self.assertEqual([x["status"] for x in r["entries"] if x["file"] == "MEMORY.md"], ["saved"] * 3)
+
+    def test_deleted_record_does_not_count_as_present(self):
+        self.archive_ok()
+        recs = json.loads(self.e.db.read_text())
+        for x in recs:
+            x["deleted"] = True
+        self.e.db.write_text(json.dumps(recs))
+        saves = len([c for c in self.e.engram_calls() if c[0] == "save"])
+        self.e.run("archive")
+        self.assertGreater(len([c for c in self.e.engram_calls() if c[0] == "save"]), saves)
+
+    def test_retry_after_a_partial_run_does_not_duplicate_the_first_entry(self):
+        # entry 1 already archived with exact content, entries 2 and 3 not yet
+        planned = self.e.mod.planned_entries(
+            json.loads((self.e.plan / "plan.json").read_text()),
+            {n: self.e.base_text[n] for n in self.e.base_text}, self.e.target_text)
+        first = [p for p in planned if p["engram"]][0]
+        self.e.db.write_text(json.dumps([{"title": "Memory archive", "content": first["text"],
+                                          "topic": first["topic"], "project": "synthetic-project"}]))
+        r = self.archive_ok()
+        st = [x["status"] for x in r["entries"] if x["file"] == "MEMORY.md"]
+        self.assertEqual(st, ["already_present", "saved", "saved"])
+        self.assertEqual(len(json.loads(self.e.db.read_text())), 3)
+
+    def test_duplicate_record_with_the_same_topic_is_refused(self):
+        self.archive_ok()
+        r = self.e.run("archive", mode="dup_export")
+        self.assertEqual(r["_code"], 1)
+        self.assertIn("more than one", r["refusal"])
+
+    def test_export_failure_is_a_refusal_not_a_traceback(self):
+        r = self.e.run("archive", mode="export_fail")
+        self.assertEqual(r["_code"], 1)
+        self.assertFalse((self.e.backup / "archive-receipt.json").exists())
+        self.assertNotIn("Traceback", r.get("_err", ""))
+
+    def test_exports_are_private_and_removed_after_success_and_after_failure(self):
+        for mode in ("ok", "export_fail", "alter"):
+            self.e.run("archive", mode=mode)
+        paths = self.exports()
+        self.assertGreater(len(paths), 0)
+        for path in paths:
+            self.assertFalse(os.path.exists(path), path)
+            self.assertFalse(os.path.exists(os.path.dirname(path)), path)
+
+    def test_export_is_created_private(self):
+        seen = {}
+        real = self.e.mod.engram
+        def spy(cmd_args):
+            if cmd_args and cmd_args[0] == "export":
+                d = os.path.dirname(cmd_args[1])
+                seen["dir"] = stat.S_IMODE(os.stat(d).st_mode)
+            return real(cmd_args)
+        with mock.patch.object(self.e.mod, "engram", spy):
+            self.e.run_inproc("archive")
+        self.assertEqual(seen["dir"], 0o700)
 
 
 class ApplyTests(Base):
