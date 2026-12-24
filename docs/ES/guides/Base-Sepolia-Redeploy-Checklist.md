@@ -1,6 +1,6 @@
 # Lista de verificación del redespliegue en Base Sepolia
 
-Guía para copiar y pegar del redespliegue completo en Base Sepolia desde `ia/develop` ya integrada (contratos A1-A3, tesorería Safe, cableado del freeze gate, la tienda en USDC con reclamos, permisos SBT y sanciones de posición). Enumera los comandos reales en orden, los **nombres** de las variables de entorno que lee cada paso (nunca valores), qué escribe cada script, cómo verificar el resultado y qué hacer si un paso falla.
+Guía para copiar y pegar del redespliegue completo en Base Sepolia desde `testnet` ya integrada (contratos A1-A3, tesorería Safe, cableado del freeze gate, la tienda en USDC con reclamos, permisos SBT y sanciones de posición). Enumera los comandos reales en orden, los **nombres** de las variables de entorno que lee cada paso (nunca valores), qué escribe cada script, cómo verificar el resultado y qué hacer si un paso falla.
 
 Todas las cifras salen de un ensayo local con las mismas funciones de la librería, en el mismo orden, sobre la red Hardhat en proceso (`pnpm deploy:rehearse`, 2026-12-20): pasaron todas las comprobaciones de invariantes. Esta lista **no** se ha ejecutado todavía en Base Sepolia; la primera ejecución es la prueba, y cualquier diferencia con los resultados esperados es un hallazgo que hay que registrar.
 
@@ -20,7 +20,7 @@ Requisitos en tu máquina: una clave de deployer con fondos disponible para Hard
 
 ```bash
 git status --short                                  # no debe imprimir nada: haz commit o stash de los cambios locales antes
-git checkout ia/develop && git pull
+git checkout testnet && git pull
 pnpm install
 pnpm hh:compile --force                              # recompilación completa; ver la nota de abajo
 node scripts/copy-web-deploy-artifacts.js --check   # los artefactos del asistente no deben haber cambiado

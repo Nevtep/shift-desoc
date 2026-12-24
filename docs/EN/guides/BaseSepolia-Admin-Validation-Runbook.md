@@ -2,7 +2,7 @@
 
 Purpose: a manual staging procedure that proves a community can go from deployment to governance-managed operation on Base Sepolia and exercises the capabilities described in `docs/EN`. Each step names the surface, the on-chain evidence to collect, and the pass criterion.
 
-Status of this document: written against the merged `ia/develop` contracts (storefront, revenue and investors, authority and governance, Safe treasury, freeze-gate wiring). **This runbook has not been run against the final deployment.** It is run ONCE, after the final redeploy of the contracts, the Manager and indexer updates, the dispute hook and the Safe treasury. Until then every result below is an expectation, not a record.
+Status of this document: written against the merged `testnet` contracts (storefront, revenue and investors, authority and governance, Safe treasury, freeze-gate wiring). **This runbook has not been run against the final deployment.** It is run ONCE, after the final redeploy of the contracts, the Manager and indexer updates, the dispute hook and the Safe treasury. Until then every result below is an expectation, not a record.
 
 Step tags used in the tables:
 
@@ -17,8 +17,8 @@ The redeploy itself (commands, environment names, gas and rollback) is in [Base 
 
 | Item | How to confirm |
 |---|---|
-| Contracts deployed once on Base Sepolia from the final `ia/develop` | `deployments/base_sepolia.json` lists the shared infra and factories; commit hash recorded in the run log |
-| Bundled wizard artifacts match the contracts | `pnpm hh:compile && node scripts/copy-web-deploy-artifacts.js` produced no diff on `ia/develop` |
+| Contracts deployed once on Base Sepolia from the final `testnet` | `deployments/base_sepolia.json` lists the shared infra and factories; commit hash recorded in the run log |
+| Bundled wizard artifacts match the contracts | `pnpm hh:compile && node scripts/copy-web-deploy-artifacts.js` produced no diff on `testnet` |
 | ABIs match | `pnpm forge:build` produced no diff in `apps/web` / `apps/indexer` ABI folders |
 | Indexer running against the new deployment | `GET /health` is ready and `GET /communities` answers; start block is the redeploy block (keep RPC usage low) |
 | Manager points at the indexer | `NEXT_PUBLIC_RPC_BASE_SEPOLIA` and the indexer URL are set in the web environment |
@@ -389,7 +389,7 @@ Pass: another `JuryRequested` event with the same engagement id and an `appealId
 
 ## 4. Evidence to collect per run
 
-* Commit hash of `ia/develop`, deployment block, factory addresses (from `deployments/base_sepolia.json`).
+* Commit hash of `testnet`, deployment block, factory addresses (from `deployments/base_sepolia.json`).
 * Exit codes of every command in section 1.
 * Transaction hash per scenario step and the matching event.
 * Balances (ETH and USDC) of each wallet and of the Safe before and after the run; the escrow check of the store ([Security Runbook D-1](security-runbook-d1.md)).

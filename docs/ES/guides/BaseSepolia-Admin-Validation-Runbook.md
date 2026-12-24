@@ -2,7 +2,7 @@
 
 Propósito: un procedimiento manual de staging que demuestra que una comunidad puede ir del despliegue a la operación gobernada en Base Sepolia, y que ejercita las capacidades descritas en `docs/EN`. Cada paso nombra la superficie, la evidencia on-chain a recolectar y el criterio de aprobación.
 
-Estado de este documento: escrito contra los contratos de `ia/develop` ya integrados (storefront, ingresos e inversores, autoridad y gobernanza, tesorería Safe, cableado del freeze gate). **Este runbook no se ejecutó contra el despliegue final.** Se corre UNA sola vez, después del redeploy final de los contratos, de las actualizaciones del Manager y del indexer, del hook de disputas y de la tesorería Safe. Hasta entonces, cada resultado de abajo es una expectativa, no un registro.
+Estado de este documento: escrito contra los contratos de `testnet` ya integrados (storefront, ingresos e inversores, autoridad y gobernanza, tesorería Safe, cableado del freeze gate). **Este runbook no se ejecutó contra el despliegue final.** Se corre UNA sola vez, después del redeploy final de los contratos, de las actualizaciones del Manager y del indexer, del hook de disputas y de la tesorería Safe. Hasta entonces, cada resultado de abajo es una expectativa, no un registro.
 
 Etiquetas usadas en las tablas de pasos:
 
@@ -17,8 +17,8 @@ El redespliegue en sí (comandos, nombres de variables, gas y reversión) está 
 
 | Ítem | Cómo confirmarlo |
 |---|---|
-| Contratos desplegados una sola vez en Base Sepolia desde el `ia/develop` final | `deployments/base_sepolia.json` lista la infraestructura compartida y las factories; el hash del commit queda en el registro de la corrida |
-| Los artefactos del wizard coinciden con los contratos | `pnpm hh:compile && node scripts/copy-web-deploy-artifacts.js` no produjo diferencias en `ia/develop` |
+| Contratos desplegados una sola vez en Base Sepolia desde el `testnet` final | `deployments/base_sepolia.json` lista la infraestructura compartida y las factories; el hash del commit queda en el registro de la corrida |
+| Los artefactos del wizard coinciden con los contratos | `pnpm hh:compile && node scripts/copy-web-deploy-artifacts.js` no produjo diferencias en `testnet` |
 | Las ABIs coinciden | `pnpm forge:build` no produjo diferencias en las carpetas de ABIs de `apps/web` / `apps/indexer` |
 | Indexer corriendo contra el nuevo despliegue | `GET /health` está listo y `GET /communities` responde; el bloque inicial es el bloque del redeploy (mantener bajo el uso de RPC) |
 | El Manager apunta al indexer | `NEXT_PUBLIC_RPC_BASE_SEPOLIA` y la URL del indexer están definidos en el entorno web |
@@ -389,7 +389,7 @@ Aprobado: otro evento `JuryRequested` con el mismo id de engagement y un `appeal
 
 ## 4. Evidencia a recolectar por corrida
 
-* Hash del commit de `ia/develop`, bloque de despliegue, direcciones de factories (de `deployments/base_sepolia.json`).
+* Hash del commit de `testnet`, bloque de despliegue, direcciones de factories (de `deployments/base_sepolia.json`).
 * Códigos de salida de cada comando de la sección 1.
 * Hash de transacción por paso del escenario y el evento correspondiente.
 * Saldos (ETH y USDC) de cada wallet y del Safe antes y después de la corrida; el chequeo del escrow de la tienda ([Security Runbook D-1](../../EN/guides/security-runbook-d1.md), en inglés).

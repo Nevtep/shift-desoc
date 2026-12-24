@@ -1,6 +1,6 @@
 # Base Sepolia Redeploy Checklist
 
-Copy-paste runbook for the full redeploy on Base Sepolia from the merged `ia/develop` (A1-A3 contracts, Safe treasury, freeze-gate wiring, the USDC store with claims, SBT permissions and position sanctions). It lists the real commands in order, the environment variable **names** each step reads (never values), what each script writes, how to verify the result and what to do if a step fails.
+Copy-paste runbook for the full redeploy on Base Sepolia from the merged `testnet` (A1-A3 contracts, Safe treasury, freeze-gate wiring, the USDC store with claims, SBT permissions and position sanctions). It lists the real commands in order, the environment variable **names** each step reads (never values), what each script writes, how to verify the result and what to do if a step fails.
 
 Every number below comes from a local rehearsal of the same library functions, in the same order, on the in-process Hardhat network (`pnpm deploy:rehearse`, 2026-12-20): every invariant check passed. Base Sepolia itself has **not** been run with this checklist yet; the first run is the proof, and any difference from the expected results below is a finding to record.
 
@@ -20,7 +20,7 @@ Prerequisites on your machine: a funded deployer key available to Hardhat as `PR
 
 ```bash
 git status --short                                  # must print nothing: commit or stash local changes first
-git checkout ia/develop && git pull
+git checkout testnet && git pull
 pnpm install
 pnpm hh:compile --force                              # full recompile; see the note below
 node scripts/copy-web-deploy-artifacts.js --check   # bundled wizard artifacts must not drift

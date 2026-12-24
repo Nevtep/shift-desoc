@@ -1,6 +1,6 @@
 # Developer Integration Guide
 
-This guide shows how to read Shift data from the indexer and which contract functions an integration calls for cohorts and revenue. Everything here was checked against `apps/indexer/src` and `contracts/modules` on `ia/develop`. When this page and the code disagree, the code wins; the contract pages in [docs/EN/contracts](../contracts/) describe behavior in more detail.
+This guide shows how to read Shift data from the indexer and which contract functions an integration calls for cohorts and revenue. Everything here was checked against `apps/indexer/src` and `contracts/modules` on `testnet`. When this page and the code disagree, the code wins; the contract pages in [docs/EN/contracts](../contracts/) describe behavior in more detail.
 
 > **Risk statement.** Cohorts have a **return target**, not a guaranteed return. Investors recover a fixed share of future sales in the investment currency until the target is reached, and the whole amount can be lost. Do not present cohort data in an integration as a promised yield. See the [Cohort-Based Investment Guide](Cohort-Based-Investment-Guide.md).
 
