@@ -59,7 +59,11 @@ def _identity():
 def build_store(environ=None):
     """The registry for the Community Manager, or None. With no valid, non-conflicting id every decision is refused."""
     environ = os.environ if environ is None else environ
-    who = _identity().resolve(environ)
+    try:
+        who = _identity().resolve(environ)
+    except (OSError, ImportError, AttributeError) as e:      # the resolver file is missing or broken: fail closed, never stop the boot
+        logger.warning("%s: the Community Manager resolver could not be loaded (%s); the plugin is inactive", "community-discovery", type(e).__name__)
+        return None
     if who.id is None:
         logger.warning("community-discovery: %s; the plugin is inactive", who.problem)
         return None

@@ -89,6 +89,13 @@ class ResolveTest(unittest.TestCase):
     def test_the_result_is_an_int_and_never_a_bool_or_string(self):
         self.assertIs(type(cm.resolve({NEW: "5"}).id), int)
 
+    def test_no_problem_text_ever_carries_an_id(self):
+        cases = [{NEW: "8333518753", OLD: "111222333"}, {NEW: "8333518753x"}, {OLD: "8333518753x"}, {NEW: "12ab", OLD: "8333518753"}, {}]
+        for env in cases:
+            text = cm.resolve(env).problem or ""
+            for digits in ("8333518753", "111222333"):
+                self.assertNotIn(digits, text, env)
+
     def test_the_names_are_exported(self):
         self.assertEqual((cm.NEW_NAME, cm.OLD_NAME), (NEW, OLD))
 
@@ -170,6 +177,19 @@ class PluginsShareTheIdentityTest(unittest.TestCase):
         with self.assertLogs(level="WARNING") as logs:
             self.assertIsNone(cd_plugin.build_store(self.env(**{NEW: str(ME), OLD: str(OTHER)})))
         self.assertTrue(any("conflict" in line for line in logs.output))
+
+    def test_a_missing_resolver_leaves_both_plugins_inactive_instead_of_raising(self):
+        import shutil
+        for name, mod in (("reel-approval", reel_plugin), ("community-discovery", cd_plugin)):
+            with tempfile.TemporaryDirectory() as tmp:
+                shutil.copytree(ROOT / "plugins" / name, Path(tmp) / "plugins" / name)
+                copy = load("moved_" + name.replace("-", "_"), Path(tmp) / "plugins" / name / "__init__.py")
+                os.environ["SHIFT_BOOTSTRAP_DIR"] = str(Path(tmp) / "nowhere")
+                try:
+                    with self.assertLogs(level="WARNING"):
+                        self.assertIsNone(copy.build_store(self.env(**{NEW: str(ME)})), name)
+                finally:
+                    del os.environ["SHIFT_BOOTSTRAP_DIR"]
 
     def test_callbacks_stay_independent(self):
         self.assertEqual(reel_plugin.CALLBACK_PATTERN, r"^rv:")
