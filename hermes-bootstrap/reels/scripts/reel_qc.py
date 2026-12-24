@@ -95,6 +95,61 @@ def parse_srt(srt):
     return cues
 
 
+OUT_OF_ORDER_PENALTY = 50.0     # a cue that goes back to an earlier sentence is possible but never preferred
+
+
+def _match_cues(cues, sentences, lead_s):
+    """Which sentence each cue belongs to: the best monotone assignment, never a per-cue guess.
+
+    Text decides first (the share of the cue's words found in the sentence, then how much of the sentence the cue covers),
+    order second (cues follow the script, so a cue cannot sit on an earlier sentence than the cue before it), and time only
+    breaks a remaining tie (distance of the cue to the sentence window). A cue that is simply late or early is still matched
+    to its text, so the tolerances in check_subtitles still catch it. Returns a list with a sentence index or None per cue."""
+    sent_words = [set(_words(s["text"])) for s in sentences]
+    cue_words = [set(_words(c["text"])) for c in cues]
+
+    def score(i, j):
+        shared = len(cue_words[i] & sent_words[j])
+        if not shared:
+            return None
+        c, sw = cues[i], sentences[j]
+        lo, hi = sw["start"] + lead_s, sw["end"] + lead_s
+        gap = max(lo - c["end"], c["start"] - hi, 0.0)
+        return 1000.0 * shared / len(cue_words[i]) + 10.0 * shared / len(sent_words[j]) - min(gap, 100.0) * 0.01
+
+    usable = [i for i in range(len(cues)) if any(score(i, j) is not None for j in range(len(sentences)))]
+    out = [None] * len(cues)
+    if not usable:
+        return out
+    m = len(sentences)
+    best, back = [], []
+    for n, i in enumerate(usable):
+        row, brow = [None] * m, [None] * m
+        for j in range(m):
+            sc = score(i, j)
+            if sc is None:
+                continue
+            if n == 0:
+                row[j] = sc
+                continue
+            prev, arg = None, None
+            for k in range(m):
+                if best[-1][k] is None:
+                    continue
+                v = best[-1][k] - (OUT_OF_ORDER_PENALTY if k > j else 0.0)
+                if prev is None or v > prev:     # first wins on equality: ties go to the earlier sentence, as before
+                    prev, arg = v, k
+            if prev is not None:
+                row[j], brow[j] = prev + sc, arg
+        best.append(row)
+        back.append(brow)
+    j = max((k for k in range(m) if best[-1][k] is not None), key=lambda k: best[-1][k], default=None)
+    for n in range(len(usable) - 1, -1, -1):
+        out[usable[n]] = j
+        j = back[n][j] if n else None
+    return out
+
+
 def check_subtitles(srt, sentences, lead_s, audio_s):
     """Every cue sits on the sentence it belongs to, none overlaps another, none is too long, every sentence has a cue."""
     cues = parse_srt(srt)
@@ -103,19 +158,14 @@ def check_subtitles(srt, sentences, lead_s, audio_s):
         return {"ok": False, "problems": ["no subtitle cues"], "cues": 0}
     covered = set()
     prev_end = -1.0
-    sent_words = [set(_words(s["text"])) for s in sentences]
+    match = _match_cues(cues, sentences, lead_s)
     for n, c in enumerate(cues, 1):
         if c["start"] < prev_end - 0.01:
             problems.append(f"cue {n} overlaps the previous one")
         prev_end = c["end"]
         if any(len(line) > MAX_CUE_CHARS for line in c["lines"]):
             problems.append(f"cue {n} has a line over {MAX_CUE_CHARS} characters")
-        cw = set(_words(c["text"]))
-        best, score = None, 0
-        for i, sw in enumerate(sent_words):
-            s = len(cw & sw)
-            if s > score:
-                best, score = i, s
+        best = match[n - 1]
         if best is None:
             problems.append(f"cue {n} does not belong to any sentence of the script")
             continue
