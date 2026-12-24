@@ -52,21 +52,23 @@ The publisher uses its own version constant; the read adapter keeps the version 
 
 ## Environment
 
-`META_PUBLISH_ENABLED` (default off), `SHIFT_COMMUNITY_MANAGER_ID` (the owner's numeric Telegram id, set through SSM; the code reads it as `SHIFT_REEL_APPROVER_ID`, an alias bootstrap keeps equal), `SHIFT_REEL_APPROVAL_DAYS` (default 7), `SHIFT_DATA_DIR` (default `/opt/data/instagram-publish`), `SHIFT_REEL_ALLOWED_DIRS` (extra colon separated directories a reel may live in). Slots must be in the future and before the approval would expire; when a slot passes, the re-proposal is the next Monday, Wednesday or Friday at 16:00 America/Argentina/Cordoba strictly after now + 3 h. The token is the one of the read adapter, installed through the existing SSM mechanism; this change adds no secret and no second mechanism.
+`META_PUBLISH_ENABLED` (default off), `SHIFT_REEL_APPROVER_ID` (the owner's numeric Telegram id), `SHIFT_REEL_APPROVAL_DAYS` (default 7), `SHIFT_DATA_DIR` (default `/opt/data/instagram-publish`), `SHIFT_REEL_ALLOWED_DIRS` (extra colon separated directories a reel may live in). Slots must be in the future and before the approval would expire; when a slot passes, the re-proposal is the next Monday, Wednesday or Friday at 16:00 America/Argentina/Cordoba strictly after now + 3 h. The token is the one of the read adapter, installed through the existing SSM mechanism; this change adds no secret and no second mechanism.
 
 ### Turning it on (owner or Claudio, after the merge; this change does not do it)
 
 The numbered runbook below is the exact procedure. Nothing in it runs from this repository, from CI or from the agent.
 
 - `bootstrap.sh` copies the plugin to a temporary directory and swaps it into `$HERMES_HOME/plugins/reel-approval` and enables it on every boot; every step warns instead of aborting the boot and a failure leaves the previous plugin. The gateway loads it at start, so it takes effect after the next restart that Claudio already runs for the image rebuild.
+- `SHIFT_COMMUNITY_MANAGER_ID` travels through SSM: set it in `.env.hermes`, run `put-secrets.sh`, then `update.sh` (`infra/aws/hermes/README.md`). `bootstrap.sh` copies it to `/opt/data/.env`, so for this variable Runbook 1 needs no hand edit, and a hand-edited value is replaced by the one in SSM. `META_PUBLISH_ENABLED` stays a hand-edited line.
 
 ## Runbook 1. Enable (after the image rebuild)
 
-Who: the owner or Claudio. Not the agent. Where the values live, from `scripts/bootstrap.sh`: `/opt/data/.env` (0600) is on the persistent data volume; `bootstrap.sh` only touches the keys it is given by Compose (`write_secret` deletes that one `KEY=` line and appends the new one) and never truncates the file, and `update.sh` renders the host's `.env.hermes` from SSM, a different file. So a line added by hand to `/opt/data/.env` survives a reboot and an `update.sh`. The approver id does not need a hand edit: it is `SHIFT_COMMUNITY_MANAGER_ID`, loaded through SSM (`infra/aws/hermes/README.md`), and `bootstrap.sh` writes it to `/opt/data/.env` on every boot, also under its previous name `SHIFT_REEL_APPROVER_ID`. A hand edit of `SHIFT_REEL_APPROVER_ID` is overwritten on the next boot. `META_PUBLISH_ENABLED` is not in `bootstrap.sh`, `docker-compose.hermes.yml` or SSM: it stays a hand-edited line on the volume.
+Who: the owner or Claudio. Not the agent. Where the values live, from `scripts/bootstrap.sh`: `/opt/data/.env` (0600) is on the persistent data volume; `bootstrap.sh` only touches the keys it is given by Compose (`write_secret` deletes that one `KEY=` line and appends the new one) and never truncates the file, and `update.sh` renders the host's `.env.hermes` from SSM, a different file. So a line added by hand to `/opt/data/.env` survives a reboot and an `update.sh`. Neither `SHIFT_REEL_APPROVER_ID` nor `META_PUBLISH_ENABLED` is in `bootstrap.sh`, `docker-compose.hermes.yml` or SSM today. Whether they should stay as hand-edited lines on the volume or move to Compose `environment` / the SSM path (so that they are versioned and survive a lost volume) is an owner / Claudio decision, to confirm; this runbook uses the volume file because it is the one the code already reads (`shift-instagram-publish.py` falls back to `/opt/data/.env` for `SHIFT_REEL_APPROVER_ID`).
 
 1. Rebuild and restart the stack the way Claudio already does for the image rebuild (`infra/aws/hermes/update.sh`, which pulls, re-renders `.env.hermes` and restarts the stack). That boot installs the `reel-approval` plugin and enables it. There is no other restart command in this repository docs; Claudio restarts the stack as in the image rebuild.
-2. Set the owner's numeric Telegram id (not a secret) as `SHIFT_COMMUNITY_MANAGER_ID` in the local `.env.hermes` and run `infra/aws/hermes/put-secrets.sh --dry-run`, then `put-secrets.sh`. Add the publish flag to `/opt/data/.env`:
+2. Add the owner's numeric Telegram id (not a secret) to `/opt/data/.env`, no quotes, one line:
    ```
+   SHIFT_REEL_APPROVER_ID=8333518753
    META_PUBLISH_ENABLED=false
    ```
    Write `META_PUBLISH_ENABLED=false` explicitly so the state is visible; the code treats anything other than the exact string `true` as off. Do not put a token in that command line or in a chat.

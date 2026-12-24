@@ -134,33 +134,9 @@ write_secret TELEGRAM_BOT_TOKEN "${TELEGRAM_BOT_TOKEN:-}"
 write_secret TELEGRAM_ALLOWED_USERS "${TELEGRAM_ALLOWED_USERS:-}"
 write_secret TELEGRAM_HOME_CHANNEL "${TELEGRAM_HOME_CHANNEL:-}"
 
-# env_file_value KEY: the value of KEY in .env (last line wins, as in dotenv), without surrounding quotes or blanks.
-env_file_value() {
-  sed -n "s/^$1=//p" "$HERMES_HOME/.env" | tail -n 1 | sed "s/^[[:space:]\"']*//; s/[[:space:]\"']*\$//"
-}
-# The community manager is one Telegram id. SHIFT_REEL_APPROVER_ID is its previous name, once edited by hand in .env: while
-# some readers still use it, both names always carry the same value. Order: SSM, then the new name in .env, then the old one.
-# An invalid value is never used and never stops the boot. Drop the alias when nothing reads the old name.
-sync_community_manager_id() {
-  local current previous value id=""
-  current="$(env_file_value SHIFT_COMMUNITY_MANAGER_ID)"
-  previous="$(env_file_value SHIFT_REEL_APPROVER_ID)"
-  for value in "${SHIFT_COMMUNITY_MANAGER_ID:-}" "$current" "$previous"; do
-    [[ -n "$value" ]] || continue
-    if [[ ! "$value" =~ ^[1-9][0-9]*$ ]]; then
-      echo "WARNING: ignoring a community manager id that is not a numeric Telegram id." >&2
-    elif [[ -z "$id" ]]; then
-      id="$value"
-    fi
-  done
-  [[ -n "$id" ]] || return 0
-  if [[ -n "$previous" && "$previous" != "$id" && "$previous" != "$current" ]]; then
-    echo "WARNING: SHIFT_REEL_APPROVER_ID in .env differed from SHIFT_COMMUNITY_MANAGER_ID; the latter replaced it." >&2
-  fi
-  write_secret SHIFT_COMMUNITY_MANAGER_ID "$id"
-  write_secret SHIFT_REEL_APPROVER_ID "$id"
-}
-sync_community_manager_id
+# The community manager's Telegram id, copied as it is. The shared resolver (shift-community-manager.py) decides whether it is
+# valid and whether it contradicts the previous name, SHIFT_REEL_APPROVER_ID; repairing either here would hide the problem.
+write_secret SHIFT_COMMUNITY_MANAGER_ID "${SHIFT_COMMUNITY_MANAGER_ID:-}"
 
 # One-time migration: terminal sessions used to run with HOME=/opt/data/home
 # (terminal.home_mode: profile), so Engram memories the agent saved there are

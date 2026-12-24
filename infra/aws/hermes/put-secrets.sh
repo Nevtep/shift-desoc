@@ -73,7 +73,7 @@ echo "SSM path: $PARAM_PATH ($AWS_REGION)$( (( DRY_RUN )) && echo ' [dry run, no
 while IFS= read -r line || [[ -n "$line" ]]; do
   [[ "$line" =~ ^[[:space:]]*# || "$line" != *=* ]] && continue
   key="${line%%=*}"; value="${line#*=}"
-  # Previous name of SHIFT_COMMUNITY_MANAGER_ID; bootstrap derives it, SSM holds one value only.
+  # Previous name of SHIFT_COMMUNITY_MANAGER_ID; nothing reads it from SSM, which holds one value only.
   if [[ "$key" == SHIFT_REEL_APPROVER_ID ]]; then
     echo "  skipped    $key (set SHIFT_COMMUNITY_MANAGER_ID instead)"; continue
   fi

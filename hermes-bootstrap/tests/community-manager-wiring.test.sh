@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# SHIFT_COMMUNITY_MANAGER_ID (the Telegram id that holds the editorial role) has one source and one value:
+# SHIFT_COMMUNITY_MANAGER_ID (the Telegram id that holds the editorial role) rides the existing configuration path:
 #   .env.hermes -> put-secrets.sh (SSM) -> docker-compose.hermes.yml (init) -> bootstrap.sh -> $HERMES_HOME/.env -> plugins
-# While some readers still use the previous name, SHIFT_REEL_APPROVER_ID, bootstrap writes it as an alias of the same value,
-# and adopts a hand-edited SHIFT_REEL_APPROVER_ID when the new variable is not in SSM yet.
+# bootstrap.sh only carries the value. Whether it is valid, or contradicts the previous name SHIFT_REEL_APPROVER_ID, is decided
+# by the shared resolver (hermes-bootstrap/scripts/shift-community-manager.py), so bootstrap must never repair, copy or drop
+# either variable: that would hide the inconsistency and authorise somebody.
 #
 #   bash hermes-bootstrap/tests/community-manager-wiring.test.sh
 set -euo pipefail
@@ -31,77 +32,88 @@ check "compose gives it to nobody else" lacks "$NEW" "$anchor$gateway"
 check "compose does not carry $OLD" bash -c "! grep -q '$OLD' '$compose'"
 check "infra README documents $NEW" grep -q "$NEW" "$ROOT/infra/aws/hermes/README.md"
 check "bootstrap.sh is valid bash" bash -n "$boot"
-check "bootstrap calls the sync" grep -qx 'sync_community_manager_id' "$boot"
+check "bootstrap carries $NEW with write_secret, from its own variable, once" test \
+  "$(grep "write_secret $NEW" "$boot")" = "write_secret $NEW \"\${$NEW:-}\""
+check "bootstrap never writes $OLD" bash -c "! grep -qE '^[^#]*$OLD' '$boot'"
 
-{ sed -n '/^write_secret() {/,/^}/p' "$boot"; sed -n '/^env_file_value() {/,/^}/p' "$boot"; sed -n '/^sync_community_manager_id() {/,/^}/p' "$boot"; } > "$WORK/fn.sh"
+# The real write_secret and the real lines of bootstrap.sh that mention either name.
+{ sed -n '/^write_secret() {/,/^}/p' "$boot"; grep -E "^write_secret ($NEW|$OLD)" "$boot" || true; } > "$WORK/fn.sh"
 
 # boot_with NAME SSM_VALUE [ENV_LINE...]: one boot over a .env with those lines; output in NAME/out.
 boot_with() {
   local d="$WORK/$1" ssm="$2"; shift 2
   mkdir -p "$d"
   [[ -f "$d/.env" ]] || { printf '%s\n' "OTHER=kept" "META_PUBLISH_ENABLED=false" "$@" > "$d/.env"; chmod 600 "$d/.env"; }
-  HERMES_HOME="$d" SHIFT_COMMUNITY_MANAGER_ID="$ssm" FN="$WORK/fn.sh" bash -c '
-    set -euo pipefail; source "$FN"; sync_community_manager_id; echo "boot continued"' > "$d/out" 2>&1 || echo "exit=$?" >> "$d/out"
+  HERMES_HOME="$d" SHIFT_COMMUNITY_MANAGER_ID="$ssm" bash -c '
+    set -euo pipefail; source "$1"; echo "boot continued"' _ "$WORK/fn.sh" > "$d/out" 2>&1 || echo "exit=$?" >> "$d/out"
 }
-ids() { grep -E "^($NEW|$OLD)=" "$WORK/$1/.env" | sort | tr '\n' ' '; }
-is() { test "$(ids "$1")" = "$NEW=$2 $OLD=$2 "; }
-warned() { grep -q '^WARNING: ' "$WORK/$1/out"; }
-quiet() { test "$(cat "$WORK/$1/out")" = "boot continued"; }
+ids() { { grep -E "^($NEW|$OLD)=" "$WORK/$1/.env" || true; } | sort | tr '\n' ' '; }
+has() { test "$(ids "$1")" = "$2"; }
+
+# plugins NAME WANT: the real plugins read NAME/.env. WANT is the id both must authorise, or "none" when both must be inactive
+# with a warning that shows no id. Needs the shared resolver, which arrives with community-discovery (SHI-379).
+cat > "$WORK/plugins.py" <<'PY'
+import importlib.util, logging, sys
+plugins, home, want = sys.argv[1:]
+env = dict(line.rstrip("\n").split("=", 1) for line in open(home + "/.env") if "=" in line)
+ids = [v for k, v in env.items() if k in ("SHIFT_COMMUNITY_MANAGER_ID", "SHIFT_REEL_APPROVER_ID")]
+env.update(SHIFT_DATA_DIR=home + "/data", SHIFT_SOCIAL_STATE_DIR=home + "/state")
+logged = []
+handler = logging.Handler(logging.WARNING)
+handler.emit = lambda record: logged.append(record.getMessage())
+logging.getLogger().addHandler(handler)
+for name in ("reel-approval", "community-discovery"):
+    logged.clear()
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), f"{plugins}/{name}/__init__.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    store = mod.build_store(env)
+    if want == "none":
+        assert store is None, f"{name} authorises somebody"
+        assert any("SHIFT_COMMUNITY_MANAGER_ID" in m for m in logged), f"{name} is inactive without a warning"
+        assert not any(i in m for i in ids for m in logged), f"{name} logs an id"
+    else:
+        assert store is not None and store.approver_id == int(want), f"{name} does not authorise {want}"
+PY
+plugins() {
+  [[ -f "$ROOT/hermes-bootstrap/scripts/shift-community-manager.py" ]] || { echo "skip - $1: the shared resolver is not in this tree"; return 0; }
+  check "$1: both plugins authorise $2" python3 "$WORK/plugins.py" "$ROOT/hermes-bootstrap/plugins" "$WORK/$1" "$2"
+}
 
 boot_with ssm_only 111
-check "SSM only: both names get the value" is ssm_only 111
-check "SSM only: no warning" quiet ssm_only
+check "SSM only: the new name gets the value and no alias is created" has ssm_only "$NEW=111 "
+plugins ssm_only 111
 boot_with migrate "" "$OLD=222"
-check "migration: a hand-edited $OLD is adopted" is migrate 222
-check "migration: no warning" quiet migrate
+check "migration, before SSM: the previous name stays as it is" has migrate "$OLD=222 "
+plugins migrate 222
 boot_with migrate 222
-check "migration: loading the same value in SSM changes nothing" is migrate 222
-check "migration: loading the same value does not warn" quiet migrate
-boot_with migrate 333
-check "a later change in SSM reaches both names" is migrate 333
+check "migration, same id in SSM: both names agree" has migrate "$NEW=222 $OLD=222 "
+plugins migrate 222
 boot_with migrate ""
-check "a boot without the SSM value keeps the last one" is migrate 333
+check "a boot without the SSM value keeps the last one" has migrate "$NEW=222 $OLD=222 "
+boot_with rotate 111 "$NEW=222"
+check "SSM is the source of the new name: it replaces an earlier value" has rotate "$NEW=111 "
+plugins rotate 111
 boot_with conflict 111 "$OLD=222"
-check "conflict: SSM wins under both names" is conflict 111
-check "conflict: it warns" warned conflict
+check "conflict between SSM and the previous name: both reach the resolver" has conflict "$NEW=111 $OLD=222 "
+plugins conflict none
 boot_with split "" "$NEW=111" "$OLD=222"
-check "conflict inside .env: the new name wins" is split 111
-check "conflict inside .env: it warns" warned split
-boot_with quoted "" "$OLD=\"222\" "
-check "a quoted hand-edited value is normalised" is quoted 222
-boot_with dup "" "$OLD=111" "$OLD=222"
-check "duplicate lines collapse to the last one, as dotenv reads them" is dup 222
+check "conflict inside .env: nothing is repaired" has split "$NEW=111 $OLD=222 "
+plugins split none
 boot_with badssm "@owner" "$OLD=222"
-check "a non-numeric SSM value never replaces a valid id" is badssm 222
-check "a non-numeric SSM value warns" warned badssm
-boot_with badall "" "$OLD=12 34"
-check "an invalid id is not turned into another one" test "$(ids badall)" = "$OLD=12 34 "
-check "an invalid id warns" warned badall
+check "an invalid SSM value reaches the resolver as it is" has badssm "$NEW=@owner $OLD=222 "
+plugins badssm none
+boot_with badold "" "$OLD=12 34"
+check "an invalid previous value is left as it is" has badold "$OLD=12 34 "
+plugins badold none
 boot_with none ""
-check "nothing configured: nothing is written" test -z "$(ids none)"
-check "nothing configured: no warning" quiet none
-for d in ssm_only migrate conflict split quoted dup badssm badall none; do
+check "nothing configured: nothing is written" has none ""
+plugins none none
+for d in ssm_only migrate rotate conflict split badssm badold none; do
   check "$d: the boot continues and other keys stay" bash -c "grep -qx 'boot continued' '$WORK/$d/out' && grep -qx OTHER=kept '$WORK/$d/.env' && grep -qx META_PUBLISH_ENABLED=false '$WORK/$d/.env'"
 done
 mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 check ".env stays at mode 600" test "$(mode "$WORK/conflict/.env")" = 600
-
-# The real plugins, fed with the .env that bootstrap wrote. community-discovery joins the loop once it is in the tree.
-for plugin in reel-approval community-discovery; do
-  [[ -d "$ROOT/hermes-bootstrap/plugins/$plugin" ]] || { echo "skip - $plugin is not in this tree"; continue; }
-  check "$plugin resolves the community manager from .env" python3 - "$ROOT/hermes-bootstrap/plugins/$plugin/__init__.py" "$WORK/conflict/.env" "$WORK" <<'PY'
-import importlib.util, sys
-path, env_file, work = sys.argv[1:]
-spec = importlib.util.spec_from_file_location("plugin", path)
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
-env = dict(line.rstrip("\n").split("=", 1) for line in open(env_file) if "=" in line)
-env.update(SHIFT_DATA_DIR=work + "/data", SHIFT_SOCIAL_STATE_DIR=work + "/state")
-store = mod.build_store(env)
-owner = getattr(store, "approver_id", None) or getattr(store, "owner_id", None)
-sys.exit(0 if store is not None and int(owner) == 111 else f"resolved {owner!r}")
-PY
-done
 
 echo
 if (( failures )); then echo "$failures check(s) failed" >&2; exit 1; fi

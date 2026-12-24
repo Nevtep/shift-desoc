@@ -61,12 +61,13 @@ issued the token) use the same path and end in the 0600 `/opt/data/.meta-app.env
 Hermes does not load. See `docs/instagram-meta.md`.
 
 `SHIFT_COMMUNITY_MANAGER_ID` (numeric Telegram id of the community manager, not a secret) uses
-the same path and replaces the hand-edited `SHIFT_REEL_APPROVER_ID`. On each boot bootstrap
-picks one id (SSM first, then the new name in `/opt/data/.env`, then the old one) and writes it
-to that file under both names, so every reader sees the same person. Before the variable is in
-SSM, the id already on the server is adopted, so nothing has to be edited by hand. Load the same
-id first; changing the person is a separate `put-secrets.sh` and `update.sh`. To check without
-printing other keys:
+the same path and replaces the hand-edited `SHIFT_REEL_APPROVER_ID`. Bootstrap copies it to
+`/opt/data/.env` as it is and never touches the old line. The shared resolver
+(`hermes-bootstrap/scripts/shift-community-manager.py`) decides: the old name counts only while
+the new one is not set; if both are set and differ, or the new one is not a plain number, nobody
+is authorised and the editorial plugins stay inactive with a warning, while Hermes keeps running.
+So load the id that is on the server today. To change the person later, remove the old line
+first. To check without printing other keys:
 `docker exec -u hermes shift-hermes grep -E '^SHIFT_(COMMUNITY_MANAGER|REEL_APPROVER)_ID=' /opt/data/.env`.
 
 ## Engram memory
