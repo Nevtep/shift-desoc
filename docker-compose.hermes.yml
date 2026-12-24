@@ -104,6 +104,13 @@ services:
       # Telegram id of the community manager. bootstrap.sh writes it to $HERMES_HOME/.env, the only copy the gateway and its
       # plugins read.
       SHIFT_COMMUNITY_MANAGER_ID: ${SHIFT_COMMUNITY_MANAGER_ID:-}
+      # Gemini TTS (docs/gemini-tts-config.md). bootstrap.sh writes GEMINI_* to the 0600 $HERMES_HOME/.env.gemini-tts, which
+      # Hermes does not load, and the two selectors to $HERMES_HOME/.env.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_TTS_MODEL: ${GEMINI_TTS_MODEL:-gemini-3.8-flash-tts}
+      GEMINI_TTS_VOICE_ID: ${GEMINI_TTS_VOICE_ID:-}
+      MYCELIA_REELS_TTS_PROVIDER: ${MYCELIA_REELS_TTS_PROVIDER:-qwen3}
+      MYCELIA_TELEGRAM_TTS_PROVIDER: ${MYCELIA_TELEGRAM_TTS_PROVIDER:-zonos3}
 
     volumes:
       - hermes_data:/opt/data

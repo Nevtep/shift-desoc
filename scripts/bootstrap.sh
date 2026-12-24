@@ -138,6 +138,27 @@ write_secret TELEGRAM_HOME_CHANNEL "${TELEGRAM_HOME_CHANNEL:-}"
 # valid and whether it contradicts the previous name, SHIFT_REEL_APPROVER_ID; repairing either here would hide the problem.
 write_secret SHIFT_COMMUNITY_MANAGER_ID "${SHIFT_COMMUNITY_MANAGER_ID:-}"
 
+# >>> gemini-tts (contract: docs/gemini-tts-config.md)
+# Only the speech adapter reads this file. In .env the key would reach Hermes, which can also use it as a chat provider.
+if [[ -n "${GEMINI_API_KEY:-}" ]]; then
+  write_secret GEMINI_API_KEY "$GEMINI_API_KEY" "$HERMES_HOME/.env.gemini-tts"
+  write_secret GEMINI_TTS_MODEL "${GEMINI_TTS_MODEL:-}" "$HERMES_HOME/.env.gemini-tts"
+  write_secret GEMINI_TTS_VOICE_ID "${GEMINI_TTS_VOICE_ID:-}" "$HERMES_HOME/.env.gemini-tts"
+fi
+unset GEMINI_API_KEY  # the hermes commands below must not inherit it
+# write_tts_provider KEY VALUE CURRENT: a value other than CURRENT or gemini keeps CURRENT. Voice never blocks a boot.
+write_tts_provider() {
+  local key="$1" value="${2:-$3}" current="$3"
+  if [[ "$value" != "$current" && "$value" != gemini ]]; then
+    echo "WARN: $key is not '$current' or 'gemini'; keeping '$current'" >&2
+    value="$current"
+  fi
+  write_secret "$key" "$value"
+}
+write_tts_provider MYCELIA_REELS_TTS_PROVIDER "${MYCELIA_REELS_TTS_PROVIDER:-}" qwen3
+write_tts_provider MYCELIA_TELEGRAM_TTS_PROVIDER "${MYCELIA_TELEGRAM_TTS_PROVIDER:-}" zonos3
+# <<< gemini-tts
+
 # One-time migration: terminal sessions used to run with HOME=/opt/data/home
 # (terminal.home_mode: profile), so Engram memories the agent saved there are
 # merged into the main store at /opt/data/.engram; the old store is kept
