@@ -70,6 +70,11 @@ So load the id that is on the server today. To change the person later, remove t
 first. To check without printing other keys:
 `docker exec -u hermes shift-hermes grep -E '^SHIFT_(COMMUNITY_MANAGER|REEL_APPROVER)_ID=' /opt/data/.env`.
 
+`GEMINI_API_KEY`, `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE_ID`, `MYCELIA_REELS_TTS_PROVIDER` and
+`MYCELIA_TELEGRAM_TTS_PROVIDER` use the same path. The three `GEMINI_*` values end in the 0600
+`/opt/data/.env.gemini-tts`, which Hermes does not load; the selectors end in `/opt/data/.env`.
+Contract, activation and rollback: `docs/gemini-tts-config.md`.
+
 ## Engram memory
 
 Hermes owns its memory store (`/opt/data/.engram`, on the `hermes_data` volume)

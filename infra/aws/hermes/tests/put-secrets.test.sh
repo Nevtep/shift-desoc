@@ -78,6 +78,15 @@ printf 'SHIFT_COMMUNITY_MANAGER_ID=111\nSHIFT_REEL_APPROVER_ID=222\n' > "$ENVF";
 check "the community manager id is uploaded" test "$(stored SHIFT_COMMUNITY_MANAGER_ID)" = 111
 check "the previous name is never uploaded, so SSM holds one value" test -z "$(stored SHIFT_REEL_APPROVER_ID)"
 check "skipping the previous name is reported" grep -q 'skipped .*SHIFT_REEL_APPROVER_ID' "$WORK/cm.out"
+# Gemini TTS (SHI-402): the five keys are uploaded; only the model and the selectors may be shown.
+gemini_env() { printf 'GEMINI_API_KEY=META-SENTINEL-gemkey\nGEMINI_TTS_MODEL=gemini-3.8-flash-tts\nGEMINI_TTS_VOICE_ID=META-SENTINEL-voice\nGEMINI_OTHER=x\nMYCELIA_OTHER=x\nMYCELIA_REELS_TTS_PROVIDER=%s\nMYCELIA_TELEGRAM_TTS_PROVIDER=zonos3\n' "$1" > "$ENVF"; }
+gemini_env qwen3; run "$WORK/gem.out"
+check "the Gemini key, model and voice id are stored exactly" test "$(stored GEMINI_API_KEY)|$(stored GEMINI_TTS_MODEL)|$(stored GEMINI_TTS_VOICE_ID)" = "META-SENTINEL-gemkey|gemini-3.8-flash-tts|META-SENTINEL-voice"
+check "both selectors are stored" test "$(stored MYCELIA_REELS_TTS_PROVIDER)|$(stored MYCELIA_TELEGRAM_TTS_PROVIDER)" = "qwen3|zonos3"
+check "unlisted GEMINI_ and MYCELIA_ keys are never uploaded" test -z "$(stored GEMINI_OTHER)$(stored MYCELIA_OTHER)"
+gemini_env gemini; run "$WORK/gem2.out" --dry-run
+check "the dry run shows the selector change" grep -q 'would update MYCELIA_REELS_TTS_PROVIDER (qwen3 -> gemini)' "$WORK/gem2.out"
+check "the Gemini key and the voice id are never printed" no_secret_in "$WORK/gem.out" "$WORK/gem2.out"
 write_env "$TOKEN"
 
 echo '{"Parameters":[]}' > "$WORK/state/current.json"
