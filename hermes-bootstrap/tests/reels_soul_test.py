@@ -231,5 +231,48 @@ class RunWithGeminiNarrationTest(unittest.TestCase):
         self.assertFalse(report["checks"]["duration"]["ok"])
 
 
+class NarrateWithGeminiApiTest(unittest.TestCase):
+    """The reels channel with MYCELIA_REELS_TTS_PROVIDER=gemini: the voice gets the tagged script, the reel gets the clean one."""
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(prefix="soul-")); self.addCleanup(__import__("shutil").rmtree, self.d, True)
+        self.spec = json.loads(json.dumps(SPEC))
+        self.spec["narration"]["intro"] = "Tres personas abren un taller. <short pause> ¿Cómo repartirías lo que ganan?"
+        self.spec["voice_style"] = "curious, warm, like telling a friend a story"
+        self.words = words_for(nar.full_text(self.spec))
+
+    def run_it(self, synth):
+        return nar.narrate_gemini(self.spec, self.d / "out", synth, state_path=self.d / "s.json", recognise_words=lambda p: self.words)
+
+    def fake(self, seen):
+        def synth(text, out, style):
+            seen.update(text=text, style=style)
+            make_wav(out, 12.0)
+            return {"provider": "gemini", "origin": "api", "model": "gemini-3.8-flash-tts", "voice_label": "Mycelia Soul", "audio_s": 12.0}
+        return synth
+
+    def test_the_voice_gets_tags_and_style_and_the_reel_does_not(self):
+        seen = {}
+        r = self.run_it(self.fake(seen))
+        self.assertEqual(r["status"], "ok", r)
+        self.assertIn("<short pause>", seen["text"])
+        self.assertEqual(seen["style"], "curious, warm, like telling a friend a story")
+        self.assertNotIn("<", (self.d / "out" / "subtitles.srt").read_text())
+        self.assertEqual((r["provider"], r["origin"]), ("gemini", "api"))
+
+    def test_a_synthesis_error_is_needs_human_and_never_another_voice(self):
+        def broken(text, out, style):
+            raise RuntimeError("quota")
+        r = self.run_it(broken)
+        self.assertEqual(r["status"], "needs_human")
+        self.assertFalse((self.d / "out" / "narration.wav").exists())
+
+    def test_a_synthesiser_that_claims_another_provider_is_refused(self):
+        def other(text, out, style):
+            make_wav(out, 12.0)
+            return {"provider": "qwen3", "origin": "api", "model": "gemini-3.8-flash-tts", "voice_label": "x"}
+        self.assertEqual(self.run_it(other)["status"], "needs_human")
+
+
 if __name__ == "__main__":
     unittest.main()

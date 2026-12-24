@@ -338,6 +338,39 @@ def narrate_wav(spec, out_dir, source_wav, provenance, state_path=None, recognis
     return payload
 
 
+def tagged_text(spec):
+    """What the voice receives: the script with its inline tags. The reel itself only ever sees full_text()."""
+    return " ".join(p["text"].strip() for p in script_parts(spec))
+
+
+def narrate_gemini(spec, out_dir, synthesize, state_path=None, recognise_words=None):
+    """Reels channel with Gemini selected: synthesise the tagged script, then follow the same path as a delivered WAV.
+    A failure is needs_human; there is no fallback voice."""
+    import tempfile
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="gemini-take-", dir=str(out_dir)) as tmp:
+        take = Path(tmp) / "take.wav"
+        try:
+            result = synthesize(tagged_text(spec), take, spec.get("voice_style", ""))
+            if result.get("provider") != "gemini":
+                raise NarrationError(f"provider {result.get('provider')!r} is not 'gemini'; this channel never mixes voices")
+            prov = gemini_provenance(result.get("origin"), result.get("model"), result.get("voice_label"))
+        except Exception as error:
+            payload = {"slug": spec.get("slug"), "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "status": "needs_human", "error": str(error)}
+            (out_dir / "narration.wav").unlink(missing_ok=True)
+            _write_state(state_path, payload)
+            (out_dir / "narration.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+            return payload
+        payload = narrate_wav(spec, out_dir, take, prov, state_path=state_path, recognise_words=recognise_words)
+    if payload.get("status") == "ok":
+        for k in ("latency_s", "attempts", "chars", "usage"):
+            if k in result:
+                payload[k] = result[k]
+        (out_dir / "narration.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    return payload
+
+
 def _heard_matches(text, heard, floor=0.6):
     """A coarse guard: most of the script words must be in what was heard (the QC does the exact transcript check)."""
     a = [_norm(w) for w in text.split() if _norm(w)]

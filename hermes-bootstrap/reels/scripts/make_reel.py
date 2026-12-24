@@ -13,7 +13,8 @@ import argparse, glob, json, os, re, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import narration  # noqa: E402  (voz, tiempos, subtitulos y mezcla)
+import narration
+import gemini_tts  # noqa: E402  (voz, tiempos, subtitulos y mezcla)
 import logo_check  # noqa: E402  (el cierre debe mostrar el logo oficial)
 import reels_env  # noqa: E402  (todas las rutas fuera de git, en un solo lugar)
 FPS = 30
@@ -301,6 +302,10 @@ def main():
             except narration.NarrationError as e:
                 die('needs_human: ' + str(e))
             narr = narration.narrate_wav(spec, out, a.narration_wav, prov, state_path=os.path.join(out, 'state.json'))
+        elif gemini_tts.reels_provider() == 'gemini':
+            def synth(text, wav, style):
+                return gemini_tts.synthesize(text, wav, gemini_tts.load_config(), style)
+            narr = narration.narrate_gemini(spec, out, synth, state_path=os.path.join(out, 'state.json'))
         else:
             narr = narration.narrate(spec, out, state_path=os.path.join(out, 'state.json'))
         if narr['status'] != 'ok':
