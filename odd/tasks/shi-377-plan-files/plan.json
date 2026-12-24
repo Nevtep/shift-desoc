@@ -1,42 +1,34 @@
 {
-  "plan": "synthetic-fixture",
-  "note": "Fixture with the shape of the real plan.json. The real plan, targets and hashes stay in private server storage.",
+  "note": "Synthetic fixture with the shape of plan.json. Hashes and the plan id are placeholders; the real plan, targets and hashes stay in private server storage.",
+  "plan_id": "<first 16 hex of sha256 over the canonical JSON of this plan without plan_id>",
   "base_sha256": {
-    "MEMORY.md": "3c90ebbad1438141cc4802427ec781b0b0db73489f8998c9ef7794acfebe508b",
-    "USER.md": "4cfecbae43d24116a142a09a332a0d1d84c525e5b7e271e375a6eee7e6616da9"
+    "MEMORY.md": "<sha256 of the live MEMORY.md the plan was written against>",
+    "USER.md": "<sha256 of the live USER.md the plan was written against>"
+  },
+  "targets": {
+    "MEMORY.md": "MEMORY.target.md",
+    "USER.md": "USER.target.md"
   },
   "target_sha256": {
-    "MEMORY.target.md": "b499d55629f273e5e247b602dfd3ccbd2158d3ef9e5104f683b2ea4824278d0d",
-    "USER.target.md": "5e55a9ba8534bca722d067f38adee3f279b8b17432a221d3b5d17924e9fe8896"
-  },
-  "target_chars": {
-    "MEMORY.target.md": 729,
-    "USER.target.md": 411
+    "MEMORY.md": "<sha256 of MEMORY.target.md>",
+    "USER.md": "<sha256 of USER.target.md>"
   },
   "limits": {
     "MEMORY.md": 4000,
     "USER.md": 1375
   },
-  "entries": {
-    "MEMORY.md": 5,
-    "USER.md": 3
+  "max_percent": {
+    "MEMORY.md": 60,
+    "USER.md": 80
   },
   "supersedes_pending": [
-    "fixture-01",
-    "fixture-02",
-    "fixture-03",
-    "fixture-04",
-    "fixture-05",
-    "fixture-06",
-    "fixture-07",
-    "fixture-08",
-    "fixture-09",
-    "fixture-10",
-    "fixture-11",
-    "fixture-12",
-    "fixture-13",
-    "fixture-14",
-    "fixture-15"
+    "00000001",
+    "00000002",
+    "00000003"
   ],
-  "plan_id": "fixture-0000"
+  "archive_engram_files": [
+    "MEMORY.md"
+  ],
+  "engram_project": "synthetic-project",
+  "date": "2026-12-24"
 }
