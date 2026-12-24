@@ -101,6 +101,9 @@ services:
       META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}
       META_APP_ID: ${META_APP_ID:-}
       META_APP_SECRET: ${META_APP_SECRET:-}
+      # Telegram id of the community manager. bootstrap.sh writes it to $HERMES_HOME/.env, the only copy the gateway and its
+      # plugins read.
+      SHIFT_COMMUNITY_MANAGER_ID: ${SHIFT_COMMUNITY_MANAGER_ID:-}
 
     volumes:
       - hermes_data:/opt/data

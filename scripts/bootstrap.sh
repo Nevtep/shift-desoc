@@ -134,6 +134,10 @@ write_secret TELEGRAM_BOT_TOKEN "${TELEGRAM_BOT_TOKEN:-}"
 write_secret TELEGRAM_ALLOWED_USERS "${TELEGRAM_ALLOWED_USERS:-}"
 write_secret TELEGRAM_HOME_CHANNEL "${TELEGRAM_HOME_CHANNEL:-}"
 
+# The community manager's Telegram id, copied as it is. The shared resolver (shift-community-manager.py) decides whether it is
+# valid and whether it contradicts the previous name, SHIFT_REEL_APPROVER_ID; repairing either here would hide the problem.
+write_secret SHIFT_COMMUNITY_MANAGER_ID "${SHIFT_COMMUNITY_MANAGER_ID:-}"
+
 # One-time migration: terminal sessions used to run with HOME=/opt/data/home
 # (terminal.home_mode: profile), so Engram memories the agent saved there are
 # merged into the main store at /opt/data/.engram; the old store is kept

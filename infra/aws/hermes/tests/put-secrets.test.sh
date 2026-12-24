@@ -74,6 +74,12 @@ check "rotation output never prints either value" no_secret_in "$WORK/old.out" "
 run "$WORK/rot2.out"
 check "a real rotation stores the new value" test "$(stored META_ACCESS_TOKEN)" = "$TOKEN"
 
+printf 'SHIFT_COMMUNITY_MANAGER_ID=111\nSHIFT_REEL_APPROVER_ID=222\n' > "$ENVF"; run "$WORK/cm.out"
+check "the community manager id is uploaded" test "$(stored SHIFT_COMMUNITY_MANAGER_ID)" = 111
+check "the previous name is never uploaded, so SSM holds one value" test -z "$(stored SHIFT_REEL_APPROVER_ID)"
+check "skipping the previous name is reported" grep -q 'skipped .*SHIFT_REEL_APPROVER_ID' "$WORK/cm.out"
+write_env "$TOKEN"
+
 echo '{"Parameters":[]}' > "$WORK/state/current.json"
 STUB_FAIL_PUT=1 run "$WORK/fail.out"
 check "a failing put exits non-zero" grep -q '^exit=' "$WORK/fail.out"

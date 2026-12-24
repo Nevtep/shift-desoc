@@ -70,12 +70,11 @@ The numbered runbook below is the exact procedure. Nothing in it runs from this 
 
 ## Runbook 1. Enable (after the image rebuild)
 
-Who: the owner or Claudio. Not the agent. Where the values live, from `scripts/bootstrap.sh`: `/opt/data/.env` (0600) is on the persistent data volume; `bootstrap.sh` only touches the keys it is given by Compose (`write_secret` deletes that one `KEY=` line and appends the new one) and never truncates the file, and `update.sh` renders the host's `.env.hermes` from SSM, a different file. So a line added by hand to `/opt/data/.env` survives a reboot and an `update.sh`. Neither `SHIFT_COMMUNITY_MANAGER_ID` (nor its old name) nor `META_PUBLISH_ENABLED` is in `bootstrap.sh`, `docker-compose.hermes.yml` or SSM today. Whether they should stay as hand-edited lines on the volume or move to Compose `environment` / the SSM path (so that they are versioned and survive a lost volume) is an owner / Claudio decision, to confirm; this runbook uses the volume file because it is the one the code already reads (`shift-instagram-publish.py` falls back to `/opt/data/.env` for `SHIFT_COMMUNITY_MANAGER_ID`).
+Who: the owner or Claudio. Not the agent. Where the values live, from `scripts/bootstrap.sh`: `/opt/data/.env` (0600) is on the persistent data volume; `bootstrap.sh` only touches the keys it is given by Compose (`write_secret` deletes that one `KEY=` line and appends the new one) and never truncates the file, and `update.sh` renders the host's `.env.hermes` from SSM, a different file. So a line added by hand to `/opt/data/.env` survives a reboot and an `update.sh`. `SHIFT_COMMUNITY_MANAGER_ID` comes from SSM (`infra/aws/hermes/README.md`): `bootstrap.sh` copies it to `/opt/data/.env` as it is, so a hand-edited value of that name is replaced by the one in SSM. Its old name and `META_PUBLISH_ENABLED` are not in `bootstrap.sh`, `docker-compose.hermes.yml` or SSM: they stay hand-edited lines on the volume.
 
 1. Rebuild and restart the stack the way Claudio already does for the image rebuild (`infra/aws/hermes/update.sh`, which pulls, re-renders `.env.hermes` and restarts the stack). That boot installs the `reel-approval` plugin and enables it. There is no other restart command in this repository docs; Claudio restarts the stack as in the image rebuild.
-2. Add the owner's numeric Telegram id (not a secret) to `/opt/data/.env`, no quotes, one line:
+2. Set the owner's numeric Telegram id (not a secret) as `SHIFT_COMMUNITY_MANAGER_ID` in the local `.env.hermes` and run `infra/aws/hermes/put-secrets.sh --dry-run`, then `put-secrets.sh`. Add the publish flag to `/opt/data/.env`:
    ```
-   SHIFT_COMMUNITY_MANAGER_ID=8333518753
    META_PUBLISH_ENABLED=false
    ```
    Write `META_PUBLISH_ENABLED=false` explicitly so the state is visible; the code treats anything other than the exact string `true` as off. Do not put a token in that command line or in a chat.
