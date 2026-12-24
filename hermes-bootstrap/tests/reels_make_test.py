@@ -93,6 +93,11 @@ class RenderPlanTest(unittest.TestCase):
         self.assertIn("needs_human", src)
         self.assertIn("narration.mix", src)
 
+    def test_reels_choose_gemini_with_the_reels_selector_and_never_the_telegram_one(self):
+        src = (REELS / "scripts" / "make_reel.py").read_text()
+        self.assertIn("gemini_tts.reels_provider() == 'gemini'", src)
+        self.assertNotIn("telegram_provider", src)
+
     def test_needs_human_blocks_the_render(self):
         src = (REELS / "scripts" / "make_reel.py").read_text()
         self.assertRegex(src, r"needs_human[\s\S]{0,300}(sys\.exit|die)\(")

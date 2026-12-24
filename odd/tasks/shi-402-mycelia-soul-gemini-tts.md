@@ -42,6 +42,7 @@ Activating Gemini in production, changing infrastructure, secrets or the publish
 ## Measurement plan (T7)
 `gemini_tts.synthesize` returns `latency_s`, `attempts`, `chars` and Google's `usage`, never the text. The numbers are recorded per channel in `/opt/data/voices/state/` by the caller once Gemini is selected. Nothing was measured against the real API: no key is loaded, and Gemini is not active.
 - Latency: p50 and p95 per channel. Telegram must fit in the command's time budget (85 s with the Piper fallback inside Hermes' own timeout).
+- Worst case: the adapter waits up to 90 s per attempt and makes up to 3 attempts, which is longer than the 85 s budget of the Telegram command. Hermes' own timeout then ends the command and the reply goes out without audio. Before Telegram is switched to Gemini, set a per-attempt timeout that fits the budget (about 25 s) from the measured p95; this is a condition of the owner's activation, not of this PR.
 - Quota and consumption: tokens by modality from `usage`; the quota is read in Google AI Studio, not guessed.
 - Recovery: the retry count, the share of Piper fallbacks, and the incident log lines `provider=gemini`.
 - Decision rule for Telegram: stay on ZONOS3 until a week of measured latency and consumption is reviewed by the owner.
@@ -61,4 +62,5 @@ bash hermes-bootstrap/tests/gemini-tts-wiring.test.sh
 - 2026-12-24. Official docs read: `gemini-3.8-flash-tts` is served by the Interactions API (`POST /v1beta/interactions`), not `generateContent`; the SDK default API version `v1` returns 404, so `v1beta` is pinned in the URL. Google advises against long style blocks: the persona belongs in Voice design.
 - 2026-12-24. The delivered WAV is 24 kHz mono PCM, 52.25 s; the local recogniser matches the script except small recognition errors.
 - 2026-12-24. T1 to T3 committed with tests written first (red before green). Risk: medium (quality gate and voice command); nothing is activated.
+- 2026-12-24. Independent audit of a816a38e: mergeable, 0 Blocking, 2 Medium (test gaps on the retry set, the back-off and the reels selector), closed with 3 tests; 13 mutations, 10 caught before and the 3 survivors now caught.
 - 2026-12-24. The Taller de tres preview is blocked until Claudio prepares the isolated runtime (`reels_env.py sync` is refused by the owner gate; evidence in SHI-403). The original reel and its approval are untouched.

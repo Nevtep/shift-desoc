@@ -13,8 +13,8 @@ import argparse, glob, json, os, re, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import narration
-import gemini_tts  # noqa: E402  (voz, tiempos, subtitulos y mezcla)
+import narration  # noqa: E402  (voz, tiempos, subtitulos y mezcla)
+import gemini_tts  # noqa: E402
 import logo_check  # noqa: E402  (el cierre debe mostrar el logo oficial)
 import reels_env  # noqa: E402  (todas las rutas fuera de git, en un solo lugar)
 FPS = 30

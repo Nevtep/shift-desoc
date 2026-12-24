@@ -167,6 +167,43 @@ class SynthesizeTest(Case):
         self.assertNotIn("Hola", json.dumps(r))
 
 
+class RetryPolicyTest(Case):
+    """S6: which HTTP answers are retried, and the real back-off (1 s then 2 s)."""
+
+    def http_error(self, code):
+        import urllib.error
+        def opener(req, timeout=None):
+            raise urllib.error.HTTPError(g.URL, code, "x", {}, None)
+        return opener
+
+    def classify(self, code):
+        from unittest import mock
+        with mock.patch.object(g.urllib.request, "urlopen", self.http_error(code)):
+            try:
+                g.http_transport(g.URL, {"x-goog-api-key": KEY}, {}, 1)
+            except g.Transient:
+                return "transient"
+            except g.GeminiTtsError as e:
+                self.assertNotIn(KEY, str(e))
+                return "permanent"
+
+    def test_rate_limit_timeout_and_server_errors_are_transient(self):
+        for code in (408, 429, 500, 502, 503, 504):
+            self.assertEqual(self.classify(code), "transient", code)
+
+    def test_other_client_errors_are_permanent(self):
+        for code in (400, 401, 403, 404):
+            self.assertEqual(self.classify(code), "permanent", code)
+
+    def test_the_back_off_is_one_then_two_seconds(self):
+        waits = []
+        def always(*a):
+            raise g.Transient("503")
+        with self.assertRaises(g.GeminiTtsError):
+            g.synthesize("Hola.", self.out, g.load_config(env_file(self.d)), transport=always, retries=2, sleep=waits.append)
+        self.assertEqual(waits, [1, 2])
+
+
 class SelectorTest(Case):
     def test_reels_selector(self):
         for val, want in (("gemini", "gemini"), ("qwen3", "qwen3"), ("", "qwen3"), ("x", "qwen3"), (None, "qwen3")):
