@@ -60,6 +60,15 @@ writes it to the 0600 `/opt/data/.env`. `META_APP_ID` and `META_APP_SECRET` (the
 issued the token) use the same path and end in the 0600 `/opt/data/.meta-app.env`, which
 Hermes does not load. See `docs/instagram-meta.md`.
 
+`SHIFT_COMMUNITY_MANAGER_ID` (numeric Telegram id of the community manager, not a secret) uses
+the same path and replaces the hand-edited `SHIFT_REEL_APPROVER_ID`. On each boot bootstrap
+picks one id (SSM first, then the new name in `/opt/data/.env`, then the old one) and writes it
+to that file under both names, so every reader sees the same person. Before the variable is in
+SSM, the id already on the server is adopted, so nothing has to be edited by hand. Load the same
+id first; changing the person is a separate `put-secrets.sh` and `update.sh`. To check without
+printing other keys:
+`docker exec -u hermes shift-hermes grep -E '^SHIFT_(COMMUNITY_MANAGER|REEL_APPROVER)_ID=' /opt/data/.env`.
+
 ## Engram memory
 
 Hermes owns its memory store (`/opt/data/.engram`, on the `hermes_data` volume)
