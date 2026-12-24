@@ -32,13 +32,15 @@ Priority: Spanish-speaking Latin America, first Argentina and El Salvador, with 
    - possible collaborators;
    - opportunities to explain how Shift could help (only what the contracts and the Manager really do; check `shift-protocol-capabilities`);
    - content ideas born from real needs.
-4. Output of the week: **five relevant accounts** and **two concrete collaboration proposals**, when suitable candidates exist. Fewer is correct if there are fewer; never pad or invent.
-5. Update the registry and do not repeat a recommendation already made. A candidate seen before can reappear only with a new fact, marked "update".
-6. Send the result to the owner on Telegram (deliver origin) and hand content ideas to the next editorial planning.
+4. Output of the week: **up to five recommendations of quality**, fewer when fewer fit; never pad or invent. Prefer real, active communities with concrete needs of coordination, governance or value distribution (cooperatives, mutuals, ecovillages, participatory-governance groups, collaborative economy, social-impact collectives, DAOs). Do not limit the search to crypto.
+5. Before proposing, run `python3 /opt/shift-hermes/bootstrap/scripts/shift-community-discovery.py known` (what was already recommended and its status) and the same script with `weights` (what the owner's decisions taught). Do not repeat a recommendation; a candidate seen before can come back only with a new fact in `update_fact`.
+6. Write the candidates to a temporary JSON list and run the same script with `propose --file <list>`. Each one needs: `name`, `url` (direct profile, plain https), `description` (short), `why` (concrete affinity with Shift), `collaboration` (potential, specific), `suggestion` (a personalised way to approach them, for the owner to do), `source` (https page you read), `topic`, `kind` (cooperative, mutual, ecovillage, community, collective, dao, network, ngo, foundation, company, other) and `fit` (0 to 1, your honest estimate). The script rejects the invalid ones, keeps at most five, and queues each card for the owner.
+7. Do not post the cards yourself. The `community-discovery` plugin delivers them to the owner on Telegram with the buttons **Guardar** and **Descartar**, records his decision and his optional reason (his reply to the confirmation), and raises or lowers the weight of that topic and kind for the next run. Your final message is one line: how many were queued, and how many were rejected and why.
+8. Hand content ideas to the next editorial planning.
 
 ## Registry (`registry.json`)
 
-`{"accounts": {"<handle-or-url>": {"first_seen": date, "why": text, "source": url, "status": "recommended|contacted_by_owner|discarded"}}, "topics": [...], "ideas": [...]}`. Written atomically; the file is the only memory of past recommendations.
+Owned by `shift-community-discovery.py`; the skill's shape is kept: `{"accounts": {"<host/path>": {"first_seen": date, "why": text, "source": url, "status": "recommended|saved|discarded|contacted_by_owner"}}, "topics": [...], "ideas": [...]}` plus `weights`, `decisions` and a delivery outbox. Written atomically under a lock; the file is the only memory of past recommendations. Never edit it by hand and never write a parallel store.
 
 ## Proposal format
 
