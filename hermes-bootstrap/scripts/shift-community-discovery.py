@@ -32,6 +32,7 @@ WEIGHT_STEP = 0.25            # how much one unit of learned weight moves a cand
 REASON_MAX = 500
 MAX_ATTEMPTS = 8
 KINDS = ("cooperative", "mutual", "ecovillage", "community", "collective", "dao", "network", "ngo", "foundation", "company", "other")
+URL_MAX = 300
 FIELD_MAX = {"name": 120, "description": 600, "why": 600, "collaboration": 600, "suggestion": 600, "update_fact": 400}
 REQUIRED = ("name", "url", "description", "why", "collaboration", "suggestion", "source", "topic", "kind", "fit")
 URL_RE = re.compile(r"https://([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::[0-9]{1,5})?)(/[^?#\s]*)?(?:\?[^#\s]*)?(?:#\S*)?", re.ASCII)
@@ -46,6 +47,13 @@ def normalize_url(url):
     host = m.group(1).lower()
     host = host[4:] if host.startswith("www.") else host
     return host + (m.group(2) or "").rstrip("/")
+
+
+def canon_key(key):
+    """The registry key of an account as `propose` would write it. Older entries use the skill's raw `https://www.host/path/` or a
+    bare handle; both must map onto the same account so a seen account never comes back as new."""
+    s = str(key).strip()
+    return normalize_url(s if s.startswith("https://") else "https://" + s) or s
 
 
 def _clean_topic(value):
@@ -63,6 +71,8 @@ def validate(c):
         v = c.get(k)
         if v is not None and (not isinstance(v, str) or len(v.strip()) > limit):
             return f"{k}_too_long_or_not_text"
+    if len(c["url"].strip()) > URL_MAX or len(c["source"].strip()) > URL_MAX:
+        return "url_or_source_too_long"
     if normalize_url(c["url"]) is None:
         return "url_must_be_plain_https"
     if normalize_url(c["source"]) is None:
@@ -101,6 +111,8 @@ class Registry:
         if not isinstance(d, dict):
             raise ValueError("registry.json is not a JSON object; refusing to overwrite it")
         d.setdefault("accounts", {})
+        if not isinstance(d["accounts"], dict):
+            raise ValueError("registry.json accounts is not an object; refusing to overwrite it")
         d.setdefault("topics", [])
         d.setdefault("ideas", [])
         d.setdefault("weights", {"topic": {}, "kind": {}})
@@ -156,6 +168,10 @@ class Registry:
         rejected, ready, seen = [], [], set()
         with self._locked():
             d = self._read()
+            canon = {}
+            for k, a in d["accounts"].items():
+                if isinstance(a, dict):
+                    canon.setdefault(canon_key(k), k)
             for c in candidates:
                 name = c.get("name") if isinstance(c, dict) else None
                 why = validate(c)
@@ -163,9 +179,10 @@ class Registry:
                 if why is None and key in seen:
                     why = "duplicate_in_batch"
                 if why is None:
-                    old, fact = d["accounts"].get(key), (c.get("update_fact") or "").strip()
+                    real = canon.get(key)
+                    old, fact = (d["accounts"][real] if real else None), (c.get("update_fact") or "").strip()
                     if old and not fact:
-                        why = "discarded_without_new_fact" if old["status"] == "discarded" else "already_recommended"
+                        why = "discarded_without_new_fact" if old.get("status") == "discarded" else "already_recommended"
                 if why:
                     rejected.append({"name": name, "reason": why})
                     continue
@@ -176,9 +193,16 @@ class Registry:
             today = self._today()
             for _, key, c in chosen:
                 fact = (c.get("update_fact") or "").strip()
-                old = d["accounts"].get(key)
+                real = canon.get(key)
+                old = d["accounts"][real] if real else None
                 if old:
-                    saved = old["status"] in ("saved", "contacted_by_owner")
+                    saved = old.get("status") in ("saved", "contacted_by_owner")
+                    if "id" not in old:      # an entry written by the skill before this store existed
+                        old["id"] = d["next_account_id"]
+                        d["next_account_id"] += 1
+                    for k, v in (("name", c["name"].strip()), ("url", c["url"].strip()), ("topic", _clean_topic(c["topic"])), ("kind", c["kind"]),
+                                 ("first_seen", today)):
+                        old.setdefault(k, v)
                     old.update(description=c["description"].strip(), why=c["why"].strip(), collaboration=c["collaboration"].strip(),
                                suggestion=c["suggestion"].strip(), source=c["source"].strip(), fit=round(float(c["fit"]), 3), last_seen=today)
                     if not saved:
@@ -214,12 +238,12 @@ class Registry:
         action, aid = ("saved" if m.group(1) == "s" else "discarded"), int(m.group(2))
         with self._locked():
             d = self._read()
-            key = next((k for k, a in d["accounts"].items() if a["id"] == aid), None)
+            key = next((k for k, a in d["accounts"].items() if isinstance(a, dict) and a.get("id") == aid), None)
             if key is None:
                 return {"answer": "No encontré esa recomendación."}
             a = d["accounts"][key]
-            if a["status"] != "recommended":
-                return {"answer": {"saved": "Ya la guardaste.", "discarded": "Ya la descartaste."}.get(a["status"], "Ya la decidiste."), "account_id": aid}
+            if a.get("status") != "recommended":
+                return {"answer": {"saved": "Ya la guardaste.", "discarded": "Ya la descartaste."}.get(a.get("status"), "Ya la decidiste."), "account_id": aid}
             delta = 1 if action == "saved" else -1
             for group, value in (("topic", a["topic"]), ("kind", a["kind"])):
                 w = d["weights"].setdefault(group, {})
@@ -286,7 +310,8 @@ class Registry:
     def known(self):
         with self._locked():
             d = self._read()
-        return [{"url": a.get("url", k), "name": a.get("name"), "status": a.get("status"), "first_seen": a.get("first_seen")} for k, a in d["accounts"].items()]
+        return [{"url": a.get("url", k), "name": a.get("name"), "status": a.get("status"), "first_seen": a.get("first_seen")}
+                for k, a in d["accounts"].items() if isinstance(a, dict)]
 
 
 def _registry(environ=os.environ):

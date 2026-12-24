@@ -411,6 +411,108 @@ class PluginTest(Base):
         self.assertEqual(s.path, Path(self.tmp.name) / "growth" / "registry.json")
 
 
+class LegacyAndLimitsTest(Base):
+    """Registry entries written by the skill before this store existed, and the limits Telegram imposes."""
+
+    def legacy(self, accounts):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps({"accounts": accounts, "topics": [], "ideas": []}))
+
+    def test_a_legacy_account_does_not_break_other_decisions(self):
+        self.legacy({"@oldhandle": {"first_seen": "2026-12-01", "why": "w", "source": "https://s.org", "status": "contacted_by_owner"}, "k": 5})
+        self.propose(cand(1))
+        aid = self.data()["accounts"]["instagram.com/coop1"]["id"]
+        self.assertEqual(self.reg.handle_callback(f"cd:s:{aid}", user_id=OWNER, chat_id=OWNER)["account_id"], aid)
+        self.assertEqual(self.data()["accounts"]["instagram.com/coop1"]["status"], "saved")
+        self.assertEqual(len(self.reg.known()), 2)          # the non-object entry is skipped, not a crash
+
+    def test_a_legacy_key_in_the_skills_raw_form_blocks_a_repeat(self):
+        self.legacy({"https://www.example.org/Old/": {"first_seen": "2026-12-01", "why": "w", "source": "https://s.org", "status": "discarded"}})
+        r = self.propose(cand(1, url="https://example.org/Old"))
+        self.assertEqual(r["accepted"], 0)
+        self.assertEqual(r["rejected"][0]["reason"], "discarded_without_new_fact")
+        self.assertEqual(self.reg.propose([cand(2, url="https://example.org/Old?x=1", update_fact="Nuevo programa.")])["accepted"], 1)
+        self.assertEqual(len(self.data()["accounts"]), 1)    # updated in place, not duplicated
+
+    def test_a_legacy_account_without_status_or_id_can_come_back_with_a_new_fact(self):
+        self.legacy({"example.org/old": {"first_seen": "2026-12-01", "why": "w", "source": "https://s.org"}})
+        self.assertEqual(self.propose(cand(1, url="https://example.org/old"))["rejected"][0]["reason"], "already_recommended")
+        self.assertEqual(self.propose(cand(1, url="https://example.org/old", update_fact="Cambió de estatutos."))["accepted"], 1)
+        acc = self.data()["accounts"]["example.org/old"]
+        self.assertIn("id", acc)
+        self.assertEqual(self.outbox()[-1]["buttons"][0]["callback_data"], f"cd:s:{acc['id']}")
+
+    def test_over_long_url_or_source_is_rejected_so_no_card_can_exceed_telegram(self):
+        r = self.propose(cand(1, url="https://example.org/" + "a" * 400), cand(2, source="https://example.org/" + "b" * 400))
+        self.assertEqual(r["accepted"], 0)
+        self.assertEqual({x["reason"] for x in r["rejected"]}, {"url_or_source_too_long"})
+
+    def test_the_largest_accepted_card_fits_in_a_telegram_message(self):
+        big = {k: "x" * v for k, v in cd.FIELD_MAX.items()}
+        self.propose(cand(1, url="https://example.org/" + "a" * 270, source="https://example.org/" + "b" * 270,
+                          **{k: v for k, v in big.items() if k != "update_fact"}, update_fact=None))
+        self.assertLess(max(len(i["text"]) for i in self.outbox()), 4096)
+
+    def test_a_bool_fit_is_refused(self):
+        self.assertEqual(self.propose(cand(1, fit=True))["rejected"][0]["reason"], "fit_must_be_between_0_and_1")
+
+    def test_a_corrupt_or_non_object_registry_is_refused_and_left_untouched(self):
+        for raw in ("[1, 2]", '{"accounts": []}'):
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(raw)
+            with self.assertRaises(ValueError):
+                self.propose(cand(1))
+            self.assertEqual(self.path.read_text(), raw)
+
+    def test_an_item_that_can_never_be_delivered_stops_and_does_not_block_the_others(self):
+        self.propose(cand(1), cand(2))
+        first = self.outbox()[0]["id"]
+        for _ in range(cd.MAX_ATTEMPTS):
+            self.reg.delivery_failed(first)
+        self.assertEqual([i["id"] for i in self.outbox()], [first + 1])
+
+    def test_a_sent_item_is_not_delivered_twice(self):
+        self.propose(cand(1))
+        self.reg.mark_sent(self.outbox()[0]["id"], 5)
+        self.assertEqual(self.outbox(), [])
+
+
+class PluginGuardsTest(Base):
+    def setUp(self):
+        super().setUp()
+        self._kb = plugin.Keyboard
+        plugin.Keyboard = lambda rows: rows
+        self.addCleanup(lambda: setattr(plugin, "Keyboard", self._kb))
+
+    def run_async(self, coro):
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(coro)
+        finally:
+            loop.close()
+
+    def test_a_tap_by_someone_else_through_the_plugin_decides_nothing(self):
+        self.propose(cand(1))
+        aid = self.data()["accounts"]["instagram.com/coop1"]["id"]
+        q = Query(f"cd:s:{aid}", STRANGER, STRANGER)
+        self.run_async(plugin.on_callback(SimpleNamespace(callback_query=q, update_id=1), None, self.reg))
+        self.assertEqual(self.data()["accounts"]["instagram.com/coop1"]["status"], "recommended")
+        self.assertEqual(q.edits, [])
+
+    def test_the_reason_is_taken_only_from_a_reply_to_the_notice(self):
+        self.propose(cand(1))
+        aid = self.data()["accounts"]["instagram.com/coop1"]["id"]
+        self.reg.handle_callback(f"cd:d:{aid}", user_id=OWNER, chat_id=OWNER)
+        notice = self.outbox()[-1]
+        self.reg.mark_sent(notice["id"], 77)
+        msg = lambda text, reply: SimpleNamespace(text=text, chat_id=OWNER, reply_to_message=SimpleNamespace(message_id=reply) if reply else None)
+        for reply in (None, 1, 78):
+            self.run_async(plugin.on_text(SimpleNamespace(message=msg("no", reply), effective_user=SimpleNamespace(id=OWNER)), None, self.reg))
+        self.assertIsNone(self.data()["decisions"][0]["reason"])
+        self.run_async(plugin.on_text(SimpleNamespace(message=msg("sin necesidades reales", 77), effective_user=SimpleNamespace(id=OWNER)), None, self.reg))
+        self.assertEqual(self.data()["decisions"][0]["reason"], "sin necesidades reales")
+
+
 class CliTest(unittest.TestCase):
     def run_cli(self, tmp, *args, stdin=None):
         env = dict(os.environ, SHIFT_SOCIAL_STATE_DIR=tmp, SHIFT_REEL_APPROVER_ID=str(OWNER))
