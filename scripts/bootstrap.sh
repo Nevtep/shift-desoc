@@ -309,6 +309,35 @@ install_reel_approval_plugin() {
 }
 install_reel_approval_plugin || echo "WARN: the reel-approval plugin install step failed" >&2
 
+# Community Discovery plugin (SHI-379): delivers the weekly community recommendations to the owner on Telegram with Guardar and
+# Descartar buttons and records his decisions. It never follows or messages anyone and holds no Meta credential. Same guarded
+# install as reel-approval: every step warns and leaves the previous plugin in place; the boot never stops here.
+install_community_discovery_plugin() {
+  local dest="$HERMES_HOME/plugins/community-discovery" stage="" old=""
+  mkdir -p "$HERMES_HOME/plugins" || { echo "WARN: could not create $HERMES_HOME/plugins; the community-discovery plugin was not refreshed" >&2; return 0; }
+  stage="$(mktemp -d "$HERMES_HOME/plugins/.community-discovery.new.XXXXXX")" \
+    || { echo "WARN: could not create a staging directory for the community-discovery plugin" >&2; return 0; }
+  if ! cp -r "$BOOTSTRAP/plugins/community-discovery/." "$stage/"; then
+    echo "WARN: could not copy the community-discovery plugin; the previous one stays" >&2
+    rm -rf "$stage" || true
+    return 0
+  fi
+  old="$HERMES_HOME/plugins/.community-discovery.old.$$"
+  if [ -e "$dest" ]; then
+    mv "$dest" "$old" || { echo "WARN: could not move the previous community-discovery plugin aside; it stays" >&2; rm -rf "$stage" || true; return 0; }
+  fi
+  if mv "$stage" "$dest"; then
+    rm -rf "$old" || echo "WARN: could not remove $old" >&2
+  else
+    echo "WARN: could not put the new community-discovery plugin in place; restoring the previous one" >&2
+    if [ -e "$old" ]; then mv "$old" "$dest" || echo "WARN: could not restore the previous community-discovery plugin" >&2; fi
+    rm -rf "$stage" || true
+    return 0
+  fi
+  hermes plugins enable community-discovery </dev/null || echo "WARN: could not enable the community-discovery plugin" >&2
+}
+install_community_discovery_plugin || echo "WARN: the community-discovery plugin install step failed" >&2
+
 # Local voice stack (Piper TTS + faster-whisper STT pin). Idempotent, runs on
 # every boot so fresh volumes and image upgrades converge; it warns instead of
 # failing, since voice must never block a boot.

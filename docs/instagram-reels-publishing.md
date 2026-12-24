@@ -10,6 +10,14 @@ Reels are published to @shiftdesoc by `hermes-bootstrap/scripts/shift-instagram-
 4. At the slot, `shift-instagram-publish.py advance` publishes, inside a grace window (2 h). Before the slot it does nothing; after the window it does not publish and a new slot must be proposed (`shift-reel-approval.py renew --key <key> --slot <ISO>`).
 5. After a publication the owner receives the permalink, the state and the distribution check, and the media id is stored in the analytics store for the metrics windows.
 
+## The Community Manager identity
+
+One variable, `SHIFT_COMMUNITY_MANAGER_ID`, is the only id allowed to decide editorial and community matters: approve, reject or ask for changes on reels, save or discard Community Discovery recommendations, record their reasons, and later any other editorial or community decision. The `reel-approval` plugin (callbacks `rv:`) and the `community-discovery` plugin (callbacks `cd:`) and the scripts behind them read it through one resolver, `scripts/shift-community-manager.py`, so they cannot disagree; each plugin keeps its own tables, callbacks and responsibilities.
+
+Transition: `SHIFT_REEL_APPROVER_ID`, the previous name, is still read when the new one is not set. The resolver refuses (nobody is authorised, and the plugins stay inactive with a warning that names the variables and never the values) when: the new variable is set but is not a plain positive number (the old one is not used instead); both are set and differ; or neither is set. `python3 /opt/shift-hermes/bootstrap/scripts/shift-community-manager.py check` prints the state without the id and exits 1 when nobody would be authorised.
+
+Requests already made keep working: an approval is sealed with the id and the database is not touched, so a request created under the old name is decided under the new one as long as it is the same id. Changing the id itself is not covered here and would invalidate the live approvals.
+
 ## What an approval is bound to
 
 The owner's Telegram id, the publication key, the SHA-256 of the video, the SHA-256 of the caption and the expiry. It is sealed with an HMAC key kept in the data directory. Any change of video or caption invalidates it, and buttons that are expired, used or from an older version do nothing. A request lives 7 days (`SHIFT_REEL_APPROVAL_DAYS`), sends one reminder at 24 hours and expires without ever counting as approval. Waiting is a database row and a one minute timer: no process waits and no LLM tokens are spent.
@@ -52,7 +60,7 @@ The publisher uses its own version constant; the read adapter keeps the version 
 
 ## Environment
 
-`META_PUBLISH_ENABLED` (default off), `SHIFT_REEL_APPROVER_ID` (the owner's numeric Telegram id), `SHIFT_REEL_APPROVAL_DAYS` (default 7), `SHIFT_DATA_DIR` (default `/opt/data/instagram-publish`), `SHIFT_REEL_ALLOWED_DIRS` (extra colon separated directories a reel may live in). Slots must be in the future and before the approval would expire; when a slot passes, the re-proposal is the next Monday, Wednesday or Friday at 16:00 America/Argentina/Cordoba strictly after now + 3 h. The token is the one of the read adapter, installed through the existing SSM mechanism; this change adds no secret and no second mechanism.
+`META_PUBLISH_ENABLED` (default off), `SHIFT_COMMUNITY_MANAGER_ID` (the numeric Telegram id of the Community Manager, who decides on reels and on Community Discovery; see below), `SHIFT_REEL_APPROVAL_DAYS` (default 7), `SHIFT_DATA_DIR` (default `/opt/data/instagram-publish`), `SHIFT_REEL_ALLOWED_DIRS` (extra colon separated directories a reel may live in). Slots must be in the future and before the approval would expire; when a slot passes, the re-proposal is the next Monday, Wednesday or Friday at 16:00 America/Argentina/Cordoba strictly after now + 3 h. The token is the one of the read adapter, installed through the existing SSM mechanism; this change adds no secret and no second mechanism.
 
 ### Turning it on (owner or Claudio, after the merge; this change does not do it)
 
@@ -63,12 +71,12 @@ The numbered runbook below is the exact procedure. Nothing in it runs from this 
 
 ## Runbook 1. Enable (after the image rebuild)
 
-Who: the owner or Claudio. Not the agent. Where the values live, from `scripts/bootstrap.sh`: `/opt/data/.env` (0600) is on the persistent data volume; `bootstrap.sh` only touches the keys it is given by Compose (`write_secret` deletes that one `KEY=` line and appends the new one) and never truncates the file, and `update.sh` renders the host's `.env.hermes` from SSM, a different file. So a line added by hand to `/opt/data/.env` survives a reboot and an `update.sh`. Neither `SHIFT_REEL_APPROVER_ID` nor `META_PUBLISH_ENABLED` is in `bootstrap.sh`, `docker-compose.hermes.yml` or SSM today. Whether they should stay as hand-edited lines on the volume or move to Compose `environment` / the SSM path (so that they are versioned and survive a lost volume) is an owner / Claudio decision, to confirm; this runbook uses the volume file because it is the one the code already reads (`shift-instagram-publish.py` falls back to `/opt/data/.env` for `SHIFT_REEL_APPROVER_ID`).
+Who: the owner or Claudio. Not the agent. Where the values live, from `scripts/bootstrap.sh`: `/opt/data/.env` (0600) is on the persistent data volume; `bootstrap.sh` only touches the keys it is given by Compose (`write_secret` deletes that one `KEY=` line and appends the new one) and never truncates the file, and `update.sh` renders the host's `.env.hermes` from SSM, a different file. So a line added by hand to `/opt/data/.env` survives a reboot and an `update.sh`. Neither `SHIFT_COMMUNITY_MANAGER_ID` (nor its old name) nor `META_PUBLISH_ENABLED` is in `bootstrap.sh`, `docker-compose.hermes.yml` or SSM today. Whether they should stay as hand-edited lines on the volume or move to Compose `environment` / the SSM path (so that they are versioned and survive a lost volume) is an owner / Claudio decision, to confirm; this runbook uses the volume file because it is the one the code already reads (`shift-instagram-publish.py` falls back to `/opt/data/.env` for `SHIFT_COMMUNITY_MANAGER_ID`).
 
 1. Rebuild and restart the stack the way Claudio already does for the image rebuild (`infra/aws/hermes/update.sh`, which pulls, re-renders `.env.hermes` and restarts the stack). That boot installs the `reel-approval` plugin and enables it. There is no other restart command in this repository docs; Claudio restarts the stack as in the image rebuild.
 2. Add the owner's numeric Telegram id (not a secret) to `/opt/data/.env`, no quotes, one line:
    ```
-   SHIFT_REEL_APPROVER_ID=8333518753
+   SHIFT_COMMUNITY_MANAGER_ID=8333518753
    META_PUBLISH_ENABLED=false
    ```
    Write `META_PUBLISH_ENABLED=false` explicitly so the state is visible; the code treats anything other than the exact string `true` as off. Do not put a token in that command line or in a chat.
@@ -99,7 +107,7 @@ hermes cron list
    ```
    python3 /opt/shift-hermes/bootstrap/scripts/shift-reel-approval.py request --key runbook-test-1 --video /opt/data/outputs/test-reel-runbook.mp4 --caption-file /opt/data/outputs/test-reel-runbook.txt --title 'Prueba de runbook' --series 'prueba' --duration 15 --slot 2026-12-30T16:00:00-03:00 --qc-ok
    ```
-   Expected: the owner gets the Telegram message from the plugin with the video (or the text fallback), the caption, title, series, duration, slot and the three buttons Aprobar, Solicitar cambios, Rechazar. If it does not arrive within a few minutes, check `hermes plugins list` and `SHIFT_REEL_APPROVER_ID`.
+   Expected: the owner gets the Telegram message from the plugin with the video (or the text fallback), the caption, title, series, duration, slot and the three buttons Aprobar, Solicitar cambios, Rechazar. If it does not arrive within a few minutes, check `hermes plugins list` and `SHIFT_COMMUNITY_MANAGER_ID`.
 6. Tap **Rechazar**. Expected: the keyboard disappears and the request is cancelled.
 7. `python3 /opt/shift-hermes/bootstrap/scripts/shift-reel-approval.py list` shows `runbook-test-1` with status `rejected` (the status is the 4th column: `id key version status slot expires_at`). Do NOT tap Aprobar on a test request. If a test request was ever approved by mistake or its status is anything but `rejected`, `superseded`, `expired` or `slot_passed`, it is not safe: stop and ask the owner to reject or retire it before any flag change.
 8. With the flag `false`: `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py advance`. Expected: it prints that `META_PUBLISH_ENABLED is not true` and nothing is sent. Nothing was published: `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py status` lists no `runbook-test-1` published event (it prints `key version last-event` per line).

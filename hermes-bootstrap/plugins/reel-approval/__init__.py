@@ -47,16 +47,32 @@ def Keyboard(rows):
     return InlineKeyboardMarkup([[InlineKeyboardButton(b["text"], callback_data=b["callback_data"]) for b in row] for row in rows])
 
 
+def _identity():
+    """The shared Community Manager resolver. Repo layout (tests) has it two levels up; the installed copy lives under HERMES_HOME/plugins,
+    so the bootstrap directory comes from SHIFT_BOOTSTRAP_DIR (default /opt/shift-hermes/bootstrap)."""
+    near = Path(__file__).resolve().parents[2] / "scripts" / "shift-community-manager.py"
+    path = near if near.exists() else Path(os.environ.get("SHIFT_BOOTSTRAP_DIR", "/opt/shift-hermes/bootstrap")) / "scripts" / "shift-community-manager.py"
+    spec = importlib.util.spec_from_file_location("shift_community_manager", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def build_store(environ=None, clock=time.time):
-    """The store for the configured approver, or None. Without a numeric approver id every decision is refused."""
+    """The store for the Community Manager, or None. With no valid, non-conflicting id every decision is refused."""
     environ = os.environ if environ is None else environ
-    approver = (environ.get("SHIFT_REEL_APPROVER_ID") or "").strip()
-    if not approver.isdigit():
+    try:
+        who = _identity().resolve(environ)
+    except (OSError, ImportError, AttributeError) as e:      # the resolver file is missing or broken: fail closed, never stop the boot
+        logger.warning("%s: the Community Manager resolver could not be loaded (%s); the plugin is inactive", "reel-approval", type(e).__name__)
+        return None
+    if who.id is None:
+        logger.warning("reel-approval: %s; the plugin is inactive", who.problem)
         return None
     data = Path(environ.get("SHIFT_DATA_DIR", DEFAULT_DIR))
     days = int(environ.get("SHIFT_REEL_APPROVAL_DAYS", "7"))
     mod = _approval_module()
-    return mod.Store(data / "approvals.db", data / "approval.key", approver_id=int(approver), clock=clock, days=days,
+    return mod.Store(data / "approvals.db", data / "approval.key", approver_id=who.id, clock=clock, days=days,
                      allowed_dirs=mod.allowed_dirs_from(environ))
 
 
@@ -151,8 +167,7 @@ def _factory(native, adapter):
     """Called by the Telegram adapter when it connects. Handlers are scoped by pattern so core buttons keep working."""
     from telegram.ext import CallbackQueryHandler, MessageHandler, filters
     store = build_store()
-    if store is None:
-        logger.warning("reel-approval: SHIFT_REEL_APPROVER_ID is not set; the plugin is inactive")
+    if store is None:      # build_store already logged why
         return
 
     async def callback(update, context):
