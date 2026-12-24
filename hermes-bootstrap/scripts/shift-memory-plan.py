@@ -6,7 +6,7 @@
   shift-memory-plan.py apply   --plan-dir D --memory-dir D --backup-dir D [--pending-dir D]
                                --applied-file F [--supersede] [--yes] [--lock-timeout S]
   shift-memory-plan.py restore --plan-dir D --memory-dir D --backup-dir D [--pending-dir D]
-                               --applied-file F [--yes] [--lock-timeout S]
+                               --applied-file F [--yes] [--force] [--lock-timeout S]
 
 Each subcommand prints one JSON object. Exit 0 only when ok, 1 for a refusal,
 2 for usage errors. Python 3 standard library only, no network; the only
@@ -14,6 +14,7 @@ subprocess is the Engram binary (env SHIFT_ENGRAM_BIN, default "engram") used
 by `archive`. apply and restore are dry runs unless --yes is given.
 
 Memory files are lists of entries separated by a line holding only "§".
+Files with CRLF line endings are refused (the format is LF only).
 """
 import argparse
 import fcntl
@@ -30,8 +31,13 @@ from datetime import datetime, timezone
 
 SEP_LINE = "§"
 MEMORY_FILES = ("MEMORY.md", "USER.md")
-PENDING_RE = re.compile(r"^([0-9a-f]{8})\.json$")
+PENDING_RE = re.compile(r"[0-9a-f]{8}\.json")
+PENDING_ID_RE = re.compile(r"[0-9a-f]{8}")
+TMP_PREFIX = ".plan-tmp-"  # temp files of atomic_write; the only ones this tool cleans
 ENGRAM_TIMEOUT = 60
+PLAN_ID_KEYS = ("archive_engram_files", "base_sha256", "date", "engram_project", "limits",
+                "max_percent", "supersedes_pending", "target_sha256", "targets")
+ENTRY_OK = ("saved", "already_present")
 
 
 class Refusal(Exception):
@@ -40,13 +46,24 @@ class Refusal(Exception):
         self.extra = extra
 
 
+def read_bytes(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
 def sha_bytes(b):
     return hashlib.sha256(b).hexdigest()
 
 
 def sha_file(path):
-    with open(path, "rb") as f:
-        return sha_bytes(f.read())
+    return sha_bytes(read_bytes(path))
+
+
+def sha_or_none(path):
+    try:
+        return sha_file(path)
+    except OSError:
+        return None
 
 
 def now():
@@ -67,8 +84,10 @@ def split_entries(text):
     return entries
 
 
-def plan_id_for(base, target):
-    return sha_bytes("\n".join(sorted(list(base.values()) + list(target.values()))).encode())[:16]
+def plan_id_for(plan):
+    """First 16 hex of sha256 over the canonical JSON of the plan without plan_id."""
+    body = {k: plan[k] for k in PLAN_ID_KEYS}
+    return sha_bytes(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())[:16]
 
 
 def load_plan(plan_dir):
@@ -76,47 +95,51 @@ def load_plan(plan_dir):
     try:
         with open(path, encoding="utf-8") as f:
             plan = json.load(f)
-        for k in ("plan_id", "base_sha256", "targets", "target_sha256", "limits",
-                  "max_percent", "supersedes_pending", "archive_engram_files",
-                  "engram_project", "date"):
+        for k in ("plan_id",) + PLAN_ID_KEYS:
             plan[k]
         for n in MEMORY_FILES:
             for k in ("base_sha256", "targets", "target_sha256", "limits", "max_percent"):
                 plan[k][n]
+        if not isinstance(plan["supersedes_pending"], list):
+            raise TypeError("supersedes_pending is not a list")
+        plan_id_for(plan)
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise Refusal("plan.json unreadable or incomplete: %s" % e)
     for pid in plan["supersedes_pending"]:
-        if not re.fullmatch(r"[0-9a-f]{8}", str(pid)):
+        if not isinstance(pid, str) or not PENDING_ID_RE.fullmatch(pid):
             raise Refusal("plan.json: bad pending id %r" % (pid,))
     return plan
 
 
 def read_text_file(path):
-    with open(path, "rb") as f:
-        return f.read().decode("utf-8")
+    return read_bytes(path).decode("utf-8")
 
 
 def pending_ids(pending_dir):
-    ids = []
-    for n in sorted(os.listdir(pending_dir)):
-        m = PENDING_RE.match(n)
-        if m:
-            ids.append(m.group(1))
-    return ids
+    return [n[:-5] for n in sorted(os.listdir(pending_dir)) if PENDING_RE.fullmatch(n)]
 
 
-def do_check(args, plan):
+def live_states(args, plan):
+    """Per memory file: base, target or other (also when missing)."""
+    out = {}
+    for n in MEMORY_FILES:
+        h = sha_or_none(os.path.join(args.memory_dir, n))
+        out[n] = ("base" if h == plan["base_sha256"][n]
+                  else "target" if h == plan["target_sha256"][n] else "other")
+    return out
+
+
+def do_check(args, plan, allow_target=False):
     problems = []
     res = {"command": "check", "plan_id": plan["plan_id"]}
     base, target = plan["base_sha256"], plan["target_sha256"]
-    expected = plan_id_for(base, target)
-    res["plan_id_valid"] = plan["plan_id"] == expected
+    res["plan_id_valid"] = plan["plan_id"] == plan_id_for(plan)
     if not res["plan_id_valid"]:
-        problems.append("plan_id differs from the one derived from the hashes")
+        problems.append("plan_id differs from the one derived from the plan")
     for n in MEMORY_FILES:
         tpath = os.path.join(args.plan_dir, plan["targets"][n])
         try:
-            raw = open(tpath, "rb").read()
+            raw = read_bytes(tpath)
         except OSError as e:
             problems.append("%s: target unreadable (%s)" % (n, e))
             continue
@@ -127,6 +150,8 @@ def do_check(args, plan):
         except UnicodeDecodeError:
             problems.append("%s: target is not UTF-8" % n)
             continue
+        if "\r" in text:
+            problems.append("%s: target has CRLF line endings, not supported" % n)
         entries = split_entries(text)
         if any(not e.strip() for e in entries):
             problems.append("%s: empty entry" % n)
@@ -138,18 +163,20 @@ def do_check(args, plan):
             problems.append("%s: %d chars over limit %d" % (n, chars, limit))
         if chars * 100 > limit * pct:
             problems.append("%s: %d chars over max_percent %d%% of %d" % (n, chars, pct, limit))
-    drifted = []
-    for n in MEMORY_FILES:
-        try:
-            live = sha_file(os.path.join(args.memory_dir, n))
-        except OSError:
-            live = None
-        if live != base[n]:
-            drifted.append(n)
+    states = live_states(args, plan)
+    res["states"] = states
+    ok_states = ("base", "target") if allow_target else ("base",)
+    drifted = [n for n in MEMORY_FILES if states[n] not in ok_states]
     res["drifted"] = drifted
-    res["base_matches"] = not drifted
+    res["base_matches"] = all(states[n] == "base" for n in MEMORY_FILES)
     if drifted:
         problems.append("live files differ from base: %s" % ", ".join(drifted))
+    for n in MEMORY_FILES:
+        try:
+            if b"\r" in read_bytes(os.path.join(args.memory_dir, n)):
+                problems.append("%s: live file has CRLF line endings, not supported" % n)
+        except OSError:
+            pass
     res["unlisted_pending"], res["missing_pending"] = [], []
     if args.pending_dir:
         have = pending_ids(args.pending_dir)
@@ -157,7 +184,7 @@ def do_check(args, plan):
         res["missing_pending"] = [i for i in plan["supersedes_pending"] if i not in have]
         if res["unlisted_pending"]:
             problems.append("pending proposals not in the plan: %s" % ", ".join(res["unlisted_pending"]))
-        if res["missing_pending"]:
+        if res["missing_pending"] and not allow_target:
             problems.append("plan lists pending proposals that do not exist: %s" % ", ".join(res["missing_pending"]))
     res["already_applied"] = plan["plan_id"] in load_applied(args.applied_file)["plans"]
     res["problems"] = problems
@@ -205,7 +232,7 @@ def ensure_backup_dir(path):
 
 def backup_file(src, dest):
     os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
-    write_private(dest, open(src, "rb").read())
+    write_private(dest, read_bytes(src))
 
 
 def sums_lines(backup_dir, names):
@@ -216,7 +243,7 @@ def verify_sums(backup_dir):
     """Return {relative name: sha}; raise Refusal on any mismatch."""
     path = os.path.join(backup_dir, "SHA256SUMS")
     try:
-        lines = open(path, encoding="utf-8").read().splitlines()
+        lines = read_bytes(path).decode("utf-8").splitlines()
     except OSError:
         raise Refusal("backup has no SHA256SUMS")
     out = {}
@@ -260,19 +287,57 @@ def engram_has(topic, project, content):
     return re.search(r"(?:^|\n)" + re.escape(content) + r"(?:\n|$)", p.stdout) is not None
 
 
+def planned_entries(plan, base_text, target_text):
+    """Entries the plan removes, numbered across both files, with their Engram topic."""
+    out, counter = [], 0
+    for n in MEMORY_FILES:
+        keep = set(split_entries(target_text[n]))
+        for e in split_entries(base_text[n]):
+            if e in keep:
+                continue
+            counter += 1
+            out.append({"file": n, "n": counter, "text": e,
+                        "topic": "memory/archive/%s/%d" % (plan["date"], counter),
+                        "sha256": sha_bytes(e.encode()),
+                        "engram": n in plan["archive_engram_files"]})
+    return out
+
+
+def read_texts(dirpath, names_by_file):
+    return {n: read_text_file(os.path.join(dirpath, names_by_file[n])) for n in MEMORY_FILES}
+
+
 def do_archive(args, plan):
     chk = do_check(args, plan)
     if not chk["ok"]:
         raise Refusal("check failed", problems=chk["problems"])
+    base_raw = {n: read_bytes(os.path.join(args.memory_dir, n)) for n in MEMORY_FILES}
+    for n in MEMORY_FILES:
+        if sha_bytes(base_raw[n]) != plan["base_sha256"][n]:
+            raise Refusal("live %s changed during the check" % n)
+    base_text = {n: base_raw[n].decode("utf-8") for n in MEMORY_FILES}
+    target_text = read_texts(args.plan_dir, plan["targets"])
+    planned = planned_entries(plan, base_text, target_text)
+    # `engram save` takes the entry as a positional argument and reads a leading
+    # dash as a flag, and there is no `--` form or stdin form (checked against
+    # engram 3.8.0): fail closed before anything is written or sent.
+    for p in planned:
+        if p["engram"] and p["text"].lstrip().startswith("-"):
+            raise Refusal("archive entry %d of %s starts with '-': engram save would read it "
+                          "as a flag; reword the entry in the base or move %s to private-only"
+                          % (p["n"], p["file"], p["file"]), entry=p["n"])
+
     ensure_backup_dir(args.backup_dir)
     for n in MEMORY_FILES:
         backup_file(os.path.join(args.memory_dir, n), os.path.join(args.backup_dir, n))
     names = list(MEMORY_FILES)
+    pend_hashes = {}
     if args.pending_dir:
         for pid in pending_ids(args.pending_dir):
             rel = "pending/%s.json" % pid
             backup_file(os.path.join(args.pending_dir, pid + ".json"),
                         os.path.join(args.backup_dir, rel))
+            pend_hashes[pid] = sha_file(os.path.join(args.backup_dir, rel))
             names.append(rel)
     write_private(os.path.join(args.backup_dir, "SHA256SUMS"),
                   sums_lines(args.backup_dir, names).encode())
@@ -281,35 +346,28 @@ def do_archive(args, plan):
         if sha_file(os.path.join(args.backup_dir, n)) != plan["base_sha256"][n]:
             raise Refusal("backup of %s does not match base" % n)
 
-    entries, counter = [], 0
-    for n in MEMORY_FILES:
-        base_entries = split_entries(read_text_file(os.path.join(args.memory_dir, n)))
-        target_set = set(split_entries(read_text_file(os.path.join(args.plan_dir, plan["targets"][n]))))
-        for e in base_entries:
-            if e in target_set:
-                continue
-            counter += 1
-            topic = "memory/archive/%s/%d" % (plan["date"], counter)
-            rec = {"file": n, "n": counter, "topic": topic, "sha256": sha_bytes(e.encode())}
-            if n not in plan["archive_engram_files"]:
-                rec["status"] = "private_only"
-            elif engram_has(topic, plan["engram_project"], e):
-                rec["status"] = "already_present"
-            else:
-                title = "Memory archive %s #%d" % (plan["date"], counter)
-                p = engram(["save", title, e, "--type", "learning", "--project",
-                            plan["engram_project"], "--scope", "project", "--topic", topic])
-                if p.returncode != 0:
-                    raise Refusal("engram save failed for %s" % topic, entry=counter)
-                if not engram_has(topic, plan["engram_project"], e):
-                    raise Refusal("engram read-back mismatch for %s" % topic, entry=counter)
-                rec["status"] = "saved"
-            entries.append(rec)
+    entries = []
+    for p in planned:
+        rec = {"file": p["file"], "n": p["n"], "topic": p["topic"], "sha256": p["sha256"]}
+        if not p["engram"]:
+            rec["status"] = "private_only"
+        elif engram_has(p["topic"], plan["engram_project"], p["text"]):
+            rec["status"] = "already_present"
+        else:
+            title = "Memory archive %s #%d" % (plan["date"], p["n"])
+            r = engram(["save", title, p["text"], "--type", "learning", "--project",
+                        plan["engram_project"], "--scope", "project", "--topic", p["topic"]])
+            if r.returncode != 0:
+                raise Refusal("engram save failed for %s" % p["topic"], entry=p["n"])
+            if not engram_has(p["topic"], plan["engram_project"], p["text"]):
+                raise Refusal("engram read-back mismatch for %s" % p["topic"], entry=p["n"])
+            rec["status"] = "saved"
+        entries.append(rec)
     receipt = {
         "plan_id": plan["plan_id"], "created": now(),
         "base_sha256": plan["base_sha256"],
         "backup_sha256": {n: sha_file(os.path.join(args.backup_dir, n)) for n in MEMORY_FILES},
-        "pending": sorted(pid for pid in (pending_ids(args.pending_dir) if args.pending_dir else [])),
+        "pending": pend_hashes,
         "entries": entries,
     }
     write_private(os.path.join(args.backup_dir, "archive-receipt.json"),
@@ -358,7 +416,7 @@ def atomic_write(path, data):
     real = os.path.realpath(path)
     d = os.path.dirname(real)
     mode = os.stat(real).st_mode & 0o7777
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".plan-tmp-")
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=TMP_PREFIX)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
@@ -377,45 +435,113 @@ def atomic_write(path, data):
         os.close(dfd)
 
 
-def check_receipt(args, plan):
+def put_file(path, data):
+    if os.path.lexists(path):
+        atomic_write(path, data)
+    else:
+        write_private(path, data)
+
+
+def clean_stray_tmp(memory_dir):
+    """Remove leftovers of an interrupted atomic_write. Call only with the locks held."""
+    removed = []
+    for name in sorted(os.listdir(memory_dir)):
+        path = os.path.join(memory_dir, name)
+        if name.startswith(TMP_PREFIX) and os.path.isfile(path) and not os.path.islink(path):
+            os.unlink(path)
+            removed.append(name)
+    return removed
+
+
+def check_receipt(args, plan, live="base"):  # live: "base", "either" or "" (not checked)
     path = os.path.join(args.backup_dir, "archive-receipt.json")
     try:
-        receipt = json.load(open(path, encoding="utf-8"))
+        receipt = json.loads(read_bytes(path).decode("utf-8"))
     except (OSError, ValueError):
+        raise Refusal("no valid archive receipt in backup-dir")
+    if not isinstance(receipt, dict):
         raise Refusal("no valid archive receipt in backup-dir")
     if receipt.get("plan_id") != plan["plan_id"]:
         raise Refusal("archive receipt belongs to another plan")
-    verify_sums(args.backup_dir)
+    sums = verify_sums(args.backup_dir)
     for n in MEMORY_FILES:
         if receipt.get("base_sha256", {}).get(n) != plan["base_sha256"][n]:
             raise Refusal("archive receipt hashes differ from plan base")
-        if sha_file(os.path.join(args.backup_dir, n)) != plan["base_sha256"][n]:
+        bh = sha_file(os.path.join(args.backup_dir, n))
+        if bh != plan["base_sha256"][n]:
             raise Refusal("backup of %s does not match base" % n)
-        if sha_file(os.path.join(args.memory_dir, n)) != plan["base_sha256"][n]:
-            raise Refusal("live %s differs from base (stale plan)" % n)
-    for e in receipt.get("entries", []):
-        if e.get("status") not in ("saved", "already_present", "private_only"):
+        if receipt.get("backup_sha256", {}).get(n) != bh:
+            raise Refusal("archive receipt backup hash of %s differs from the backup" % n)
+    if live:
+        ok = ("base",) if live == "base" else ("base", "target")
+        for n, st in live_states(args, plan).items():
+            if st not in ok:
+                raise Refusal("live %s differs from base (stale plan)" % n)
+    # the receipt must list exactly the entries this plan removes
+    base_text = {n: read_text_file(os.path.join(args.backup_dir, n)) for n in MEMORY_FILES}
+    target_text = read_texts(args.plan_dir, plan["targets"])
+    want = planned_entries(plan, base_text, target_text)
+    got = receipt.get("entries")
+    if not isinstance(got, list) or len(got) != len(want):
+        raise Refusal("archive receipt entries differ from the plan")
+    for w, g in zip(want, got):
+        if not isinstance(g, dict) or any(g.get(k) != w[k] for k in ("file", "n", "topic", "sha256")):
+            raise Refusal("archive receipt entries differ from the plan")
+        if g.get("status") not in (ENTRY_OK if w["engram"] else ("private_only",)):
             raise Refusal("archive receipt has an unverified entry")
+    # pending proposals: the receipt, the backup and the live queue must agree
+    rp = receipt.get("pending")
+    sums_pending = {k[len("pending/"):-5]: v for k, v in sums.items()
+                    if k.startswith("pending/") and PENDING_RE.fullmatch(k[len("pending/"):])}
+    if not isinstance(rp, dict) or rp != sums_pending:
+        raise Refusal("archive receipt pending list differs from the backup")
+    if args.pending_dir:
+        have = pending_ids(args.pending_dir)
+        changed = sorted(pid for pid in have if sha_or_none(
+            os.path.join(args.pending_dir, pid + ".json")) != rp.get(pid))
+        if changed:
+            raise Refusal("pending changed since archive: %s" % ", ".join(changed),
+                          pending_changed=changed)
     return receipt
 
 
 def targets_bytes(args, plan):
-    return {n: open(os.path.join(args.plan_dir, plan["targets"][n]), "rb").read()
+    return {n: read_bytes(os.path.join(args.plan_dir, plan["targets"][n]))
             for n in MEMORY_FILES}
 
 
+def roll_back_to(args, plan, backups):
+    """Put every file whose live hash is not the base back; verify. -> (restored, failed)."""
+    restored, failed = [], []
+    for n in MEMORY_FILES:
+        path = os.path.join(args.memory_dir, n)
+        if sha_or_none(path) == plan["base_sha256"][n]:
+            continue
+        try:
+            put_file(path, backups[n])
+        except OSError:
+            pass
+        if sha_or_none(path) == plan["base_sha256"][n]:
+            restored.append(n)
+        else:
+            failed.append(n)
+    return restored, failed
+
+
 def do_apply(args, plan):
-    chk = do_check(args, plan)
+    chk = do_check(args, plan, allow_target=True)
     if chk["already_applied"] and chk["plan_id_valid"]:
-        return {"command": "apply", "plan_id": plan["plan_id"], "status": "already_applied"}
+        return finish_applied(args, plan)
     if not chk["ok"]:
         raise Refusal("check failed", problems=chk["problems"])
-    check_receipt(args, plan)
     if args.supersede and not args.pending_dir:
         raise Refusal("--supersede needs --pending-dir")
+    receipt = check_receipt(args, plan, live="either")
     tb = targets_bytes(args, plan)
+    todo = [n for n in MEMORY_FILES if chk["states"][n] == "base"]
     res = {"command": "apply", "plan_id": plan["plan_id"],
            "before_sha256": plan["base_sha256"], "after_sha256": plan["target_sha256"],
+           "resumed": len(todo) < len(MEMORY_FILES),
            "supersede": list(plan["supersedes_pending"]) if args.supersede else []}
     if not args.yes:
         res.update(status="dry_run", dry_run=True)
@@ -423,16 +549,17 @@ def do_apply(args, plan):
     if not args.applied_file:
         raise Refusal("--applied-file is required for apply --yes")
     applied = load_applied(args.applied_file)
-    backups = {n: open(os.path.join(args.backup_dir, n), "rb").read() for n in MEMORY_FILES}
+    backups = {n: read_bytes(os.path.join(args.backup_dir, n)) for n in MEMORY_FILES}
     with Locks(args.memory_dir, args.lock_timeout):
-        for n in MEMORY_FILES:  # re-check under the lock
-            if sha_file(os.path.join(args.memory_dir, n)) != plan["base_sha256"][n]:
+        states = live_states(args, plan)  # re-check under the lock
+        for n in MEMORY_FILES:
+            if states[n] not in ("base", "target"):
                 raise Refusal("live %s changed before the lock was held" % n)
-        done = []
+        res["cleaned_tmp"] = clean_stray_tmp(args.memory_dir)
         try:
             for n in MEMORY_FILES:
-                atomic_write(os.path.join(args.memory_dir, n), tb[n])
-                done.append(n)
+                if states[n] == "base":
+                    atomic_write(os.path.join(args.memory_dir, n), tb[n])
                 if sha_file(os.path.join(args.memory_dir, n)) != plan["target_sha256"][n]:
                     raise OSError("%s does not match target after write" % n)
             applied["plans"][plan["plan_id"]] = {
@@ -440,85 +567,212 @@ def do_apply(args, plan):
                 "after_sha256": plan["target_sha256"], "superseded": []}
             save_applied(args.applied_file, applied)
         except BaseException as e:
-            failed = []
-            for n in done:
-                try:
-                    atomic_write(os.path.join(args.memory_dir, n), backups[n])
-                except OSError:
-                    failed.append(n)
+            restored, failed = roll_back_to(args, plan, backups)
             applied["plans"].pop(plan["plan_id"], None)
             raise Refusal("write failed: %s" % e, rolled_back=not failed,
-                          rollback_failed=failed)
+                          restored=restored, rollback_failed=failed,
+                          **({"rollback_failed_reason": "rollback not verified: files differ from base"}
+                             if failed else {}))
     res.update(status="applied", dry_run=False)
     if args.supersede:
-        moved = supersede(args, plan)
-        applied["plans"][plan["plan_id"]]["superseded"] = moved
-        save_applied(args.applied_file, applied)
-        res["superseded"] = moved
+        res["superseded"] = run_supersede(args, plan, applied, receipt)
     return res
+
+
+def finish_applied(args, plan):
+    """The plan is recorded as applied: with --supersede, finish moving what is left."""
+    res = {"command": "apply", "plan_id": plan["plan_id"], "status": "already_applied"}
+    if not args.supersede:
+        return res
+    if not args.pending_dir:
+        raise Refusal("--supersede needs --pending-dir")
+    left = [pid for pid in plan["supersedes_pending"]
+            if os.path.exists(os.path.join(args.pending_dir, pid + ".json"))]
+    res["supersede"] = left
+    if not left:
+        return res
+    receipt = check_receipt(args, plan, live="")
+    if not args.yes:
+        res.update(status="dry_run", dry_run=True)
+        return res
+    if not args.applied_file:
+        raise Refusal("--applied-file is required for apply --yes")
+    res["superseded"] = run_supersede(args, plan, load_applied(args.applied_file), receipt)
+    res["status"] = "applied_supersede_finished"
+    return res
+
+
+def run_supersede(args, plan, applied, receipt):
+    """Move the listed proposals, record what moved; any OSError is reported, exit 1."""
+    moved, failed = [], []
+    try:
+        moved, failed = supersede(args, plan)
+    finally:
+        rec = applied["plans"].get(plan["plan_id"])
+        if rec is not None and moved:
+            rec["superseded"] = sorted(set(rec.get("superseded", [])) | set(moved))
+            save_applied(args.applied_file, applied)
+    if failed:
+        raise Refusal("supersede failed for: %s" % ", ".join(f["id"] for f in failed),
+                      applied=True, superseded=sorted(moved),
+                      not_moved=[f["id"] for f in failed], errors=failed)
+    return sorted(moved)
 
 
 def supersede(args, plan):
     sdir = os.path.join(args.backup_dir, "superseded")
-    os.makedirs(sdir, mode=0o700, exist_ok=True)
-    moved = []
+    moved, failed = [], []
+    try:
+        os.makedirs(sdir, mode=0o700, exist_ok=True)
+    except OSError as e:
+        return [], [{"id": pid, "error": str(e)} for pid in plan["supersedes_pending"]
+                    if os.path.exists(os.path.join(args.pending_dir, pid + ".json"))]
     for pid in plan["supersedes_pending"]:
         src = os.path.join(args.pending_dir, pid + ".json")
         if not os.path.exists(src):
             continue
-        want = sha_file(src)
-        dest = os.path.join(sdir, pid + ".json")
-        backup_file(src, dest)
-        if sha_file(dest) != want:
-            raise Refusal("superseded copy of %s does not verify" % pid)
-        os.unlink(src)
-        moved.append(pid)
-    return moved
+        try:
+            want = sha_file(src)
+            dest = os.path.join(sdir, pid + ".json")
+            backup_file(src, dest)
+            if sha_file(dest) != want:
+                raise OSError("superseded copy of %s does not verify" % pid)
+            os.unlink(src)
+            moved.append(pid)
+        except OSError as e:
+            failed.append({"id": pid, "error": str(e)})
+    return moved, failed
 
 
 # ---------------------------------------------------------------- restore
+def count_entries(raw):
+    return len(split_entries(raw.decode("utf-8", errors="replace"))) if raw else 0
+
+
+def read_or_empty(path):
+    try:
+        return read_bytes(path)
+    except OSError:
+        return b""
+
+
 def do_restore(args, plan):
     sums = verify_sums(args.backup_dir)
+    data = {}
     for n in MEMORY_FILES:
-        if sums[n] != plan["base_sha256"][n]:
+        data[n] = read_bytes(os.path.join(args.backup_dir, n))
+        if sums[n] != plan["base_sha256"][n] or sha_bytes(data[n]) != plan["base_sha256"][n]:
             raise Refusal("backup of %s does not match the plan base" % n)
     sdir = os.path.join(args.backup_dir, "superseded")
-    back = sorted(f for f in (os.listdir(sdir) if os.path.isdir(sdir) else [])
-                  if PENDING_RE.match(f))
-    for f in back:
-        if sums.get("pending/" + f) != sha_file(os.path.join(sdir, f)):
-            raise Refusal("superseded copy %s does not match the backup" % f)
-    if back and not args.pending_dir:
+    names = sorted(f for f in (os.listdir(sdir) if os.path.isdir(sdir) else [])
+                   if PENDING_RE.fullmatch(f))
+    if names and not args.pending_dir:
         raise Refusal("superseded proposals found: --pending-dir is required")
-    res = {"command": "restore", "plan_id": plan["plan_id"],
-           "restores": list(MEMORY_FILES), "pending_back": [f[:-5] for f in back]}
+    verified, not_restored = [], []
+    for f in names:  # each proposal on its own: one bad copy does not block the rest
+        h = sha_or_none(os.path.join(sdir, f))
+        if h is None or sums.get("pending/" + f) != h:
+            not_restored.append({"id": f[:-5], "reason": "superseded copy does not match the backup"})
+        else:
+            verified.append(f)
+    conflicts = [f[:-5] for f in verified
+                 if os.path.exists(os.path.join(args.pending_dir, f))
+                 and sha_file(os.path.join(args.pending_dir, f)) != sha_file(os.path.join(sdir, f))]
+    if conflicts:
+        raise Refusal("pending queue already holds a different proposal for: %s; nothing changed"
+                      % ", ".join(conflicts), pending_conflicts=conflicts)
+
+    states = live_states(args, plan)
+    need = [n for n in MEMORY_FILES if states[n] != "base"]
+    drifted = [n for n in MEMORY_FILES if states[n] == "other"]
+    would_overwrite = [{"file": n, "state": states[n],
+                        "live_bytes": len(read_or_empty(os.path.join(args.memory_dir, n))),
+                        "base_bytes": len(data[n]),
+                        "live_entries": count_entries(read_or_empty(os.path.join(args.memory_dir, n))),
+                        "base_entries": count_entries(data[n])} for n in drifted]
+    if drifted and not args.force:
+        raise Refusal("live files changed since apply (drifted): %s; use --force to overwrite them"
+                      % ", ".join(drifted), drifted=drifted, would_overwrite=would_overwrite)
+    res = {"command": "restore", "plan_id": plan["plan_id"], "restores": need,
+           "pending_back": [f[:-5] for f in verified], "pending_not_restored": not_restored,
+           "would_overwrite": would_overwrite}
+    if not need and not verified:
+        res.update(status="nothing_to_restore", message="nothing to restore", dry_run=not args.yes)
+        if args.yes and args.applied_file:
+            applied = load_applied(args.applied_file)
+            if applied["plans"].pop(plan["plan_id"], None) is not None:
+                save_applied(args.applied_file, applied)
+        return res
     if not args.yes:
         res.update(status="dry_run", dry_run=True)
         return res
     if not args.applied_file:
         raise Refusal("--applied-file is required for restore --yes")
     applied = load_applied(args.applied_file)
-    data = {n: open(os.path.join(args.backup_dir, n), "rb").read() for n in MEMORY_FILES}
+    for n in need:  # both destinations writable before the first write
+        real = os.path.realpath(os.path.join(args.memory_dir, n))
+        if not (os.access(os.path.dirname(real), os.W_OK | os.X_OK)
+                and (not os.path.exists(real) or os.access(real, os.W_OK))):
+            raise Refusal("%s is not writable; nothing changed" % n)
+    if verified and not os.access(args.pending_dir, os.W_OK | os.X_OK):
+        raise Refusal("pending dir is not writable; nothing changed")
     with Locks(args.memory_dir, args.lock_timeout):
-        for n in MEMORY_FILES:
-            target = os.path.join(args.memory_dir, n)
-            if os.path.exists(target):
-                atomic_write(target, data[n])
-            else:
-                write_private(target, data[n])
-            if sha_file(target) != plan["base_sha256"][n]:
-                raise Refusal("restored %s does not match base" % n)
-    for f in back:
-        dest = os.path.join(args.pending_dir, f)
-        src = os.path.join(sdir, f)
-        if not os.path.exists(dest):
-            shutil.copyfile(src, dest)
-        if sha_file(dest) != sha_file(src):
-            raise Refusal("restored proposal %s does not verify" % f)
-        os.unlink(src)
+        states = live_states(args, plan)
+        if [n for n in MEMORY_FILES if states[n] == "other"] and not args.force:
+            raise Refusal("live files changed since apply (drifted)",
+                          drifted=[n for n in MEMORY_FILES if states[n] == "other"])
+        need = [n for n in MEMORY_FILES if states[n] != "base"]
+        prior = {n: read_or_empty(os.path.join(args.memory_dir, n)) for n in need}
+        existed = {n: os.path.lexists(os.path.join(args.memory_dir, n)) for n in need}
+        try:
+            for n in need:
+                target = os.path.join(args.memory_dir, n)
+                put_file(target, data[n])
+                if sha_file(target) != plan["base_sha256"][n]:
+                    raise Refusal("restored %s does not match base" % n)
+        except (OSError, Refusal) as e:
+            put_back, failed = [], []
+            for n in need:
+                target = os.path.join(args.memory_dir, n)
+                if sha_or_none(target) == sha_bytes(prior[n]) or \
+                        (not existed[n] and not os.path.lexists(target)):
+                    continue
+                try:
+                    put_file(target, prior[n])
+                except OSError:
+                    pass
+                if sha_or_none(target) == sha_bytes(prior[n]):
+                    put_back.append(n)
+                else:
+                    failed.append(n)
+            msg = str(e) if isinstance(e, Refusal) else "restore write failed: %s" % e
+            raise Refusal(msg, rolled_back=not failed, put_back=put_back, rollback_failed=failed)
+    back, failed_pending = [], []
+    for f in verified:
+        dest, src = os.path.join(args.pending_dir, f), os.path.join(sdir, f)
+        created = False
+        try:
+            if not os.path.exists(dest):
+                shutil.copyfile(src, dest)
+                created = True
+            if sha_file(dest) != sha_file(src):
+                if created:
+                    os.unlink(dest)
+                raise OSError("restored proposal %s does not verify" % f)
+            os.unlink(src)
+            back.append(f[:-5])
+        except OSError as e:
+            failed_pending.append({"id": f[:-5], "reason": str(e)})
+    res["pending_back"] = back
+    res["pending_not_restored"] = not_restored + failed_pending
+    if failed_pending:  # keep the applied record: the restore is not complete
+        res.update(status="restored_partial", dry_run=False, ok=False)
+        return res
     if applied["plans"].pop(plan["plan_id"], None) is not None or os.path.exists(args.applied_file):
         save_applied(args.applied_file, applied)
-    res.update(status="restored", dry_run=False)
+    res.update(status="restored_partial" if not_restored else "restored", dry_run=False)
+    if not_restored:
+        res["ok"] = False
     return res
 
 
@@ -539,6 +793,9 @@ def build_parser():
             p.add_argument("--lock-timeout", type=float, default=10.0)
         if name == "apply":
             p.add_argument("--supersede", action="store_true")
+        if name == "restore":
+            p.add_argument("--force", action="store_true",
+                           help="overwrite live files that are neither the plan base nor the target")
     return ap
 
 

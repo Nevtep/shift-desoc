@@ -1,6 +1,6 @@
 {
   "note": "Synthetic fixture with the shape of plan.json. Hashes and the plan id are placeholders; the real plan, targets and hashes stay in private server storage.",
-  "plan_id": "<first 16 hex of sha256 over the sorted base and target hashes>",
+  "plan_id": "<first 16 hex of sha256 over the canonical JSON of this plan without plan_id>",
   "base_sha256": {
     "MEMORY.md": "<sha256 of the live MEMORY.md the plan was written against>",
     "USER.md": "<sha256 of the live USER.md the plan was written against>"
