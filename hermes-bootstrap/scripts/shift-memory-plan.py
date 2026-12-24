@@ -276,15 +276,44 @@ def engram(cmd_args):
     return p
 
 
-def engram_has(topic, project, content):
-    p = engram(["search", topic, "--project", project])
-    if p.returncode != 0:
-        if "unknown project" in p.stderr:  # nothing was ever saved there
-            return False
-        raise Refusal("engram search failed for %s" % topic)
-    # The whole entry must appear as its own block of lines, not as a substring
-    # of something longer: an altered or extended copy is a mismatch.
-    return re.search(r"(?:^|\n)" + re.escape(content) + r"(?:\n|$)", p.stdout) is not None
+def engram_export(project):
+    """Full, parsed Engram export of one project. `engram search` only returns an excerpt,
+    so it can never prove that an entry exists or is intact. The export is written to a
+    private directory (0700, file 0600) that is always removed, on success and on error."""
+    d = tempfile.mkdtemp(prefix="memplan-engram-")
+    try:
+        os.chmod(d, 0o700)
+        path = os.path.join(d, "export.json")
+        p = engram(["export", path, "--project", project])
+        if p.returncode != 0:
+            raise Refusal("engram export failed for project %s" % project)
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            raise Refusal("engram export is not readable JSON for project %s" % project)
+        obs = data.get("observations") if isinstance(data, dict) else None
+        if not isinstance(obs, list):
+            raise Refusal("engram export has no observations list")
+        return [o for o in obs if isinstance(o, dict)]
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def engram_has(topic, project, content, observations=None):
+    """True only when exactly one live record in `project` has this topic and exactly this
+    content. A different project, topic, content or a deleted record never counts; two live
+    records on one topic are a refusal, because a retry must not pile up duplicates."""
+    obs = engram_export(project) if observations is None else observations
+    live = [o for o in obs
+            if o.get("topic_key") == topic and o.get("project") == project
+            and not o.get("deleted_at")]
+    if not live:
+        return False
+    if len(live) > 1:
+        raise Refusal("more than one live Engram record for %s" % topic)
+    # Engram trims one trailing newline from the stored content.
+    return live[0].get("content") in (content, content.rstrip("\n"))
 
 
 def planned_entries(plan, base_text, target_text):
@@ -347,22 +376,30 @@ def do_archive(args, plan):
             raise Refusal("backup of %s does not match base" % n)
 
     entries = []
+    project = plan["engram_project"]
+    # One full export up front decides what already exists; the read-back after each save
+    # re-exports, so it checks what Engram really holds and not what we asked it to store.
+    before = engram_export(project) if any(p["engram"] for p in planned) else []
     for p in planned:
         rec = {"file": p["file"], "n": p["n"], "topic": p["topic"], "sha256": p["sha256"]}
         if not p["engram"]:
             rec["status"] = "private_only"
-        elif engram_has(p["topic"], plan["engram_project"], p["text"]):
+        elif engram_has(p["topic"], project, p["text"], before):
             rec["status"] = "already_present"
         else:
             title = "Memory archive %s #%d" % (plan["date"], p["n"])
             r = engram(["save", title, p["text"], "--type", "learning", "--project",
-                        plan["engram_project"], "--scope", "project", "--topic", p["topic"]])
+                        project, "--scope", "project", "--topic", p["topic"]])
             if r.returncode != 0:
                 raise Refusal("engram save failed for %s" % p["topic"], entry=p["n"])
-            if not engram_has(p["topic"], plan["engram_project"], p["text"]):
-                raise Refusal("engram read-back mismatch for %s" % p["topic"], entry=p["n"])
             rec["status"] = "saved"
         entries.append(rec)
+    # Final read-back of every Engram-bound entry from a fresh full export.
+    if any(p["engram"] for p in planned):
+        after = engram_export(project)
+        for p in planned:
+            if p["engram"] and not engram_has(p["topic"], project, p["text"], after):
+                raise Refusal("engram read-back mismatch for %s" % p["topic"], entry=p["n"])
     receipt = {
         "plan_id": plan["plan_id"], "created": now(),
         "base_sha256": plan["base_sha256"],
