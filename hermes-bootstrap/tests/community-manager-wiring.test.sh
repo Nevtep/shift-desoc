@@ -51,7 +51,7 @@ ids() { { grep -E "^($NEW|$OLD)=" "$WORK/$1/.env" || true; } | sort | tr '\n' ' 
 has() { test "$(ids "$1")" = "$2"; }
 
 # plugins NAME WANT: the real plugins read NAME/.env. WANT is the id both must authorise, or "none" when both must be inactive
-# with a warning that shows no id. Needs the shared resolver, which arrives with community-discovery (SHI-379).
+# with a warning that shows no id.
 cat > "$WORK/plugins.py" <<'PY'
 import importlib.util, logging, sys
 plugins, home, want = sys.argv[1:]
@@ -76,7 +76,6 @@ for name in ("reel-approval", "community-discovery"):
         assert store is not None and store.approver_id == int(want), f"{name} does not authorise {want}"
 PY
 plugins() {
-  [[ -f "$ROOT/hermes-bootstrap/scripts/shift-community-manager.py" ]] || { echo "skip - $1: the shared resolver is not in this tree"; return 0; }
   check "$1: both plugins authorise $2" python3 "$WORK/plugins.py" "$ROOT/hermes-bootstrap/plugins" "$WORK/$1" "$2"
 }
 
