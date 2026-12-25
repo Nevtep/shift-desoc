@@ -307,13 +307,17 @@ def check_identity_gemini(measure, reference, wav, floor=IDENTITY_FLOOR):
     return r
 
 
-def check_duration(video_s, audio_s, low=40.0, high=60.0):
-    """A reel lasts 40 to 60 s and its video follows the narration (lead and tail only)."""
+def check_duration(video_s, audio_s, logo_s=None, low=40.0, high=60.0, tolerance=0.4):
+    """A reel lasts 40 to 60 s and its video is the narration, its lead and tail, and the closing with the logo."""
+    sys.path.insert(0, str(HERE))
+    import logo_check
+    import narration
+    expected = audio_s + narration.LEAD_S + narration.TAIL_S + (logo_check.DEFAULT_LOGO_S if logo_s is None else logo_s)
     problems = []
     if not low <= video_s <= high:
         problems.append(f"the reel lasts {video_s:.1f} s, outside {low:.0f} to {high:.0f} s")
-    if not audio_s + 0.5 <= video_s <= audio_s + 3.0:
-        problems.append(f"the video ({video_s:.1f} s) does not follow the narration ({audio_s:.1f} s)")
+    if abs(video_s - expected) > tolerance:
+        problems.append(f"the video ({video_s:.1f} s) does not follow the narration ({audio_s:.1f} s): {expected:.1f} s were expected")
     return {"ok": not problems, "problems": problems, "video_s": round(video_s, 2), "audio_s": round(audio_s, 2)}
 
 
@@ -379,7 +383,7 @@ def run(reel_dir, spec, reference=None, measure=ecapa_similarity, recognise_word
         "logo": check_logo(video),
     }
     if gemini:
-        checks["duration"] = check_duration(video_seconds(video), timings["audio_s"])
+        checks["duration"] = check_duration(video_seconds(video), timings["audio_s"], spec.get("logoSec"))
     return summarise(checks)
 
 

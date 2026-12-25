@@ -19,8 +19,10 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reels_env
 
-ENV_FILE = reels_env.GEMINI_ENV_FILE
-ENV_MAIN = reels_env.MAIN_ENV_FILE
+# Named here, in the only program that opens them: the owner gate asks before a script that names a secret file runs, and
+# reels_env.py, which every reel tool uses, does not need them.
+ENV_FILE = reels_env.DATA_DIR / ".env.gemini-tts"     # key, model and voice id
+ENV_MAIN = reels_env.DATA_DIR / ".env"                # holds the two provider selectors
 DEFAULT_MODEL = "gemini-3.8-flash-tts"
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 RATE = 24000
@@ -61,11 +63,13 @@ def load_config(path=ENV_FILE):
 
 
 def _selector(path, name, current, other):
+    """Only the line of the selector counts: the main file also holds lists and quoted values, which are not for this program."""
     try:
-        value = _parse(path).get(name, "")
-    except (OSError, GeminiTtsError):
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
         return current
-    return other if value == other else current
+    values = [line.partition("=")[2].strip() for line in lines if line.startswith(name + "=")]
+    return other if values and values[-1] == other else current
 
 
 def reels_provider(path=ENV_MAIN):
@@ -131,15 +135,15 @@ def _to_wav(data, mime):
     return data, frames / rate
 
 
-def synthesize(text, output, config, style="", transport=http_transport, retries=2, sleep=time.sleep, clock=time.monotonic):
-    """Write the narration as WAV and return its real provenance and measures (no text, no key)."""
+def synthesize(text, output, config, style="", transport=http_transport, retries=2, timeout=TIMEOUT_S, sleep=time.sleep, clock=time.monotonic):
+    """Write the narration as WAV and return its real provenance and measures (no text, no key). `timeout` is per attempt."""
     body = build_request(config, text, style)
     headers = {"x-goog-api-key": config["key"]}
     started = clock()
     attempt = 0
     while True:
         try:
-            reply = transport(URL, headers, body, TIMEOUT_S)
+            reply = transport(URL, headers, body, timeout)
             data, mime = _audio(reply)
             wav, seconds = _to_wav(data, mime)
             break

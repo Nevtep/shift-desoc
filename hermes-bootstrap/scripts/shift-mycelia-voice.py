@@ -223,18 +223,36 @@ def _oral():
     return module
 
 
-def gemini_synth(env_path=None):
-    """The Gemini synthesiser for the Telegram channel, only when MYCELIA_TELEGRAM_TTS_PROVIDER=gemini; otherwise None.
-    The selector, the key and the voice id all come from the files named in docs/gemini-tts-config.md."""
-    spec = importlib.util.spec_from_file_location("gemini_tts", HERE.parent / "reels" / "scripts" / "gemini_tts.py")
+# The say script gives the whole command 85 s. Two attempts of 25 s and the pause between them leave room for the lock and Piper.
+GEMINI_TIMEOUT_S, GEMINI_RETRIES = 25, 1
+
+
+def _load_gemini():
+    """The adapter lives with the reels code. Repo layout (tests) has it next to this folder; the installed copy of this script is alone
+    in $HERMES_HOME/scripts, so the bootstrap directory comes from SHIFT_BOOTSTRAP_DIR (default /opt/shift-hermes/bootstrap)."""
+    near = HERE.parent / "reels" / "scripts" / "gemini_tts.py"
+    path = near if near.exists() else Path(os.environ.get("SHIFT_BOOTSTRAP_DIR", "/opt/shift-hermes/bootstrap")) / "reels" / "scripts" / "gemini_tts.py"
+    spec = importlib.util.spec_from_file_location("gemini_tts", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def gemini_synth(env_path=None, incident_log=None):
+    """The Gemini synthesiser for the Telegram channel, only when MYCELIA_TELEGRAM_TTS_PROVIDER=gemini; otherwise None.
+    The selector, the key and the voice id all come from the files named in docs/gemini-tts-config.md. An adapter that cannot be
+    loaded is logged and the current voice answers: a missing file must never silence it."""
+    try:
+        module = _load_gemini()
+    except Exception as error:
+        _log_incident(incident_log, "telegram_conversational", f"the adapter could not be loaded ({type(error).__name__})", provider="gemini")
+        return None
     if (module.telegram_provider(env_path) if env_path else module.telegram_provider()) != "gemini":
         return None
 
     def synth(text, output):
         try:
-            return module.synthesize(text, output, module.load_config())
+            return module.synthesize(text, output, module.load_config(), retries=GEMINI_RETRIES, timeout=GEMINI_TIMEOUT_S)
         except module.GeminiTtsError as error:
             raise VoiceError(str(error)) from None
     return synth
@@ -375,7 +393,7 @@ def main(argv):
             result = synthesize(text, wav, config, args.profile, args.alternative,
                                 fallback=_piper_fallback if args.cmd == "say" else None,
                                 incident_log=STATE_DIR / "incidents.log",
-                                gemini=gemini_synth() if args.cmd == "say" else None)
+                                gemini=gemini_synth(incident_log=STATE_DIR / "incidents.log") if args.cmd == "say" else None)
         if wav != out:
             _encode(wav, out)
     except VoiceError as e:

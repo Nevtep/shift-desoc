@@ -151,6 +151,16 @@ class SynthesizeTest(Case):
             g.synthesize("Hola.", self.out, self.cfg(), transport=always, retries=2, sleep=lambda s: None)
         self.assertEqual(len(calls), 3)
 
+    def test_the_selectors_do_not_depend_on_the_other_lines_of_the_file(self):
+        p = Path(self.d) / "main.env"
+        for other in (b"TELEGRAM_ALLOWED_USERS=1,2", b'NAME="a b"', b"X=a=b", b"NAME=\xff"):
+            for read, name, current in ((g.telegram_provider, "MYCELIA_TELEGRAM_TTS_PROVIDER", "zonos3"), (g.reels_provider, "MYCELIA_REELS_TTS_PROVIDER", "qwen3")):
+                with self.subTest(other=other, name=name):
+                    p.write_bytes(other + f"\n{name}=gemini\n".encode() + other + b"\n")
+                    self.assertEqual(read(p), "gemini")
+                    p.write_bytes(other + f"\n#{name}=gemini\n{name}=x\n".encode())
+                    self.assertEqual(read(p), current)
+
     def test_a_permanent_error_is_not_retried(self):
         calls = []
         def deny(*a):

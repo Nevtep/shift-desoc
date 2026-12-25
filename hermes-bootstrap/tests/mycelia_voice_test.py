@@ -9,7 +9,9 @@ import importlib.util
 import io
 import json
 import os
+import re
 import struct
+import subprocess
 import tempfile
 import threading
 import time
@@ -223,6 +225,64 @@ class GeminiChannelTest(unittest.TestCase):
         p.write_text("MYCELIA_TELEGRAM_TTS_PROVIDER=zonos3\n")
         self.assertIsNone(mv.gemini_synth(p))
         self.assertIsNone(mv.gemini_synth(Path(self.tmp.name) / "missing"))
+
+    def installed(self):
+        """The provider as the setup script installs it: alone in $HERMES_HOME/scripts, with the reels code only in the bootstrap directory."""
+        home = Path(self.tmp.name) / "home"
+        env = {**os.environ, "HERMES_HOME": str(home), "SHIFT_MYCELIA_VOICE_SKIP_RUNTIME": "1"}
+        subprocess.run(["bash", str(HERE / "scripts" / "shift-mycelia-voice-setup.sh")], env=env, check=True, capture_output=True)
+        s = importlib.util.spec_from_file_location("mv_installed", home / "scripts" / "shift-mycelia-voice.py")
+        module = importlib.util.module_from_spec(s)
+        s.loader.exec_module(module)
+        return module
+
+    def test_the_installed_copy_finds_the_adapter(self):
+        module, p = self.installed(), Path(self.tmp.name) / "env"
+        with mock.patch.dict(os.environ, {"SHIFT_BOOTSTRAP_DIR": str(HERE)}):
+            p.write_text("MYCELIA_TELEGRAM_TTS_PROVIDER=zonos3\n")
+            self.assertIsNone(module.gemini_synth(p))
+            p.write_text("MYCELIA_TELEGRAM_TTS_PROVIDER=gemini\n")
+            self.assertIsNotNone(module.gemini_synth(p))
+
+    def test_a_missing_or_broken_adapter_leaves_the_current_voice_and_is_logged(self):
+        module, broken = self.installed(), Path(self.tmp.name) / "broken"
+        (broken / "reels" / "scripts").mkdir(parents=True)
+        (broken / "reels" / "scripts" / "gemini_tts.py").write_text("def (")
+        for folder in (Path(self.tmp.name) / "nowhere", broken):
+            with self.subTest(folder=folder.name), mock.patch.dict(os.environ, {"SHIFT_BOOTSTRAP_DIR": str(folder)}):
+                self.log.unlink(missing_ok=True)
+                self.assertIsNone(module.gemini_synth(incident_log=self.log))
+                self.assertIn("provider=gemini", self.log.read_text())
+
+    def test_the_command_logs_a_broken_adapter_in_the_incident_file(self):
+        source = Path(self.tmp.name) / "in.txt"; source.write_text("Hola.")
+        with mock.patch.object(mv, "STATE_DIR", Path(self.tmp.name)), mock.patch.object(mv, "_load_gemini", side_effect=OSError), \
+                mock.patch.object(mv, "load_config", return_value=self.cfg), \
+                mock.patch.object(mv, "synthesize", return_value={"provider": "zonos3", "audio_s": None, "text": ""}) as said:
+            self.assertEqual(mv.main(["say", "telegram_conversational", str(source), str(self.out)]), 0)
+        self.assertIsNone(said.call_args.kwargs["gemini"])
+        self.assertIn("provider=gemini", self.log.read_text())
+
+    def test_every_attempt_fits_in_the_budget_of_the_command(self):
+        say = (HERE / "scripts" / "shift-mycelia-voice-say.sh").read_text()
+        budget = int(re.search(r"SHIFT_MYCELIA_VOICE_BUDGET_S:-(\d+)", say).group(1))
+        p, waits, timeouts = Path(self.tmp.name) / "env", [], []
+        p.write_text("MYCELIA_TELEGRAM_TTS_PROVIDER=gemini\n")
+        real = mv._load_gemini
+
+        def load():
+            module = real()
+            def transport(url, headers, body, timeout):
+                timeouts.append(timeout)
+                raise module.Transient("Gemini request failed: TimeoutError")
+            plain = module.synthesize
+            module.synthesize = lambda *a, **k: plain(*a, transport=transport, sleep=waits.append, **k)
+            module.load_config = lambda: {"key": "k", "model": "m", "voice": "v"}
+            return module
+        with mock.patch.object(mv, "_load_gemini", load), self.assertRaises(mv.VoiceError):
+            mv.gemini_synth(p)("Hola.", self.out)
+        self.assertGreaterEqual(len(timeouts), 2)       # one transient failure is still retried
+        self.assertLessEqual(sum(timeouts) + sum(waits), budget - 25)       # room for the lock and for Piper
 
     def test_a_reels_profile_never_uses_the_telegram_selector(self):
         called = []
