@@ -1,5 +1,7 @@
 # Reel narrator (Qwen3, narrative-D)
 
+> Rollback reference only. Mycelia Soul on Gemini is the active voice for reels and Telegram: the artistic direction is `docs/mycelia-soul-direction.md`. Qwen3 narrative-D stays installed for technical rollback.
+
 Reels are narrated with the voice the owner approved on 2026-12-21: Qwen3-TTS, identity C, configuration `narrative-D` v1
 (`hermes-bootstrap/voice/narrator-D.json`). Telegram keeps ZONOS3 C-Z3 with Piper as fallback (SHI-363); both share identity C.
 

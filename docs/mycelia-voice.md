@@ -1,5 +1,7 @@
 # Mycelia voice
 
+> Rollback reference only. Mycelia Soul on Gemini is the active voice for reels and Telegram: the artistic direction is `docs/mycelia-soul-direction.md`. ZONOS3 with Piper and Qwen3 stay installed for technical rollback.
+
 One vocal identity for every channel: **identity C**, cloned from the Qwen3-TTS VoiceDesign master WAV and synthesized by **ZONOS3-Mini** (`language=es`, speaker embedding mode, seed 7). Decision of the owner after listening to the round-3 samples.
 
 | Profile | Sample | Use | On failure |
