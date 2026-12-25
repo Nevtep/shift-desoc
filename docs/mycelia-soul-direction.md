@@ -2,7 +2,7 @@
 
 The single source of the artistic direction of Mycelia's voice. Skills point here; they do not copy it.
 
-Mycelia Soul is the definitive vocal identity for Telegram and reels. Gemini (`gemini-3.8-flash-tts`) is the active provider of both channels, with the same voice id. Qwen3 (reels, narrative-D) and ZONOS3 with Piper (Telegram) stay installed for technical rollback only: `docs/gemini-tts-config.md` says how to switch a channel back. Nothing in this direction depends on them.
+Mycelia Soul is the definitive vocal identity for Telegram and reels. Gemini (`gemini-3.8-flash-tts`) is the active provider of both channels, with the same voice id. Each channel reads its own selector; if a selector is missing the code falls back to the previous provider, which is the rollback path. Qwen3 (reels, narrative-D) and ZONOS3 with Piper (Telegram) stay installed for technical rollback only: `docs/gemini-tts-config.md` says how to switch a channel back. Nothing in this direction depends on them.
 
 ## Four layers, kept apart
 

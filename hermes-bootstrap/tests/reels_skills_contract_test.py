@@ -87,6 +87,7 @@ class ReelsSkills(unittest.TestCase):
 
     def test_the_provider_rule_names_the_selector_and_the_rollback(self):
         t = self.text("shift-reels-series")
+        self.assertIn("rollback only", t)
         self.assertIn("MYCELIA_REELS_TTS_PROVIDER", t)
         self.assertRegex(t, r"(?i)rollback")
 
@@ -119,6 +120,12 @@ class DirectionDocument(unittest.TestCase):
         t = self.text()
         self.assertRegex(t, r"(?i)active provider")
         self.assertRegex(t, r"(?i)rollback")
+
+    def test_the_rollback_narrator_document_has_no_rule_that_reads_as_active(self):
+        t = (DOCS / "reels-narrator.md").read_text()
+        for phrase in ("approved the voice definitively", "no other voice, ever", "no other voice is ever used"):
+            self.assertNotIn(phrase, t)
+        self.assertIn("Historical", t)
 
     def test_the_older_voice_documents_point_to_it_and_say_they_are_rollback_only(self):
         for name in ("reels-narrator.md", "mycelia-voice.md"):
