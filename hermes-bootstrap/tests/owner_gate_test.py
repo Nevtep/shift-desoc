@@ -523,6 +523,11 @@ class Deletions(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(shell(command))
 
+    def test_the_program_that_reads_the_gemini_key_still_asks(self):
+        found = shell(f"python3 {REELS}/gemini_tts.py")
+        self.assertIsNotNone(found)
+        self.assertEqual(found.category, "secrets")
+
     def test_the_same_tools_ask_when_they_delete_something_else_or_it_is_not_known(self):
         sync, reel = f"python3 {REELS}/reels_env.py sync", f"python3 {REELS}/make_reel.py spec.json"
         for command in (sync, f"{sync} /opt/data/shift-reels", f"{sync} {SCRATCH}/../../../shift-reels", f"{sync} ../x", f"{sync} $T", f"{sync} $(cat t)", f"{sync} ''",

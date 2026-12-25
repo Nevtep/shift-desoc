@@ -1,6 +1,6 @@
 # Gemini TTS configuration (SHI-402)
 
-How the Gemini speech settings reach Hermes, what the speech adapter can rely on, and how to activate and roll back each channel. This covers configuration only. The adapter, the voice direction and the quality checks are Mycelia's work in the same issue. Until the adapter reads the selectors, changing them has no effect.
+How the Gemini speech settings reach Hermes, what the speech adapter can rely on, and how to activate and roll back each channel. This covers configuration only. The adapter, the voice direction and the quality checks are Mycelia's work in the same issue. Changing a selector changes the voice of that channel at once.
 
 ## Contract
 
@@ -19,6 +19,7 @@ Rules for the adapter:
 - **Selectors.** Reels accepts `qwen3` or `gemini`. Telegram accepts `zonos3` (with its Piper fallback) or `gemini`. Bootstrap always writes one of those: an empty or invalid value becomes the current provider, and an invalid one also logs a `WARN`. If the line is missing, use the default.
 - **Missing credentials.** `.env.gemini-tts` exists only after a key has been loaded, and the voice id may be missing. With `gemini` selected and either one missing, treat it as a synthesis error of that channel.
 - **The key stays inside the synthesiser.** Do not export it, pass it as an argument, log it or put it in an error message. Send it in the `x-goog-api-key` header, not in the URL.
+- **Time.** Telegram makes two attempts of 25 s, inside the 85 s of the say script; reels make three of 90 s.
 - **`tts.provider` does not change.** Hermes keeps calling `mycelia-voice` (`shift-mycelia-voice-say.sh`), within the time limits in `managed-keys.yaml`. The Telegram selector is applied inside that command.
 
 Adding a provider name, renaming a variable or moving a file changes this contract: agree on it in SHI-402 first, then update `bootstrap.sh`, this page and `hermes-bootstrap/tests/gemini-tts-wiring.test.sh` together.
@@ -49,6 +50,12 @@ The file belongs to the `hermes` user, and agent terminals run as that same user
    docker exec -u hermes shift-hermes stat -c '%a %U' /opt/data/.env.gemini-tts      # 600 hermes
    docker exec -u hermes shift-hermes cut -d= -f1 /opt/data/.env.gemini-tts          # the three names
    docker exec -u hermes shift-hermes grep _TTS_PROVIDER= /opt/data/.env             # qwen3 and zonos3
+   ```
+
+   `update.sh` does not refresh the reels runtime. Before reels use a new version, copy it (this replaces its code, so the owner gate asks):
+
+   ```bash
+   docker exec -u hermes shift-hermes python3 /opt/shift-hermes/bootstrap/reels/scripts/reels_env.py sync
    ```
 
 5. Validate one channel with the adapter's own test command. Then set only that channel's selector to `gemini` and repeat step 3. The dry run shows the change, for example `MYCELIA_TELEGRAM_TTS_PROVIDER (zonos3 -> gemini)`.

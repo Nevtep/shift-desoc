@@ -10,10 +10,12 @@ import hashlib
 import importlib.util
 import json
 import struct
+import contextlib
 import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest import mock
 
 REELS = Path(__file__).resolve().parent.parent / "reels"
 
@@ -136,14 +138,44 @@ class CleanTextTest(unittest.TestCase):
 
 
 class DurationTest(unittest.TestCase):
+    """The video is the narration, its lead and tail, and the closing with the logo (src/timeline.ts)."""
+
+    def test_a_reel_with_its_logo_closing_passes(self):
+        # Real renders: (video, narration, seconds of logo).
+        for video, audio, logo in ((56.4, 52.25, 2.8), (51.567, 47.52, 2.8), (45.6, 41.533, 2.8), (56.6, 52.25, 3.0), (56.1, 52.25, 2.5)):
+            with self.subTest(video=video, logo=logo):
+                self.assertTrue(qc.check_duration(video, audio, logo)["ok"])
+
+    def test_the_default_logo_is_the_one_of_the_render(self):
+        self.assertTrue(qc.check_duration(56.4, 52.25)["ok"])
+
     def test_a_reel_is_between_40_and_60_seconds(self):
-        self.assertTrue(qc.check_duration(53.55, 52.25)["ok"])
         for total in (30.0, 61.0):
-            self.assertFalse(qc.check_duration(total, total - 1.3)["ok"], total)
+            r = qc.check_duration(total, total - 4.1)
+            self.assertEqual(len(r["problems"]), 1, r)
+            self.assertIn("outside", r["problems"][0])
 
     def test_the_video_must_follow_the_audio(self):
-        self.assertFalse(qc.check_duration(58.0, 45.0)["ok"])
-        self.assertFalse(qc.check_duration(48.0, 52.25)["ok"])
+        for video, audio in ((58.0, 45.0), (48.0, 52.25), (53.55, 52.25), (58.0, 52.25)):      # 53.55: the logo closing is missing
+            with self.subTest(video=video):
+                self.assertFalse(qc.check_duration(video, audio)["ok"])
+
+    def test_the_quality_gate_uses_the_logo_seconds_of_the_spec(self):
+        d = Path(tempfile.mkdtemp(prefix="soul-")); self.addCleanup(__import__("shutil").rmtree, d, True)
+        (d / "narration.json").write_text(json.dumps({"provider": "gemini"}))
+        (d / "timings.json").write_text(json.dumps({"audio_s": 52.25, "sentences": []}))
+        (d / "subtitles.srt").write_text(""); (d / "narration.wav").write_bytes(b"x")
+        good = {"ok": True, "problems": []}
+        names = ("check_provenance_for", "check_identity_gemini", "check_language", "check_transcript", "check_subtitles", "check_mix", "check_logo")
+        with contextlib.ExitStack() as stack:
+            for n in names:
+                stack.enter_context(mock.patch.object(qc, n, return_value=good))
+            seconds = stack.enter_context(mock.patch.object(qc, "video_seconds"))
+            for logo, video, ok in ((None, 56.35, True), (3.0, 56.55, True), (3.0, 55.9, False)):
+                with self.subTest(logo=logo, video=video):
+                    seconds.return_value = video
+                    spec = {"narration": {"intro": "Hola.", "steps": ["Uno."], "outro": "Fin."}, **({"logoSec": logo} if logo else {})}
+                    self.assertIs(qc.run(d, spec, recognise_words=lambda p: [])["checks"]["duration"]["ok"], ok)
 
 
 class GeminiQcTest(unittest.TestCase):

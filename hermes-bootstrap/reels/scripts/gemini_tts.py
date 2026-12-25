@@ -19,8 +19,10 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reels_env
 
-ENV_FILE = reels_env.GEMINI_ENV_FILE
-ENV_MAIN = reels_env.MAIN_ENV_FILE
+# Named here, in the only program that opens them: the owner gate asks before a script that names a secret file runs, and
+# reels_env.py, which every reel tool uses, does not need them.
+ENV_FILE = reels_env.DATA_DIR / ".env.gemini-tts"     # key, model and voice id
+ENV_MAIN = reels_env.DATA_DIR / ".env"                # holds the two provider selectors
 DEFAULT_MODEL = "gemini-3.8-flash-tts"
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 RATE = 24000
@@ -131,15 +133,15 @@ def _to_wav(data, mime):
     return data, frames / rate
 
 
-def synthesize(text, output, config, style="", transport=http_transport, retries=2, sleep=time.sleep, clock=time.monotonic):
-    """Write the narration as WAV and return its real provenance and measures (no text, no key)."""
+def synthesize(text, output, config, style="", transport=http_transport, retries=2, timeout=TIMEOUT_S, sleep=time.sleep, clock=time.monotonic):
+    """Write the narration as WAV and return its real provenance and measures (no text, no key). `timeout` is per attempt."""
     body = build_request(config, text, style)
     headers = {"x-goog-api-key": config["key"]}
     started = clock()
     attempt = 0
     while True:
         try:
-            reply = transport(URL, headers, body, TIMEOUT_S)
+            reply = transport(URL, headers, body, timeout)
             data, mime = _audio(reply)
             wav, seconds = _to_wav(data, mime)
             break
