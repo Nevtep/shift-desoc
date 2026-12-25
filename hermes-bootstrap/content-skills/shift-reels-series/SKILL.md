@@ -70,6 +70,7 @@ The voice of every narrated reel is Mycelia Soul, produced by Gemini (`gemini-3.
 ## Story design (reels)
 
 - Own script, never a carousel copy: a recognizable everyday situation, a hook in the first 2 seconds (a question or a concrete image, under 16 words), a conflict, a reflection and a memorable close. The series keep their calendar and their own episode memory.
+- Image direction is `docs/reels-visual-direction.md` (single source): a character and relationship sheet and a card per scene before any image, social plausibility of motivations and relationships, visual continuity, and a visual review before the render. `make_reel.py --validate-only` refuses a story without them. When a script changes, every reused image is reviewed again against the new text; it is kept if it still fits, and a new review confirms it.
 - One full bleed Brand Kit illustration per scene (6 to 8 scenes for 40 to 50 seconds), same characters across scenes (name their clothes in every prompt), subject in the lower 55 percent, plain sky on top for the subtitles. Image style block and the three official references from `shift-reels-publishing` apply unchanged.
 - Little simultaneous text: only subtitles, one meaning unit at a time. No cards, lists, interfaces, headlines or static plates unless the story needs one.
 - Soft camera, depth and organic crossfades are done by the engine (story mode). Music follows the story, ducks under the voice and fades out over the closing.

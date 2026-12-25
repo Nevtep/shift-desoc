@@ -17,6 +17,7 @@ import narration  # noqa: E402  (voz, tiempos, subtitulos y mezcla)
 import gemini_tts  # noqa: E402
 import logo_check  # noqa: E402  (el cierre debe mostrar el logo oficial)
 import reels_env  # noqa: E402  (todas las rutas fuera de git, en un solo lugar)
+import visual_direction  # noqa: E402  (SHI-416: fichas, tarjetas y revision visual antes del render)
 FPS = 30
 BANNED = ['\u2014', '\u2013']  # raya y semirraya: prohibidas por el Brand Kit y por Diseño
 
@@ -126,6 +127,7 @@ def validate_story(spec, base):
             errs.append(f'{name}.backdrop no existe: {bd}')
         if st.get('visual') and st['visual'].get('type') not in (None, 'none'):
             errs.append(f'{name}.visual: una historia no lleva tarjetas ni listas')
+    errs += visual_direction.validate(spec, base)       # SHI-416: character sheet, scene cards and the visual review before any render
     return errs, warns
 
 
