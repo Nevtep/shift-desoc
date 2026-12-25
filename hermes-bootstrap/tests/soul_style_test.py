@@ -99,9 +99,15 @@ class DirectionLimitsTest(unittest.TestCase):
         for bad in ("speak slowly and carefully", "a faster pace at the end", "slow rhythm", "a calm cadence",
                     "long pauses between sentences", "almost whispering", "with an Argentine accent",
                     "a lower pitch", "audible breathing", "change the voice identity", "let the silence grow",
-                    "more tempo", "speak softly"):
+                    "more tempo", "unhurried", "take your time", "a low voice", "in a hushed tone",
+                    "deliberate and measured", "stop for a beat", "drawn out", "lingering on the last word"):
             with self.subTest(bad=bad):
                 self.refused(bad)
+
+    def test_tone_words_the_base_style_itself_uses_are_not_refused(self):
+        for ok in ("quiet confidence", "softly curious", "Warm, with quiet worry in the conversation."):
+            with self.subTest(ok=ok):
+                self.assertEqual(ss.validate_direction(ok), ok)
 
     def test_a_direction_over_240_characters_is_refused(self):
         self.refused("curious " * 40)

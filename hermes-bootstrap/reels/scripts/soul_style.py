@@ -25,8 +25,8 @@ TAG = re.compile(r"[<\[][a-zA-Z_ ]{2,20}[>\]]")
 # Words that would change what the base style fixes. The direction carries emotion only.
 _FORBIDDEN = re.compile(
     r"\b(slow\w*|fast\w*|quick\w*|speed\w*|pace|pacing|tempo|rhythm\w*|cadence|rush\w*|hurr\w*|"
-    r"pause\w*|silence\w*|"
-    r"whisper\w*|soft(ly)?|quiet(ly)?|"
+    r"pause\w*|silence\w*|beat|linger\w*|drawn out|take your time|unhurried|measured|deliberate\w*|hold back|"
+    r"whisper\w*|hush\w*|low voice|speak lower|lower tone|"
     r"accent\w*|dialect\w*|rioplatense|argentin\w*|"
     r"pitch\w*|lower voice|higher voice|deeper|"
     r"breath\w*|sigh\w*|"
