@@ -46,7 +46,7 @@ def complete(s):
     for sc in [s["intro"]] + s["steps"]:
         if sc.get("backdrop"):
             sc["card"] = dict(card)
-    s["visual_review"] = vd.review_record(s, "ok", "test")
+    s["visual_review"] = vd.review_record(s, "ok", "test", _BASE)
     return s
 
 
@@ -112,7 +112,7 @@ class StoryValidationTest(unittest.TestCase):
     def test_the_narration_is_international_spanish_with_tuteo(self):
         s = story()
         s["narration"]["intro"] = "¿Te acuerdas de la última vez que tocaste el timbre del vecino?"
-        s["visual_review"] = vd.review_record(s, "ok", "test")      # a new script is reviewed again
+        s["visual_review"] = vd.review_record(s, "ok", "test", _BASE)      # a new script is reviewed again
         self.assertEqual(errors(s), [])
 
     def test_voseo_is_refused_in_a_story(self):

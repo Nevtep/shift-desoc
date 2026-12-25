@@ -7,7 +7,7 @@ The criteria live in one place, docs/reels-visual-direction.md. This module only
   * `card` on every scene: situation, emotion, face and gaze, posture, relation and distance, composition and
     light, evolution from the previous scene;
   * `visual_review`: the record that someone looked at each image against its script line and card. It is bound
-    to the script, the cards, the sheet and the image files by a hash, so changing any of them invalidates it;
+    to the script, the cards, the sheet and the image files by a hash, and each image file by its own hash, so changing any of them invalidates it;
     a new review can confirm the same images again without regenerating them.
 
 Standard library only. Nothing here generates an image or renders.
@@ -57,11 +57,9 @@ def script_hash(spec):
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def review_record(spec, result, by, base=None):
-    rec = {"result": result, "by": by, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "script_sha256": script_hash(spec)}
-    if base:
-        rec["images"] = _image_hashes(spec, base)
-    return rec
+def review_record(spec, result, by, base):
+    return {"result": result, "by": by, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "script_sha256": script_hash(spec),
+            "images": _image_hashes(spec, base)}
 
 
 def _blank(v):
@@ -98,8 +96,10 @@ def validate(spec, base):
         if rec.get("script_sha256") != script_hash(spec):
             errs.append("visual_review: el guion, las tarjetas o la ficha cambiaron despues de la revision; hay que revisar las imagenes de nuevo "
                         "(una imagen reutilizada se conserva si la nueva revision confirma su coherencia)")
-        elif isinstance(rec.get("images"), dict) and rec["images"] != _image_hashes(spec, base):
-            errs.append("visual_review: una imagen cambio despues de la revision; revisa de nuevo")
+        elif not isinstance(rec.get("images"), dict) or not rec["images"]:
+            errs.append("visual_review: la revision no registra los archivos de imagen revisados (stamp los registra); revisa de nuevo")
+        elif rec["images"] != _image_hashes(spec, base):
+            errs.append("visual_review: una imagen cambio despues de la revision (mismo nombre, otro archivo); revisa de nuevo")
     return errs
 
 
