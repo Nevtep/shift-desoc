@@ -80,18 +80,21 @@ def telegram_provider(path=ENV_MAIN):
     return _selector(path, "MYCELIA_TELEGRAM_TTS_PROVIDER", "zonos3", "gemini")
 
 
-def build_request(config, text, style=""):
+def build_request(config, text, style="", seed=None):
     """text is the verbatim transcript (inline tags allowed); style is the optional turn-level direction."""
     block = {"type": "text", "text": text}
     if style.strip():
         block["annotations"] = [{"type": "speech_metadata", "style": style.strip()}]
-    return {
+    body = {
         "model": config["model"],
         "input": [{"type": "user_input", "content": [block]}],
         "response_format": {"type": "audio", "mime_type": "audio/wav", "sample_rate": RATE},
         "generation_config": {"structured_speech_config": [{"voice": config["voice"], "language": "es"}]},
         "store": False,
     }
+    if seed is not None:
+        body["generation_config"]["seed"] = int(seed)
+    return body
 
 
 def http_transport(url, headers, body, timeout):
@@ -135,9 +138,9 @@ def _to_wav(data, mime):
     return data, frames / rate
 
 
-def synthesize(text, output, config, style="", transport=http_transport, retries=2, timeout=TIMEOUT_S, sleep=time.sleep, clock=time.monotonic):
+def synthesize(text, output, config, style="", transport=http_transport, retries=2, timeout=TIMEOUT_S, sleep=time.sleep, clock=time.monotonic, seed=None):
     """Write the narration as WAV and return its real provenance and measures (no text, no key). `timeout` is per attempt."""
-    body = build_request(config, text, style)
+    body = build_request(config, text, style, seed)
     headers = {"x-goog-api-key": config["key"]}
     started = clock()
     attempt = 0
@@ -160,4 +163,4 @@ def synthesize(text, output, config, style="", transport=http_transport, retries
     out.write_bytes(wav)
     return {"provider": "gemini", "origin": "api", "model": config["model"], "voice_label": "Mycelia Soul",
             "audio_s": round(seconds, 2), "latency_s": round(elapsed, 2), "attempts": attempt + 1, "chars": len(text),
-            "usage": reply.get("usage")}
+            "usage": reply.get("usage"), "seed": seed}

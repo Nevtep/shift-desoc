@@ -270,7 +270,8 @@ class NarrateWithGeminiApiTest(unittest.TestCase):
         self.d = Path(tempfile.mkdtemp(prefix="soul-")); self.addCleanup(__import__("shutil").rmtree, self.d, True)
         self.spec = json.loads(json.dumps(SPEC))
         self.spec["narration"]["intro"] = "Tres personas abren un taller. <short pause> ¿Cómo repartirías lo que ganan?"
-        self.spec["voice_style"] = "curious, warm, like telling a friend a story"
+        self.spec["voice_style"] = "Curious and complicit; the last question sincere."
+        self.spec["tag_notes"] = [{"tag": "<short pause>", "why": "the question lands after the situation is set"}]
         self.words = words_for(nar.full_text(self.spec))
 
     def run_it(self, synth):
@@ -288,7 +289,8 @@ class NarrateWithGeminiApiTest(unittest.TestCase):
         r = self.run_it(self.fake(seen))
         self.assertEqual(r["status"], "ok", r)
         self.assertIn("<short pause>", seen["text"])
-        self.assertEqual(seen["style"], "curious, warm, like telling a friend a story")
+        self.assertTrue(seen["style"].startswith("Tell the story in natural, neutral Latin American Spanish"))
+        self.assertTrue(seen["style"].endswith("Curious and complicit; the last question sincere."))
         self.assertNotIn("<", (self.d / "out" / "subtitles.srt").read_text())
         self.assertEqual((r["provider"], r["origin"]), ("gemini", "api"))
 

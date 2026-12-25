@@ -227,5 +227,12 @@ class SelectorTest(Case):
             self.assertEqual(g.telegram_provider(p), want, val)
 
 
+class SeedTest(unittest.TestCase):
+    def test_a_seed_goes_to_the_request_only_when_given(self):
+        cfg = {"model": "m", "voice": "v"}
+        self.assertNotIn("seed", g.build_request(cfg, "hola")["generation_config"])
+        self.assertEqual(g.build_request(cfg, "hola", "", 7)["generation_config"]["seed"], 7)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,8 @@ import time
 import wave
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 LEAD_S = 0.5            # silence before the first word
 TAIL_S = 0.8            # breathing room after the last one
 MIN_SCENE_S = 2.2
@@ -352,7 +354,9 @@ def narrate_gemini(spec, out_dir, synthesize, state_path=None, recognise_words=N
     with tempfile.TemporaryDirectory(prefix="gemini-take-", dir=str(out_dir)) as tmp:
         take = Path(tmp) / "take.wav"
         try:
-            result = synthesize(tagged_text(spec), take, spec.get("voice_style", ""))
+            import soul_style                        # mycelia-soul-style-v1 + the optional emotional direction, checked before any call
+            style, style_record = soul_style.effective(spec)
+            result = synthesize(tagged_text(spec), take, style)
             if result.get("provider") != "gemini":
                 raise NarrationError(f"provider {result.get('provider')!r} is not 'gemini'; this channel never mixes voices")
             prov = gemini_provenance(result.get("origin"), result.get("model"), result.get("voice_label"))
@@ -367,6 +371,8 @@ def narrate_gemini(spec, out_dir, synthesize, state_path=None, recognise_words=N
         for k in ("latency_s", "attempts", "chars", "usage"):
             if k in result:
                 payload[k] = result[k]
+        payload["seed"] = result.get("seed")          # null when none was sent: the API does not reproduce audio from a seed
+        payload["style"] = style_record               # version, sha256, direction, tag justifications, sha256 of what was sent
         (out_dir / "narration.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
     return payload
 
