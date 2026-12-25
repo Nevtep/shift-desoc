@@ -1,14 +1,14 @@
 # Reel narrator (Qwen3, narrative-D)
 
-Reels are narrated with the voice the owner approved on 2026-12-21: Qwen3-TTS, identity C, configuration `narrative-D` v1
-(`hermes-bootstrap/voice/narrator-D.json`). Telegram keeps ZONOS3 C-Z3 with Piper as fallback (SHI-363); both share identity C.
+> Rollback reference only. Mycelia Soul on Gemini is the active voice for reels and Telegram: the artistic direction is `docs/mycelia-soul-direction.md`. Qwen3 narrative-D stays installed for technical rollback.
 
-## Approval (2026-12-21)
-The owner approved the voice definitively for reels: identity C, Qwen3-TTS, configuration `narrative-D` v1 (sample D, C-Q2).
-The approval covers the identity, engine, configuration and narrative style, **independently of the script**: a new script in
-international Spanish needs no new approval of the voice. It does not allow emotional adjustments, speed changes, new profiles or
-engine substitutions; those need the owner's approval and a new id. Telegram keeps ZONOS3 C-Z3 with Piper as fallback: two
-implementations of one identity, and approving D changes nothing there.
+Historical: until Mycelia Soul, reels were narrated with the voice the owner approved on 2026-12-21: Qwen3-TTS, identity C,
+configuration `narrative-D` v1 (`hermes-bootstrap/voice/narrator-D.json`). It stays installed as the technical rollback of the
+reels channel. Telegram's rollback is ZONOS3 C-Z3 with Piper as fallback (SHI-363).
+
+## Approval (2026-12-21, historical)
+The owner approved identity C, Qwen3-TTS, configuration `narrative-D` v1 (sample D, C-Q2) for reels. That approval is superseded by
+Mycelia Soul on Gemini and is kept here so the rollback can be reproduced.
 
 ## Reproduce the voice
 `python3 hermes-bootstrap/reels/scripts/qwen_narrator.py check` verifies the reference, its text and the approved sample by sha256.
@@ -22,7 +22,7 @@ so identity (not byte equality) is what the quality gate measures.
 `reels/scripts/qwen_narrator.py` starts one process per narration and nothing stays resident. It takes a file lock (one narration at
 a time), stops the ZONOS3 server first (waiting for a Telegram synthesis in progress), runs at low priority on CPUs 0-2, and is killed on
 timeout (900 s) or if it passes 13 GB or leaves less than 700 MB free. It refuses to start below 7000 MB available.
-Any failure is `needs_human`; no other voice is ever used. Speed, pitch and pauses are never changed: the video follows the narration.
+In this rollback path any failure is `needs_human` and no other voice is used. Speed, pitch and pauses are never changed: the video follows the narration.
 
 Measured on the host (4 ARM CPUs, 15 GB): 37 s of audio in about 5 min, peak 11.8 GB, Hermes unaffected (743 to 882 MB, commands answer in 17 ms).
 
@@ -48,7 +48,7 @@ If any of them is missing the narrator raises and the reel is `needs_human`. Che
 `make_reel.py --narrate` runs it on every narrated reel; a failure leaves `reel.mp4.rejected`, `qc.json` and `needs_human`.
 | Check | What it verifies |
 |---|---|
-| provenance | the narration is `ok` and its provider is `qwen3`; no other voice, ever |
+| provenance | rollback path: the narration is `ok` and its provider is `qwen3`. With Gemini the gate checks Gemini provenance instead (see `docs/mycelia-soul-direction.md`) |
 | language | international Spanish with tuteo (no voseo, no regionalisms) |
 | transcript | a control transcription (local faster-whisper) matches the script, at most 10 percent of words differ |
 | identity | ECAPA similarity to the reference is at least 0.85 (narrative-D measures 0.92 to 0.95) |

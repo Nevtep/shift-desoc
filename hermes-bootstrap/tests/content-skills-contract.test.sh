@@ -34,18 +34,18 @@ check "the reels skill keeps the narration rule: tuteo, same as captions" grep -
 
 # Reels: the approved voice and the quality gate (owner decision 2026-12-21).
 REELS_SKILL="$CONTENT/shift-reels-series/SKILL.md"
-check "the reels skill records the definitive voice approval, independent of the script" grep -qi 'independent of the script' "$REELS_SKILL"
-check "the reels skill forbids emotional adjustments, speed changes and new profiles without approval" grep -qi 'emotional adjustments' "$REELS_SKILL"
-check "the reels skill keeps Telegram's voice separate" grep -qi 'Telegram.*unchanged\|Telegram keeps' "$REELS_SKILL"
+check "the reels skill records Mycelia Soul as the definitive voice and points to the single direction document" bash -c "grep -qi 'definitive vocal identity' '$REELS_SKILL' && grep -q 'docs/mycelia-soul-direction.md' '$REELS_SKILL'"
+check "the reels skill forbids new voices, emotional presets and engine substitutions without approval" grep -qi 'emotional preset' "$REELS_SKILL"
+check "the reels skill names Gemini as the active provider and keeps the previous ones for rollback only" bash -c "grep -q 'MYCELIA_REELS_TTS_PROVIDER' '$REELS_SKILL' && grep -qi 'rollback only' '$REELS_SKILL'"
 check "the reels skill lists the quality gate checks" bash -c "grep -qi 'reel_qc' '$REELS_SKILL' && grep -qi 'control transcription' '$REELS_SKILL' && grep -qi 'vocal identity' '$REELS_SKILL' && grep -qi 'fade-out' '$REELS_SKILL'"
 check "the reels skill says metrics do not replace human listening" grep -qi 'do not replace the human' "$REELS_SKILL"
 check "the reels skill names the approved quality reference without making it a template" bash -c "grep -qi 'vecinos-que-florecen' '$REELS_SKILL' && grep -qi 'not a template' '$REELS_SKILL'"
 
 # Reels: the approved voice and the quality gate (owner decision 2026-12-21).
 REELS_SKILL="$CONTENT/shift-reels-series/SKILL.md"
-check "the reels skill records the definitive voice approval, independent of the script" grep -qi 'independent of the script' "$REELS_SKILL"
-check "the reels skill forbids emotional adjustments, speed changes and new profiles without approval" grep -qi 'emotional adjustments' "$REELS_SKILL"
-check "the reels skill keeps Telegram's voice separate" grep -qi 'Telegram.*unchanged\|Telegram keeps' "$REELS_SKILL"
+check "the reels skill records Mycelia Soul as the definitive voice and points to the single direction document" bash -c "grep -qi 'definitive vocal identity' '$REELS_SKILL' && grep -q 'docs/mycelia-soul-direction.md' '$REELS_SKILL'"
+check "the reels skill forbids new voices, emotional presets and engine substitutions without approval" grep -qi 'emotional preset' "$REELS_SKILL"
+check "the reels skill names Gemini as the active provider and keeps the previous ones for rollback only" bash -c "grep -q 'MYCELIA_REELS_TTS_PROVIDER' '$REELS_SKILL' && grep -qi 'rollback only' '$REELS_SKILL'"
 check "the reels skill lists the quality gate checks" bash -c "grep -qi 'reel_qc' '$REELS_SKILL' && grep -qi 'control transcription' '$REELS_SKILL' && grep -qi 'vocal identity' '$REELS_SKILL' && grep -qi 'fade-out' '$REELS_SKILL'"
 check "the reels skill says metrics do not replace human listening" grep -qi 'do not replace the human' "$REELS_SKILL"
 check "the reels skill names the approved quality reference without making it a template" bash -c "grep -qi 'vecinos-que-florecen' '$REELS_SKILL' && grep -qi 'not a template' '$REELS_SKILL'"
