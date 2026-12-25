@@ -1,5 +1,5 @@
-import profileJson from "./allowlists/base-sepolia-v1.json" assert { type: "json" };
-import profileMetaJson from "./allowlists/base-sepolia-v1.meta.json" assert { type: "json" };
+import profileJson from "./allowlists/timelock-v1.json" assert { type: "json" };
+import profileMetaJson from "./allowlists/timelock-v1.meta.json" assert { type: "json" };
 
 export type AllowlistTargetId =
   | "commerceDisputes"
@@ -10,9 +10,14 @@ export type AllowlistTargetId =
   | "verifierPowerToken"
   | "membershipToken"
   | "valuableActionSBT"
+  | "communityToken"
   | "revenueRouter"
   | "treasuryAdapter"
   | "marketplace"
+  | "storeCatalog"
+  | "sbtPermissions"
+  | "positionSanctions"
+  | "workOffers"
   | "housingManager"
   | "paramController"
   | "draftsManager"
@@ -20,7 +25,11 @@ export type AllowlistTargetId =
   | "investmentCohortManager"
   | "positionManager"
   | "credentialManager"
-  | "communityRegistry";
+  | "communityRegistry"
+  | "projectFactory"
+  | "accessManager"
+  | "treasuryVault"
+  | "treasuryPolicyGuard";
 
 export type AllowlistTargetEntry = {
   targetId: AllowlistTargetId;
@@ -29,7 +38,7 @@ export type AllowlistTargetEntry = {
 };
 
 export type TimelockAllowlistProfile = {
-  profileId: "base-sepolia-v1";
+  profileId: "timelock-v1";
   source: {
     wiringFile: string;
     selectionRule: string;
@@ -52,7 +61,7 @@ export type TimelockAllowlistMeta = {
 
 const PROFILES = [profileJson as TimelockAllowlistProfile] as const;
 const PROFILE_META = profileMetaJson as TimelockAllowlistMeta;
-const CANONICAL_PROFILE_ID = "base-sepolia-v1" as const;
+const CANONICAL_PROFILE_ID = "timelock-v1" as const;
 
 function assertSortedUnique(list: string[], label: string) {
   for (let i = 0; i < list.length; i += 1) {
@@ -124,9 +133,40 @@ export function getCanonicalAllowlistMeta(): TimelockAllowlistMeta {
   return PROFILE_META;
 }
 
+/**
+ * Targets the generated profile cannot carry because they are not wired through the deploy executor's
+ * ADMIN_ROLE selector table (the Safe, the policy guard and the AccessManager).
+ * They are static, sorted and covered by tests; the generated JSON stays the single source for everything else.
+ */
+const SUPPLEMENTAL_SIGNATURES: Partial<Record<AllowlistTargetId, readonly string[]>> = {
+  // An optional add-on (SHI-330), never wired by the deploy flow: AccessManager default ADMIN_ROLE.
+  communityToken: ["setAmount(uint256,uint208)"],
+  accessManager: ["grantRole(uint64,address,uint32)", "revokeRole(uint64,address)"],
+  // Window-limit drafts call setUint256 (the generated profile only carries the typed setters).
+  paramController: ["setUint256(uint256,bytes32,uint256)"],
+  // ProjectFactory writes are restricted (AccessManager default ADMIN_ROLE, not wired by the deploy flow), so the generated
+  // profile does not carry them; the timelock can call them once it holds the admin role. setAuthority is excluded on purpose.
+  projectFactory: [
+    "create(string,address,uint256,string[],uint8)",
+    "setProjectStatus(uint256,uint8)",
+    "updateProject(uint256,string,address,uint256,string[])"
+  ],
+  // Offer management is `sbtPermitted`, not wired by the deploy flow: besides position holders only the AccessManager
+  // default ADMIN_ROLE (the timelock in governance-managed mode) can call it (SHI-335).
+  storeCatalog: [
+    "addStock(uint256,uint256,uint256)",
+    "createOffer((uint8,address,uint256,uint256,uint256,uint256,address,bytes32,string),uint256)",
+    "removeStock(uint256,uint256,uint256)",
+    "updateOffer(uint256,bool,uint256,uint256)"
+  ],
+  treasuryPolicyGuard: ["announceAdminOp(bytes32)", "cancelAdminOp(bytes32)", "unpause()"],
+  treasuryVault: ["execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)"]
+};
+
 export function getAllowlistedSignatures(targetId: AllowlistTargetId): string[] {
   const target = CANONICAL_PROFILE.targets.find((entry) => entry.targetId === targetId);
-  return target ? [...target.signatures] : [];
+  const merged = new Set([...(target?.signatures ?? []), ...(SUPPLEMENTAL_SIGNATURES[targetId] ?? [])]);
+  return [...merged].sort();
 }
 
 export function getAllowlistedSignatureSet(targetId: AllowlistTargetId): Set<string> {

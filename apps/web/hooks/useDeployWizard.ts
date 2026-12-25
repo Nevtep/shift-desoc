@@ -1,7 +1,10 @@
 "use client";
 
+import { useDeployContract, useWriteContract } from "./useWriteContract";
+import { accountNotInUse } from "../lib/i18n-write-surface";
+import { getDefaultChainId } from "../lib/chains/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAccount, useChainId, useWalletClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId } from "wagmi";
 
 import {
   type CommunityDeploymentConfig,
@@ -48,15 +51,18 @@ import {
   transitionStep,
   WIZARD_STEP_ORDER
 } from "../lib/deploy/wizard-machine";
+import { verificationExpectations } from "../lib/deploy/initialization";
 import { allVerificationChecksPassed, evaluateVerificationSnapshot } from "../lib/deploy/verification";
 
 type AuthorityProbe = Parameters<typeof readVerificationSnapshotFromChain>[4];
+type VerificationExpectations = Parameters<typeof readVerificationSnapshotFromChain>[5];
 
 export type VerificationSnapshotReader = (
   communityId: number,
   chainId: number,
   deploymentAddresses?: DeploymentWizardSession["deploymentAddresses"],
-  authorityProbe?: AuthorityProbe
+  authorityProbe?: AuthorityProbe,
+  expectations?: VerificationExpectations
 ) => Promise<VerificationSnapshot>;
 
 export type UseDeployWizardOptions = {
@@ -68,7 +74,6 @@ export type UseDeployWizardOptions = {
   designMode?: boolean;
 };
 
-const DEFAULT_SUPPORTED_CHAIN_IDS = [84532];
 const DEPLOY_LOG_PREFIX = "[DeployWizard]";
 
 function isSessionCompatibleWithCurrentWizard(session: DeploymentWizardSession): boolean {
@@ -83,12 +88,13 @@ function log(message: string, meta?: unknown): void {
 }
 
 export function useDeployWizard(options: UseDeployWizardOptions = {}) {
-  const supportedChainIds = options.supportedChainIds ?? DEFAULT_SUPPORTED_CHAIN_IDS;
+  // A new array on every call would give runPreflight a new identity, so memoize it.
+  const supportedChainIds = useMemo(() => options.supportedChainIds ?? [getDefaultChainId()], [options.supportedChainIds]);
   const estimateInput = options.estimateInput;
   const designMode = options.designMode ?? false;
   const { status, address, chainId: walletChainId } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const { data: walletClient } = useWalletClient();
+  const { deployContractAsync } = useDeployContract();
   const chainId = useChainId();
   // Network the wallet is really on. `useChainId()` is the app config chain and never reflects the wallet:
   // Rabby connects on Ethereum by default, so deploying with it needs the wallet chain, not the config chain.
@@ -118,7 +124,7 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
     return initial;
   }, [address, chainId]);
 
-  const runPreflight = useCallback(async () => {
+  const runPreflight = useCallback(async (resuming?: DeploymentWizardSession) => {
     if (!publicClient) {
       log("Skipping preflight: publicClient not available yet");
       return null;
@@ -148,7 +154,8 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
       chainId: effectiveWalletChainId,
       supportedChainIds,
       sharedInfra,
-      funding
+      funding,
+      stackDeployed: resuming?.steps.some((step) => step.key === "DEPLOY_STACK" && step.status === "succeeded")
     });
 
     setPreflight(assessment);
@@ -210,20 +217,23 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
             communityId: number,
             currentChainId: number,
             deploymentAddresses?: DeploymentWizardSession["deploymentAddresses"],
-            probe?: AuthorityProbe
+            probe?: AuthorityProbe,
+            expectations?: VerificationExpectations
           ) =>
               readVerificationSnapshotFromChain(
                 publicClient!,
                 currentChainId,
                 communityId,
                 deploymentAddresses,
-                probe
+                probe,
+                expectations
               ));
       const snapshot = await reader(
         activeSession.communityId,
         chainId,
         activeSession.deploymentAddresses,
-        authorityProbe
+        authorityProbe,
+        verificationExpectations(activeSession.deploymentConfig, activeSession.deployerAddress)
       );
       const results = evaluateVerificationSnapshot(snapshot, authorityMode);
       setVerificationResults(results);
@@ -295,6 +305,14 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
         setError("Connect wallet to start deployment.");
         return;
       }
+      // The account that started the run becomes the admin of what it creates: only that one goes on, and every
+      // transaction names it, whatever account the wallet has selected meanwhile (SHI-353).
+      const account = initial.deployerAddress;
+      if (address?.toLowerCase() !== account.toLowerCase()) {
+        log("Stopping deploy: the session belongs to another account", { account, connectedAddress: address });
+        setError(accountNotInUse(account));
+        return;
+      }
       let active: DeploymentWizardSession = {
         ...initial,
         deploymentConfig: { ...config },
@@ -309,7 +327,7 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
       saveSession(active);
       log("Session set before preflight so deployment screen shows immediately");
 
-      const assessment = await runPreflight();
+      const assessment = await runPreflight(active);
       if (!assessment) {
         log("Stopping deploy: preflight did not return an assessment");
         return;
@@ -345,9 +363,9 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
           ? createMockStepExecutor()
           : createFactoryDeployStepExecutor({
               publicClient,
-              writeContractAsync: writeContractAsync as any,
-              deployContractAsync: walletClient?.deployContract?.bind(walletClient) as any,
-              connectedAddress: address
+              writeContractAsync: (args) => writeContractAsync({ ...args, account } as any),
+              deployContractAsync: (args) => deployContractAsync({ ...args, account } as any),
+              connectedAddress: account
             }));
       log("Executor selected", {
         mode: options.stepExecutor ? "custom" : "default"
@@ -429,9 +447,10 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
         }
 
         if (result.deploymentAddresses) {
+          // Merge, never replace: earlier steps (Safe, helper, guard) published addresses this result does not carry.
           active = {
             ...active,
-            deploymentAddresses: result.deploymentAddresses
+            deploymentAddresses: { ...(active.deploymentAddresses ?? {}), ...result.deploymentAddresses }
           };
         }
 
@@ -511,7 +530,7 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
       runInFlightRef.current = false;
       setIsRunning(false);
     }
-  }, [address, chainId, createSession, options, publicClient, runPreflight, runVerification, walletClient, writeContractAsync]);
+  }, [address, chainId, createSession, options, publicClient, runPreflight, runVerification, deployContractAsync, writeContractAsync]);
 
   const resumeCandidate = useMemo(() => {
     if (!address) return null;

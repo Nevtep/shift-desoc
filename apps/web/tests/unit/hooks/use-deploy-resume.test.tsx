@@ -1,9 +1,9 @@
-import { renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useDeployResume } from "../../../hooks/useDeployResume";
-import { saveSession } from "../../../lib/deploy/session-store";
-import { createInitialSession } from "../../../lib/deploy/wizard-machine";
+import { listSessions, saveSession } from "../../../lib/deploy/session-store";
+import { createInitialSession, transitionStep } from "../../../lib/deploy/wizard-machine";
 import { mockWagmiHooks, TestWrapper } from "../utils";
 
 describe("useDeployResume", () => {
@@ -25,6 +25,24 @@ describe("useDeployResume", () => {
     const { result: differentWallet } = renderHook(() => useDeployResume(), { wrapper: TestWrapper });
     const blocked = await differentWallet.current.resume();
     expect(blocked).toBeNull();
+  });
+
+  it.each([
+    ["its community", { communityId: 7 }, { communityId: 7 }],
+    ["its session, before the community exists", {}, { sessionId: "started-by-a" }],
+  ])("names the account that started the deployment, and recovers nothing for another one, from %s (SHI-353)", async (_, fields, target) => {
+    const owner = "0xabc1230000000000000000000000000000000000";
+    saveSession({ ...createInitialSession(owner, 84532), sessionId: "started-by-a", status: "failed", ...fields });
+    mockWagmiHooks({ connected: true, address: "0xdef4560000000000000000000000000000000000", chainId: 84532 });
+    const recover = vi.fn(async () => [7]);
+    const { result } = renderHook(() => useDeployResume(undefined, recover), { wrapper: TestWrapper });
+
+    let resumed: unknown;
+    await act(async () => void (resumed = await result.current.resume(target)));
+    expect(resumed).toBeNull();
+    expect(result.current.error).toMatch(new RegExp(`not using the account ${owner}.*nothing was sent`, "i"));
+    expect(recover).not.toHaveBeenCalled();
+    expect(listSessions()).toHaveLength(1);
   });
 
   it("uses on-chain reader for registered communities and ignores local deployment json authority", async () => {
@@ -49,7 +67,6 @@ describe("useDeployResume", () => {
             cohortRevenueRouter: true,
             housingMarketplaceCaller: true,
             cohortInvestmentRecorder: true,
-            vaIssuerRequestHub: true,
             vaIssuerPositionManager: true,
             vaIssuerInvestmentCohortManager: true,
             vaIssuerCredentialManager: true,
@@ -85,7 +102,6 @@ describe("useDeployResume", () => {
                   cohortRevenueRouter: true,
                   housingMarketplaceCaller: true,
                   cohortInvestmentRecorder: true,
-                  vaIssuerRequestHub: true,
                   vaIssuerPositionManager: true,
                   vaIssuerInvestmentCohortManager: true,
                   vaIssuerCredentialManager: true,
@@ -108,7 +124,6 @@ describe("useDeployResume", () => {
                 cohortRevenueRouter: false,
                 housingMarketplaceCaller: false,
                 cohortInvestmentRecorder: false,
-                vaIssuerRequestHub: false,
                 vaIssuerPositionManager: false,
                 vaIssuerInvestmentCohortManager: false,
                 vaIssuerCredentialManager: false,
@@ -149,7 +164,6 @@ describe("useDeployResume", () => {
               cohortRevenueRouter: false,
               housingMarketplaceCaller: false,
               cohortInvestmentRecorder: false,
-              vaIssuerRequestHub: false,
               vaIssuerPositionManager: false,
               vaIssuerInvestmentCohortManager: false,
               vaIssuerCredentialManager: false,
@@ -208,7 +222,6 @@ describe("useDeployResume", () => {
         cohortRevenueRouter: false,
         housingMarketplaceCaller: false,
         cohortInvestmentRecorder: false,
-        vaIssuerRequestHub: false,
         vaIssuerPositionManager: false,
         vaIssuerInvestmentCohortManager: false,
         vaIssuerCredentialManager: false,
@@ -228,5 +241,60 @@ describe("useDeployResume", () => {
     expect(resumed?.communityId).toBe(3);
     expect(resumed?.deploymentConfig?.authorityMode).toBeUndefined();
     expect(resumed?.deploymentConfig?.communityName).not.toBe("Other");
+  });
+
+  const PASSING_SNAPSHOT = async () => ({
+    modules: { valuableActionRegistryMatches: true },
+    vptInitialized: true,
+    roles: {
+      rrPositionManager: true,
+      verifierManagerCallerEngagements: true,
+      rrDistributor: true,
+      commerceDisputesCaller: true,
+      cohortRevenueRouter: true,
+      housingMarketplaceCaller: true,
+      cohortInvestmentRecorder: true,
+      vaIssuerPositionManager: true,
+      vaIssuerInvestmentCohortManager: true,
+      vaIssuerCredentialManager: true,
+      membershipMinterEngagements: true,
+      vaSbtManagerRegistry: true
+    },
+    marketplaceActive: true,
+    revenueTreasurySet: true
+  });
+
+  it("SHI-176: does not report completed when access is configured but authority was never finalized", async () => {
+    const session = createInitialSession("0xabc1230000000000000000000000000000000000", 84532);
+    session.status = "in-progress";
+    session.communityId = 1;
+    session.targetType = "registered";
+    for (const key of ["PRECHECKS", "PROVISION_TREASURY_SAFE", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"] as const) {
+      session.steps = transitionStep(session.steps, key, "succeeded");
+    }
+    saveSession(session);
+
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    const { result } = renderHook(() => useDeployResume(PASSING_SNAPSHOT as never), { wrapper: TestWrapper });
+
+    const resumed = await result.current.resume({ communityId: 1 });
+    expect(resumed?.status).toBe("in-progress");
+  });
+
+  it("SHI-176: makes an interrupted (running) FINALIZE_AUTHORITY_MODE step runnable again", async () => {
+    const session = createInitialSession("0xabc1230000000000000000000000000000000000", 84532);
+    session.status = "in-progress";
+    for (const key of ["PRECHECKS", "PROVISION_TREASURY_SAFE", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"] as const) {
+      session.steps = transitionStep(session.steps, key, "succeeded");
+    }
+    session.steps = transitionStep(session.steps, "FINALIZE_AUTHORITY_MODE", "running");
+    saveSession(session);
+
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    const { result } = renderHook(() => useDeployResume(), { wrapper: TestWrapper });
+
+    const resumed = await result.current.resume();
+    const finalize = resumed?.steps.find((step) => step.key === "FINALIZE_AUTHORITY_MODE");
+    expect(finalize?.status).toBe("pending");
   });
 });

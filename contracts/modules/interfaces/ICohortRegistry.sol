@@ -1,28 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// @title ICohortRegistry
-/// @notice CohortRegistry interface for revenue distribution and claims.
+/// @notice What the RevenueRouter needs from the cohort registry
 interface ICohortRegistry {
-    struct Cohort {
-        uint256 id;
-        uint256 communityId;
-        uint16 targetRoiBps;
-        uint64 createdAt;
-        uint64 startAt;
-        uint64 endAt;
-        uint32 priorityWeight;
-        uint256 investedTotal;
-        uint256 recoveredTotal;
-        bool active;
-        bytes32 termsHash;
-    }
+    /// @dev `shares` are basis points scaled by SHARE_SCALE (1e18), so a small share of a partly released round is
+    ///      not floored to zero
+    function collecting(uint256 projectId)
+        external
+        view
+        returns (uint256[] memory ids, uint256[] memory shares, uint256[] memory caps, uint256[] memory raised);
 
-    function getActiveCohorts() external view returns (uint256[] memory);
-    function getCohort(uint256 cohortId) external view returns (Cohort memory);
-    function isCohortActive(uint256 cohortId) external view returns (bool);
-    function getCohortCommunity(uint256 cohortId) external view returns (uint256);
     function getInvestmentAmountByToken(uint256 tokenId) external view returns (uint256);
-    function getCohortWeight(uint256 cohortId) external view returns (uint256);
+
     function markRecovered(uint256 cohortId, uint256 amount) external;
 }

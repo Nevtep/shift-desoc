@@ -1,10 +1,13 @@
 import hre from "hardhat";
-import { deploySharedInfraIfMissing, saveDeploymentFile, loadDeploymentFile } from "./community-deploy-lib";
+import { assertNetworkReady, deploySharedInfraIfMissing, saveDeploymentFile, loadDeploymentFile } from "./community-deploy-lib";
+import { juryVrfOverridesFromEnv } from "./jury-vrf";
 
 const { ethers, network } = hre;
 
 async function main() {
   const [deployer] = await ethers.getSigners();
+  // The first step of the deploy:* commands: stop before spending anything where no community could be deployed.
+  await assertNetworkReady(juryVrfOverridesFromEnv());
   const shared = await deploySharedInfraIfMissing();
 
   const existing = loadDeploymentFile(network.name);

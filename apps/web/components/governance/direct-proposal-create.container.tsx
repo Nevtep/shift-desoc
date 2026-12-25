@@ -1,9 +1,11 @@
 "use client";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
+import { getDefaultChainId } from "../../lib/chains/registry";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { encodeFunctionData, keccak256, stringToHex, type Address } from "viem";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { encodeFunctionData, toFunctionSignature, zeroAddress, type AbiFunction, type Address } from "viem";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 
 import {
   ActionsTable,
@@ -11,49 +13,33 @@ import {
   GuidedActionBuilder,
   type PreparedAction
 } from "../drafts/draft-create-form";
+import { useProjectFactoryAuthority } from "../../hooks/useProjectFactoryAuthority";
+import { WORK_OFFERS_KEY } from "../../lib/community-extension-modules";
+import { useExtensionModule } from "../../hooks/useExtensionModule";
+import { useInstalledTokens } from "../../hooks/useCommunityToken";
+import { useTreasuryCustody } from "../../hooks/useTreasuryCustody";
 import { useCommunityModules, COMMUNITY_MODULE_ABIS } from "../../hooks/useCommunityModules";
 import {
   buildValuableActionContractPayload,
   type ValuableActionMutationPayload,
 } from "../../hooks/useValuableActionAdminMutations";
-import {
-  buildValuableActionCreateDraftKey,
-  buildValuableActionEditDraftKey,
-} from "../../lib/valuable-actions/governance";
+import { buildValuableActionEditDraftKey } from "../../lib/valuable-actions/governance";
 import { getAllowlistedSignatureSet } from "../../lib/actions/allowlist";
+import { getClientLocale } from "../../lib/i18n";
+import { getTreasurySpendI18n } from "../../lib/i18n-treasury-spend";
+import { parseSpendDraft, spendDraftKey, validateSpendDraftTargets } from "../../lib/treasury/draft";
+import { spendDraftToPreparedActions } from "../../lib/treasury/prepared-actions";
 import { readGovernanceDraft } from "../../lib/valuable-actions/draft-persistence";
+import { moduleCallDraftKey, parseCallDraft } from "../../lib/admin/module-call";
 import {
   buildTargetAvailability,
-  type CommunityModuleAddressMap,
   resolveTargetAddress
 } from "../../lib/actions/target-resolution";
 import { getTargetDefinition, listActionTargetIds, type ActionTargetId } from "../../lib/actions/registry";
-import { validateComposerAllowlist } from "../../lib/governance/direct-proposal-guards";
+import { buildModuleAddressMap, validateComposerAllowlist } from "../../lib/governance/direct-proposal-guards";
 import { classifySubmitError, submitDirectProposal } from "../../lib/governance/direct-proposal-submit";
 import { DirectProposalCreateComponent } from "./direct-proposal-create.component";
-
-function toModuleAddressMap(modules: ReturnType<typeof useCommunityModules>["modules"]): CommunityModuleAddressMap {
-  return {
-    membershipToken: modules?.membershipToken,
-    draftsManager: modules?.draftsManager,
-    engagements: modules?.engagementsManager,
-    valuableActionRegistry: modules?.valuableActionRegistry,
-    verifierPowerToken: modules?.verifierPowerToken,
-    verifierElection: modules?.verifierElection,
-    verifierManager: modules?.verifierManager,
-    valuableActionSBT: modules?.valuableActionSBT,
-    positionManager: modules?.positionManager,
-    credentialManager: modules?.credentialManager,
-    cohortRegistry: modules?.cohortRegistry,
-    investmentCohortManager: modules?.investmentCohortManager,
-    revenueRouter: modules?.revenueRouter,
-    treasuryAdapter: modules?.treasuryAdapter,
-    paramController: modules?.paramController,
-    commerceDisputes: modules?.commerceDisputes,
-    marketplace: modules?.marketplace,
-    housingManager: modules?.housingManager
-  };
-}
+import { moduleMissingText } from "../../lib/community-module-read";
 
 type ValuableActionTemplateContext = {
   operation: "create" | "edit" | "activate" | "deactivate";
@@ -64,16 +50,23 @@ type ValuableActionTemplateContext = {
 export function DirectProposalCreateContainer({
   communityId,
   valuableActionTemplate,
+  moduleCallTemplate = false,
+  treasurySpendTemplate = false,
 }: {
   communityId: number;
   valuableActionTemplate?: ValuableActionTemplateContext;
+  /** Prefill from the generic module-call draft saved by the Manager admin screens. */
+  moduleCallTemplate?: boolean;
+  /** Prefill the ordered treasury spend actions saved by the treasury spend builder (SHI-248). */
+  treasurySpendTemplate?: boolean;
 }) {
   const router = useRouter();
   const chainId = useChainId();
   const { status: accountStatus } = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
-  const { modules } = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const modulesRead = useCommunityModules({ communityId, chainId, enabled: communityId > 0 });
+  const { modules } = modulesRead;
 
   const [composerMode, setComposerMode] = useState<"guided" | "expert">("guided");
   const [proposalMode, setProposalMode] = useState<"binary" | "multi_choice">("binary");
@@ -90,15 +83,29 @@ export function DirectProposalCreateContainer({
   const submitLock = useRef({ current: false });
   const valuableActionTemplateApplied = useRef(false);
 
-  const expectedChainId = Number(process.env.NEXT_PUBLIC_CHAIN_ID || "84532");
+  const expectedChainId = getDefaultChainId();
   const targetIds = useMemo(() => listActionTargetIds(), []);
-  const moduleAddressMap = useMemo(() => toModuleAddressMap(modules), [modules]);
+  const treasurySafe = modules?.treasuryVault;
+  const custody = useTreasuryCustody({ safe: treasurySafe, adapter: modules?.treasuryAdapter });
+  const treasuryPolicyGuard = custody.data?.policyGuard && custody.data.policyGuard !== zeroAddress ? custody.data.policyGuard : null;
+  const { address: workOffers } = useExtensionModule(communityId, WORK_OFFERS_KEY);
+  const { data: tokens } = useInstalledTokens(modules?.valuableActionSBT);
+  const communityToken = tokens?.length === 1 ? tokens[0] : undefined;
+  const moduleAddressMap = useMemo(
+    () => buildModuleAddressMap(modules, { treasuryPolicyGuard, workOffers, communityToken }),
+    [modules, treasuryPolicyGuard, workOffers, communityToken]
+  );
+
+  const projectFactory = useProjectFactoryAuthority({
+    factory: moduleAddressMap.projectFactory,
+    governor: modules?.governor,
+  });
 
   const targetAvailability = useMemo(() => {
-    return buildTargetAvailability(targetIds, chainId, moduleAddressMap, (targetId) =>
+    return projectFactory.gate(buildTargetAvailability(targetIds, chainId, moduleAddressMap, (targetId) =>
       [...getAllowlistedSignatureSet(targetId)]
-    );
-  }, [targetIds, chainId, moduleAddressMap]);
+    ));
+  }, [targetIds, chainId, moduleAddressMap, projectFactory.gate]);
 
   const targetAvailabilityMap = useMemo(() => {
     return targetAvailability.reduce<Record<ActionTargetId, (typeof targetAvailability)[number]>>((acc, entry) => {
@@ -109,10 +116,10 @@ export function DirectProposalCreateContainer({
 
   const allowlistedSignaturesByTarget = useMemo(() => {
     return targetIds.reduce<Record<string, Set<string>>>((acc, targetId) => {
-      acc[targetId] = getAllowlistedSignatureSet(targetId);
+      acc[targetId] = targetId === "projectFactory" ? projectFactory.signatures : getAllowlistedSignatureSet(targetId);
       return acc;
     }, {});
-  }, [targetIds]);
+  }, [targetIds, projectFactory.signatures]);
 
   useEffect(() => {
     if (!valuableActionTemplate) return;
@@ -273,7 +280,7 @@ export function DirectProposalCreateContainer({
           calldata,
           targetLabel: getTargetDefinition("valuableActionRegistry").label,
           functionSignature:
-            "update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64))",
+            "update(uint256,(uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string))",
           argsPreview: [
             `valuableActionId: ${actionId.toString()}`,
             `title: ${payload.title ?? ""}`,
@@ -308,66 +315,90 @@ export function DirectProposalCreateContainer({
       return;
     }
 
-    if (typeof window === "undefined") return;
-    const raw = readGovernanceDraft(buildValuableActionCreateDraftKey(communityId));
-    if (!raw) {
-      setStatusMessage("Valuable Action template selected. Complete the action payload in admin before routing here.");
-      valuableActionTemplateApplied.current = true;
+    // Members propose valuable actions directly (SHI-238); governance only activates a pending action.
+    setStatusMessage(
+      "Members propose Valuable Actions from the Valuable Actions page. Select a pending action there to create its activation proposal."
+    );
+    valuableActionTemplateApplied.current = true;
+  }, [chainId, communityId, moduleAddressMap, publicClient, valuableActionTemplate]);
+
+  const moduleCallApplied = useRef(false);
+  useEffect(() => {
+    if (!moduleCallTemplate || moduleCallApplied.current || typeof window === "undefined") return;
+    const draft = parseCallDraft(readGovernanceDraft(moduleCallDraftKey(communityId)));
+    if (!draft) {
+      setStatusMessage("Module call template selected, but no prepared call was found. Prepare it from the admin screen.");
+      moduleCallApplied.current = true;
       return;
     }
-
-    try {
-      const payload = JSON.parse(raw) as ValuableActionMutationPayload;
-      const contractPayload = buildValuableActionContractPayload(payload);
-      const proposalRef = keccak256(
-        stringToHex(`${communityId}:${payload.title ?? "valuable-action"}:${payload.metadataCid ?? ""}`)
-      );
-
-      const calldata = encodeFunctionData({
-        abi: COMMUNITY_MODULE_ABIS.valuableActionRegistry,
-        functionName: "proposeValuableAction",
-        args: [contractPayload, proposalRef],
-      });
-
-      const preparedAction: PreparedAction = {
-        targetId: "valuableActionRegistry",
-        target: targetAddress,
-        value: 0n,
-        calldata,
-        targetLabel: getTargetDefinition("valuableActionRegistry").label,
-        functionSignature:
-          "proposeValuableAction((uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64),bytes32)",
-        argsPreview: [
-          `title: ${payload.title ?? ""}`,
-          `category: ${payload.category ?? "ENGAGEMENT_ONE_SHOT"}`,
-          `policy: ${payload.verifierPolicy ?? "JURY"}`,
-          `jurorsMin: ${contractPayload.jurorsMin}`,
-          `panelSize: ${contractPayload.panelSize}`,
-          `verifyWindow: ${contractPayload.verifyWindow}`,
-          `cooldownPeriod: ${contractPayload.cooldownPeriod}`,
-          `evidenceSpecCID: ${contractPayload.evidenceSpecCID}`,
-        ],
-      };
-
-      setActions((prev) => {
-        if (prev.some((item) => item.functionSignature.startsWith("proposeValuableAction("))) return prev;
-        return [...prev, preparedAction];
-      });
-
-      if (payload.title?.trim()) {
-        setTitle(payload.title.trim());
-      }
-      setSummary(`Create Valuable Action: ${payload.title ?? "Untitled"}`);
-      setDescription(
-        `Template valuable_action preloaded from admin payload.\n\nEvidence CID: ${payload.metadataCid ?? ""}\nRule Summary: ${payload.ruleSummary ?? ""}`
-      );
-      setStatusMessage("Valuable Action proposal action preloaded with complete payload.");
-    } catch {
-      setErrorMessage("Unable to parse Valuable Action payload from session storage.");
-    } finally {
-      valuableActionTemplateApplied.current = true;
+    const targetAddress = resolveActionTarget(draft.targetId);
+    if (!targetAddress) return; // modules still loading
+    // Never move a prepared call to another contract, e.g. a token installed after the call was prepared for another one
+    if (draft.target && draft.target.toLowerCase() !== targetAddress.toLowerCase()) {
+      setErrorMessage(`This call was prepared for ${draft.target}, but the target is now ${targetAddress}. It was not loaded: prepare it again.`);
+      moduleCallApplied.current = true;
+      return;
     }
-  }, [chainId, communityId, moduleAddressMap, publicClient, valuableActionTemplate]);
+    try {
+      const definition = getTargetDefinition(draft.targetId);
+      const item = definition.abi.find((entry) => entry.type === "function" && entry.name === draft.functionName) as
+        | AbiFunction
+        | undefined;
+      if (!item) throw new Error(`Unknown function ${draft.functionName}`);
+      // Canonical form (struct inputs expanded): the composer allowlist matches on it.
+      const signature = toFunctionSignature(item);
+      const calldata = encodeFunctionData({ abi: definition.abi, functionName: draft.functionName, args: draft.args });
+      setActions((prev) =>
+        prev.some((a) => a.calldata === calldata && a.target === targetAddress)
+          ? prev
+          : [
+              ...prev,
+              {
+                targetId: draft.targetId,
+                target: targetAddress,
+                value: 0n,
+                calldata,
+                targetLabel: definition.label,
+                functionSignature: signature,
+                argsPreview: draft.args.map((arg) =>
+                  typeof arg === "object" ? JSON.stringify(arg, (_key, v) => (typeof v === "bigint" ? v.toString() : v)) : String(arg)
+                ),
+              },
+            ]
+      );
+      setTitle(draft.summary);
+      setSummary(draft.summary);
+      setStatusMessage("Prepared module call loaded.");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Unable to load the prepared module call.");
+    }
+    moduleCallApplied.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chainId, communityId, moduleAddressMap, moduleCallTemplate]);
+
+  const treasurySpendApplied = useRef(false);
+  const treasuryAdapter = modules?.treasuryAdapter;
+  useEffect(() => {
+    if (!treasurySpendTemplate || treasurySpendApplied.current || typeof window === "undefined") return;
+    // The draft is checked against THIS community's Safe and adapter, so wait until the module record is known.
+    if (!treasurySafe || !treasuryAdapter) return;
+    treasurySpendApplied.current = true;
+    const msg = getTreasurySpendI18n(getClientLocale());
+    const stored = parseSpendDraft(window.sessionStorage.getItem(spendDraftKey(communityId)));
+    if (!stored || stored.length === 0) {
+      setStatusMessage(msg.composer.noPreparedSpend);
+      return;
+    }
+    if (!validateSpendDraftTargets(stored, { safe: treasurySafe, adapter: treasuryAdapter })) {
+      setErrorMessage(msg.composer.invalidDraft);
+      return;
+    }
+    const prepared = spendDraftToPreparedActions(stored);
+    setActions((prev) => [...prev, ...prepared.filter((row) => !prev.some((a) => a.calldata === row.calldata && a.target === row.target))]);
+    setTitle(stored[0]?.summary || msg.summaries.defaultTitle);
+    setSummary(stored.map((a) => a.summary).join("; "));
+    setStatusMessage(msg.composer.loaded);
+  }, [communityId, treasurySpendTemplate, treasurySafe, treasuryAdapter]);
 
   function resolveActionTarget(targetId: ActionTargetId): Address | null {
     try {
@@ -438,7 +469,7 @@ export function DirectProposalCreateContainer({
     }
 
     if (!modules?.governor) {
-      setErrorMessage("Governor module is missing for this community.");
+      setErrorMessage(moduleMissingText(modulesRead, "Governor module is missing for this community."));
       return;
     }
 
@@ -493,6 +524,12 @@ export function DirectProposalCreateContainer({
 
     try {
       setIsSubmitting(true);
+      // Busy before awaiting, so the button cannot start a second submission meanwhile.
+      const refused = await projectFactory.recheck(actions);
+      if (refused) {
+        setErrorMessage(refused);
+        return;
+      }
       setIsUploadingMetadata(true);
       setStatusMessage("Uploading proposal metadata to IPFS...");
 
@@ -568,6 +605,7 @@ export function DirectProposalCreateContainer({
       actions={actions}
       isSubmitting={isSubmitting || isUploadingMetadata}
       errorMessage={errorMessage}
+      onRetryModules={!modules && modulesRead.isError ? modulesRead.refetch : undefined}
       successMessage={successMessage}
       statusMessage={statusMessage}
       onComposerModeChange={setComposerMode}

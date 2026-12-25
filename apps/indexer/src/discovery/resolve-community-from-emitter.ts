@@ -1,13 +1,13 @@
-import { and, desc, eq, lte } from "@ponder/core";
-import { emitterMappingWindows } from "../../ponder.schema";
-
-type DbLike = any;
+import { isOtherModule } from "./shared-events";
+import { isOpenAt, windowsOfEmitter } from "./windows";
 
 export type ResolveCommunityInput = {
-  db: DbLike;
+  db: any;
   emitterAddress: string;
   blockNumber: bigint;
   expectedModuleKeys?: readonly string[];
+  /** The community the event names, if it does. It only chooses between communities that registered the contract. */
+  claimedCommunityId?: number;
 };
 
 export type ResolvedCommunity = {
@@ -15,70 +15,17 @@ export type ResolvedCommunity = {
   moduleKey: string;
 };
 
-export const resolveCommunityFromEmitter = async (
-  input: ResolveCommunityInput
-): Promise<ResolvedCommunity | null> => {
-  if (typeof input.db.__getEmitterWindows === "function") {
-    const rows = (input.db.__getEmitterWindows(input.emitterAddress) ?? []) as any[];
-    const sorted = rows.sort((a, b) => {
-      if (BigInt(a.activeFromBlock) === BigInt(b.activeFromBlock)) {
-        return Number(b.activeFromLogIndex) - Number(a.activeFromLogIndex);
-      }
-      return BigInt(b.activeFromBlock) > BigInt(a.activeFromBlock) ? 1 : -1;
-    });
+/**
+ * The community a contract speaks for. A registration counts only when the contract proves it is of that community
+ * (src/discovery/module-proof.ts); a contract that cannot prove it stays with the first community that registers it.
+ */
+export const resolveCommunityFromEmitter = async (input: ResolveCommunityInput): Promise<ResolvedCommunity | null> => {
+  const windows = (await windowsOfEmitter(input.db, input.emitterAddress, input.blockNumber)).filter((window) => isOpenAt(window, input.blockNumber));
 
-    const activeRows = sorted.filter((row) => {
-      if (row.activeToBlock === null || row.activeToBlock === undefined) return true;
-      return BigInt(row.activeToBlock) >= input.blockNumber;
-    });
-    const active = activeRows[0];
-
-    if (!active) return null;
-
-    if (input.expectedModuleKeys && input.expectedModuleKeys.length > 0) {
-      if (!input.expectedModuleKeys.includes(active.moduleKey)) {
-        if (activeRows.length !== 1) {
-          return null;
-        }
-      }
-    }
-
-    return {
-      communityId: Number(active.communityId),
-      moduleKey: String(active.moduleKey),
-    };
-  }
-
-  const rows = await input.db.sql
-    .select()
-    .from(emitterMappingWindows)
-    .where(
-      and(
-        eq(emitterMappingWindows.emitterAddress, input.emitterAddress.toLowerCase()),
-        lte(emitterMappingWindows.activeFromBlock, input.blockNumber)
-      )
-    )
-    .orderBy(desc(emitterMappingWindows.activeFromBlock), desc(emitterMappingWindows.activeFromLogIndex))
-    .limit(10);
-
-  const activeRows = rows.filter((row: any) => {
-    if (row.activeToBlock === null || row.activeToBlock === undefined) return true;
-    return BigInt(row.activeToBlock) >= input.blockNumber;
-  });
-  const active = activeRows[0];
-
-  if (!active) return null;
-
-  if (input.expectedModuleKeys && input.expectedModuleKeys.length > 0) {
-    if (!input.expectedModuleKeys.includes(active.moduleKey)) {
-      if (activeRows.length !== 1) {
-        return null;
-      }
-    }
-  }
-
-  return {
-    communityId: Number(active.communityId),
-    moduleKey: String(active.moduleKey),
-  };
+  const expected = input.expectedModuleKeys ?? [];
+  const inRole = expected.length > 0 ? windows.filter((window) => expected.includes(window.moduleKey)) : windows;
+  // A contract with one window is accepted with a key that is not of Shift: older deployments wrote them in another way
+  const candidates = inRole.length > 0 ? inRole : windows.length === 1 && !isOtherModule(windows[0]!, expected) ? windows : [];
+  const chosen = candidates.find((window) => Number(window.communityId) === input.claimedCommunityId) ?? candidates[0];
+  return chosen ? { communityId: Number(chosen.communityId), moduleKey: String(chosen.moduleKey) } : null;
 };

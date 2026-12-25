@@ -2,9 +2,13 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useAccount, useChainId } from "wagmi";
-import { parseAbiItem } from "viem";
+import { parseAbiItem, type Log } from "viem";
 import { getContractAddress } from "../lib/contracts";
 import { deployDebugLog } from "../lib/deploy/debug-log";
+import { verificationExpectations } from "../lib/deploy/initialization";
+import { readRecentLogs, recentBlocks } from "../lib/deploy/recent-logs";
+import { accountNotInUse } from "../lib/i18n-write-surface";
+import { describeChainEventsFailure } from "../lib/i18n-chain-events";
 import { findResumeCandidate, listSessions, saveSession } from "../lib/deploy/session-store";
 import type { DeploymentWizardSession, VerificationSnapshot } from "../lib/deploy/types";
 import type { CommunityDeploymentConfig } from "../lib/deploy/config";
@@ -38,6 +42,9 @@ const COMMUNITY_REGISTERED_EVENT = parseAbiItem(
   "event CommunityRegistered(uint256 indexed communityId, string name, address indexed creator, uint256 parentCommunityId)"
 );
 
+/** How long after it was registered a community can be found to resume its deployment from a browser without its session. */
+const RESUME_WINDOW_SECONDS = 12 * 86_400;
+
 const RESUME_LOG_PREFIX = "[DeployResume]";
 
 function log(message: string, meta?: unknown): void {
@@ -49,7 +56,7 @@ const GET_COMMUNITY_ITEM = parseAbiItem(
 );
 
 const GET_ECONOMIC_PARAMETERS_ITEM = parseAbiItem(
-  "function getEconomicParameters(uint256 communityId) view returns (uint256 minTreasuryBps, uint256 minPositionsBps, uint256 feeOnWithdraw, address[] backingAssets)"
+  "function getEconomicParameters(uint256 communityId) view returns (uint256 investorShareCapBps, uint256 workShareBps, uint256 feeOnWithdraw, address[] backingAssets)"
 );
 
 async function inferCommunityIdsFromChain(params: {
@@ -63,21 +70,22 @@ async function inferCommunityIdsFromChain(params: {
   if (typeof targetCommunityId === "number") return [targetCommunityId];
   if (!publicClient.raw) return [];
 
-  const toBlock = await publicClient.getBlockNumber(5_000);
-  const fromBlock = toBlock > 500_000n ? toBlock - 500_000n : 0n;
-
-  const logs = await publicClient.getLogs({
-    address: getContractAddress("communityRegistry", chainId),
-    event: COMMUNITY_REGISTERED_EVENT,
-    args: { creator: deployerAddress },
-    fromBlock,
-    toBlock
-  }, 30_000);
-
-  if (logs.length === 0) return [];
+  const address = getContractAddress("communityRegistry", chainId);
+  const { logs: recoveredLogs, error } = await readRecentLogs(
+    publicClient.raw,
+    (fromBlock, toBlock) =>
+      publicClient.getLogs<Pick<Log, "blockNumber" | "logIndex"> & { args?: { communityId?: bigint } }>({
+        address,
+        event: COMMUNITY_REGISTERED_EVENT,
+        args: { creator: deployerAddress },
+        fromBlock,
+        toBlock
+      }, 30_000),
+    await recentBlocks(publicClient.raw, RESUME_WINDOW_SECONDS)
+  );
+  if (error) throw error;
 
   // Newest first, deduplicated.
-  const recoveredLogs = logs as Array<{ args?: { communityId?: bigint } }>;
   const ids: number[] = [];
   for (let i = recoveredLogs.length - 1; i >= 0; i -= 1) {
     const communityId = recoveredLogs[i]?.args?.communityId;
@@ -96,6 +104,16 @@ function normalizeRecoveredIds(
   if (typeof recovered === "number") return [recovered];
   if (Array.isArray(recovered)) return recovered;
   return [];
+}
+
+/**
+ * Access is configured but authority was never finalized: the legacy snapshot checks cannot see this, and
+ * reporting "completed" would leave the deployer or coordinator holding ADMIN (SHI-176).
+ */
+function hasPendingFinalization(session: DeploymentWizardSession): boolean {
+  const configured = session.steps.find((step) => step.key === "CONFIGURE_ACCESS_PERMISSIONS");
+  const finalized = session.steps.find((step) => step.key === "FINALIZE_AUTHORITY_MODE");
+  return configured?.status === "succeeded" && finalized?.status !== "succeeded";
 }
 
 function buildRecoveredRegisteredSession(params: {
@@ -227,18 +245,38 @@ export function useDeployResume(
         status: session?.status
       });
 
+      // Started here by another account: only that one can go on. Recovering it from the chain would give it to this one.
+      const isThisAccount = (other: DeploymentWizardSession) => other.deployerAddress.toLowerCase() === address.toLowerCase();
+      const requested = listSessions().find(
+        (other) =>
+          other.chainId === chainId &&
+          (target?.sessionId ? other.sessionId === target.sessionId : !session && target?.communityId !== undefined && other.communityId === target.communityId)
+      );
+      if (requested && !isThisAccount(requested)) {
+        log("Resume blocked: deployer mismatch", { sessionDeployer: requested.deployerAddress, connectedAddress: address });
+        setError(accountNotInUse(requested.deployerAddress));
+        return null;
+      }
+
       if (!session) {
-        const recoveredIds = recoverCommunityId
-          ? normalizeRecoveredIds(
-              await recoverCommunityId(address, chainId, target?.communityId),
-              target?.communityId
-            )
-          : await inferCommunityIdsFromChain({
-              publicClient,
-              deployerAddress: address,
-              chainId,
-              targetCommunityId: target?.communityId
-            });
+        let recoveredIds: number[];
+        try {
+          recoveredIds = recoverCommunityId
+            ? normalizeRecoveredIds(
+                await recoverCommunityId(address, chainId, target?.communityId),
+                target?.communityId
+              )
+            : await inferCommunityIdsFromChain({
+                publicClient,
+                deployerAddress: address,
+                chainId,
+                targetCommunityId: target?.communityId
+              });
+        } catch (error) {
+          log("Resume aborted: the chain could not be searched", { error });
+          setError(describeChainEventsFailure(error, chainId));
+          return null;
+        }
 
         log("Recovered candidate community IDs from chain", {
           recoveredIds
@@ -257,7 +295,10 @@ export function useDeployResume(
                   publicClient.raw,
                   chainId,
                   candidateCommunityId,
-                  undefined
+                  undefined,
+                  undefined,
+                  // No session here, so no Safe address is known: a recovered community is verified strictly (a Safe is expected).
+                  { ...verificationExpectations(undefined, address), quickHistory: true }
                 )
               : null;
 
@@ -304,15 +345,6 @@ export function useDeployResume(
         }
       }
 
-      if (session.deployerAddress.toLowerCase() !== address.toLowerCase()) {
-        log("Resume blocked: deployer mismatch", {
-          sessionDeployer: session.deployerAddress,
-          connectedAddress: address
-        });
-        setError("Only the initiating deployer wallet can resume this deployment.");
-        return null;
-      }
-
       const deploymentConfig = session.deploymentConfig ??
         (session.communityId
           ? recoverDeploymentConfig
@@ -332,9 +364,12 @@ export function useDeployResume(
         communityId: session.communityId
       });
 
-      if (session.communityId && readOnchainSnapshot) {
+      if (session.communityId && readOnchainSnapshot && !hasPendingFinalization(session)) {
         const snapshot = await readOnchainSnapshot(session.communityId, chainId);
-        const checks = evaluateVerificationSnapshot(snapshot);
+        const checks = evaluateVerificationSnapshot(
+          snapshot,
+          (deploymentConfig ?? session.deploymentConfig)?.authorityMode || undefined
+        );
         const allPassed = checks.every((check) => check.passed);
 
         const updated: DeploymentWizardSession = {
@@ -353,17 +388,28 @@ export function useDeployResume(
         return updated;
       }
 
-      if (session.communityId && !readOnchainSnapshot) {
+      if (session.communityId && !readOnchainSnapshot && !hasPendingFinalization(session)) {
         if (publicClient.raw) {
+          const authorityMode = (deploymentConfig ?? session.deploymentConfig)?.authorityMode || undefined;
+          // Same probe as the wizard's VERIFY. It needs the run's timelock; without it the authority checks fail closed.
+          const authorityProbe =
+            authorityMode && session.deploymentAddresses?.timelock
+              ? {
+                  deployer: session.deployerAddress,
+                  bootstrapCoordinator: (session.bootstrapCoordinator ||
+                    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR ||
+                    undefined) as `0x${string}` | undefined
+                }
+              : undefined;
           const snapshot = await readVerificationSnapshotFromChain(
             publicClient.raw,
             chainId,
             session.communityId,
-            session.deploymentAddresses
+            session.deploymentAddresses,
+            authorityProbe,
+            verificationExpectations(deploymentConfig ?? session.deploymentConfig, address)
           );
-          const checks = evaluateVerificationSnapshot({
-            ...snapshot
-          });
+          const checks = evaluateVerificationSnapshot(snapshot, authorityMode);
           const allPassed = checks.every((check) => check.passed);
           const updated: DeploymentWizardSession = {
             ...session,
@@ -390,7 +436,8 @@ export function useDeployResume(
         lastError: undefined,
         updatedAt: new Date().toISOString(),
         steps: session.steps.map((step) =>
-          step.key === next && step.status === "failed"
+          // A step persisted as `running` was interrupted by a reload: no process is executing it, so make it runnable.
+          step.key === next && (step.status === "failed" || step.status === "running")
             ? { ...step, status: "pending", failureReason: undefined, nextActionHint: undefined }
             : step
         )

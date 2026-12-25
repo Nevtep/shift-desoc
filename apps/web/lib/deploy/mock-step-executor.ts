@@ -80,6 +80,7 @@ export async function mockReadVerificationSnapshot(
 ): Promise<VerificationSnapshot> {
   return {
     communityId: _communityId,
+    communityBinding: { ok: true },
     modules: { valuableActionRegistryMatches: true },
     vptInitialized: true,
     roles: {
@@ -90,15 +91,22 @@ export async function mockReadVerificationSnapshot(
       cohortRevenueRouter: true,
       housingMarketplaceCaller: true,
       cohortInvestmentRecorder: true,
-      vaIssuerRequestHub: true,
       vaIssuerPositionManager: true,
       vaIssuerInvestmentCohortManager: true,
       vaIssuerCredentialManager: true,
       membershipMinterEngagements: true,
-      vaSbtManagerRegistry: true
+      vaSbtManagerRegistry: true,
+      storeCheckoutCaller: true,
+      positionSanctionsRole: true
     },
     marketplaceActive: true,
-    revenueTreasurySet: true
+    revenueTreasurySet: true,
+    commerce: { paymentTokenSet: true, paymentTokenRoutable: true, treasuryCanCollect: true, housingStockProvider: true, disputeReceiverSet: true },
+    workOffers: { registered: true, treasuryCallAllowed: true },
+    juryRandomness: { provider: [], network: [], roles: [] },
+    otherAuthority: { problems: [] },
+    adminApprover: { held: true, accessManager: "0x0000000000000000000000000000000000000000", account: "0x0000000000000000000000000000000000000000" },
+    membershipTokenSupply: 10n ** 18n
   };
 }
 
@@ -106,5 +114,16 @@ export async function mockReadVerificationSnapshot(
 export function mockAuthorityHolders(mode: AuthorityMode): AuthorityAdminHolders {
   return mode === "admin_managed"
     ? { deployer: true, timelock: false, bootstrapCoordinator: false }
-    : { deployer: false, timelock: true, bootstrapCoordinator: false };
+    : {
+        deployer: false,
+        timelock: true,
+        bootstrapCoordinator: false,
+        timelockRoles: {
+          deployerOtherRoles: [],
+          governorProposer: true,
+          governorExecutor: true,
+          governorCanceller: true,
+          deployerTimelockAdmin: false
+        }
+      };
 }

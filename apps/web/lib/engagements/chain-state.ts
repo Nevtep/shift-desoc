@@ -1,7 +1,7 @@
 import { normalizeEngagementStatus, type EngagementStatus } from "./engagement-status";
 
-// Types.EngagementStatus order (contracts/libs/Types.sol): Pending, Approved, Rejected, Revoked.
-const CHAIN_STATUS_BY_INDEX: EngagementStatus[] = ["PENDING", "APPROVED", "REJECTED", "REVOKED"];
+// Types.EngagementStatus order (contracts/libs/Types.sol): Pending, Approved, Rejected.
+const CHAIN_STATUS_BY_INDEX: EngagementStatus[] = ["PENDING", "APPROVED", "REJECTED"];
 
 export type ChainEngagement = {
   valuableActionId: number;
@@ -52,4 +52,37 @@ export function reconcileEngagementProvenance(
   if (!indexed && chain) return "chain-only";
   if (!chain) return "indexed";
   return indexed === chain.status ? "indexed" : "chain-ahead";
+}
+
+export type ChainAppeal = {
+  engagementId: number;
+  appellant: string;
+  status: EngagementStatus;
+  createdAt: Date;
+  /** Set when the panel is assigned (that moment + verify window); 0 before that. */
+  deadline: Date;
+  jurors: string[];
+  approvals: number;
+  rejections: number;
+  resolved: boolean;
+};
+
+/** Normalizes the `Engagements.getAppeal(id)` return tuple (a positional array); null when it is malformed. */
+export function parseChainAppeal(raw: unknown): ChainAppeal | null {
+  if (!Array.isArray(raw) || raw.length < 10) return null;
+  const [engagementId, appellant, , status, createdAt, deadline, jurors, approvals, rejections, resolved] =
+    raw as [bigint, string, string, number | bigint, bigint | number, bigint | number, string[], number | bigint, number | bigint, boolean];
+  const mapped = CHAIN_STATUS_BY_INDEX[Number(status)];
+  if (!mapped) return null;
+  return {
+    engagementId: Number(engagementId),
+    appellant,
+    status: mapped,
+    createdAt: new Date(Number(createdAt) * 1000),
+    deadline: new Date(Number(deadline) * 1000),
+    jurors: [...jurors],
+    approvals: Number(approvals),
+    rejections: Number(rejections),
+    resolved: Boolean(resolved)
+  };
 }

@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 
 import { GovernanceTechnicalFooter } from "../../../../components/layout/governance-technical-footer";
 import { GovernanceTopBar } from "../../../../components/communities/governance-top-bar";
+import { QuorumRule } from "../../../../components/governance/quorum-rule";
 import { getI18n, LOCALE_COOKIE_KEY, sanitizeLocale } from "../../../../lib/i18n";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -40,6 +41,7 @@ export default async function CommunityGovernanceHubPage({ params }: PageProps) 
           <div className="space-y-2">
             <h2 className="text-xl font-semibold text-primary">{t.hubSectionProposalsTitle}</h2>
             <p className="text-sm text-muted-foreground">{t.hubSectionProposalsBody}</p>
+            <QuorumRule communityId={safeCommunityId} locale={locale} />
           </div>
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <Link className="btn-primary" href={`/communities/${safeCommunityId}/governance/proposals`}>

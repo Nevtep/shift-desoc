@@ -1,11 +1,12 @@
 "use client";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { CommunityScopeRedirect } from "../routing/community-scope-redirect";
 import { communityDraftDetailPath } from "../../lib/governance/community-scoped-routes";
 import Link from "next/link";
 import type { Route } from "next";
 import { useMemo, useState } from "react";
-import { useAccount, useChainId, usePublicClient, useReadContract, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient, useReadContract } from "wagmi";
 import { useRouter } from "next/navigation";
 import { decodeEventLog, type AbiFunction, type Address, type Hash, type Hex } from "viem";
 
@@ -14,8 +15,11 @@ import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
 import { useIpfsDocument } from "../../hooks/useIpfsDocument";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { computeActionsHash } from "../../lib/actions/bundle-hash";
+import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
 import { DraftsQuery, type DraftsQueryResult } from "../../lib/graphql/queries";
 import type { DraftNode } from "./draft-list";
+import { Input } from "../ui/input";
+import { Button } from "../ui/button";
 
 type DraftVersionNode = {
   id: string;
@@ -66,6 +70,7 @@ export function DraftDetail({
   requestHrefBuilder,
   useCommunityScopedRequestLinks
 }: DraftDetailProps) {
+  const t = getDraftsRequestsI18n().draftDetail;
   const chainId = useChainId();
   const { data, isLoading, isError, refetch } = useApiQuery<DraftDetailResponse>(
     ["draft", draftId],
@@ -146,7 +151,7 @@ export function DraftDetail({
       .map((node) => ({
         id: `request-draft-${String(node.id)}`,
         cid: String(node.latestVersionCid),
-        contributor: `Draft ${String(node.id)} (${node.status})`,
+        contributor: t.draftWithStatus(String(node.id), String(node.status)),
         createdAt: node.updatedAt,
         source: "request-draft" as const
       }));
@@ -175,15 +180,15 @@ export function DraftDetail({
   );
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading draft…</p>;
+    return <p className="text-sm text-muted-foreground">{t.loadingDraft}</p>;
   }
 
   if (isError || !draft) {
     return (
       <div className="space-y-2">
-        <p className="text-sm text-destructive">Failed to load draft.</p>
+        <p className="text-sm text-destructive">{t.loadDraftFailed}</p>
         <button className="text-xs underline" onClick={() => void refetch()}>
-          Retry
+          {t.retry}
         </button>
       </div>
     );
@@ -208,10 +213,10 @@ export function DraftDetail({
       ) : null}
       {hasCommunityMismatch ? (
         <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          This draft belongs to Community #{draftCommunityId}, not Community #{expectedCommunityId}.{" "}
+          {t.mismatch(draftCommunityId, expectedCommunityId)}{" "}
           {correctedDraftHref ? (
             <a className="underline" href={correctedDraftHref}>
-              Open the correct route
+              {t.openCorrectRoute}
             </a>
           ) : null}
         </div>
@@ -219,16 +224,16 @@ export function DraftDetail({
 
       {draftsListHref ? (
         <div className="text-sm">
-          <a className="underline" href={draftsListHref}>Back to drafts</a>
+          <a className="underline" href={draftsListHref}>{t.backToDrafts}</a>
         </div>
       ) : null}
 
       <section className="space-y-3">
         <div className="card">
-          <h2 className="text-lg font-medium">Metadata</h2>
+          <h2 className="text-lg font-medium">{t.metadata}</h2>
           <dl className="mt-3 grid gap-2 text-sm text-muted-foreground">
             <div className="flex items-center gap-2">
-              <dt className="font-medium text-foreground">Request</dt>
+              <dt className="font-medium text-foreground">{t.request}</dt>
               <dd>
                 <Link
                   className="underline"
@@ -245,12 +250,12 @@ export function DraftDetail({
               </dd>
             </div>
             <div className="flex items-center gap-2">
-              <dt className="font-medium text-foreground">Status</dt>
+              <dt className="font-medium text-foreground">{t.status}</dt>
               <dd>{draft.status}</dd>
             </div>
             {draft.escalatedProposalId ? (
               <div className="flex items-center gap-2">
-                <dt className="font-medium text-foreground">Proposal</dt>
+                <dt className="font-medium text-foreground">{t.proposal}</dt>
                 <dd>
                   <Link
                     className="underline"
@@ -302,14 +307,14 @@ export function DraftDetail({
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-medium">Latest Version</h2>
+        <h2 className="text-lg font-medium">{t.latestVersion}</h2>
         {isLatestLoading ? (
-          <p className="text-sm text-muted-foreground">Loading latest version…</p>
+          <p className="text-sm text-muted-foreground">{t.latestLoading}</p>
         ) : isLatestError ? (
           <div className="space-y-2 text-sm">
-            <p className="text-destructive">Failed to load draft content.</p>
+            <p className="text-destructive">{t.latestFailed}</p>
             <button className="text-xs underline" onClick={() => void refetchLatest()}>
-              Retry
+              {t.retry}
             </button>
           </div>
         ) : latestVersion?.html?.body ? (
@@ -318,12 +323,12 @@ export function DraftDetail({
             dangerouslySetInnerHTML={{ __html: latestVersion.html.body }}
           />
         ) : (
-          <p className="text-sm text-muted-foreground">No markdown content available.</p>
+          <p className="text-sm text-muted-foreground">{t.noMarkdown}</p>
         )}
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-medium">Version History</h2>
+        <h2 className="text-lg font-medium">{t.versionHistory}</h2>
         {versions.length ? (
           <ul className="space-y-2 text-sm">
             {versions.map((version) => (
@@ -331,12 +336,12 @@ export function DraftDetail({
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">No version snapshots yet.</p>
+          <p className="text-sm text-muted-foreground">{t.noVersions}</p>
         )}
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-medium">Reviews</h2>
+        <h2 className="text-lg font-medium">{t.reviews}</h2>
         {reviews.length ? (
           <ul className="space-y-2 text-sm">
             {reviews.map((review) => (
@@ -350,7 +355,7 @@ export function DraftDetail({
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">No reviews submitted yet.</p>
+          <p className="text-sm text-muted-foreground">{t.noReviews}</p>
         )}
       </section>
     </div>
@@ -374,6 +379,7 @@ function DraftEscalateForm({
   hasActionBundle: boolean;
   hasProposal: boolean;
 }) {
+  const t = getDraftsRequestsI18n().draftDetail;
   const router = useRouter();
   const chainId = useChainId();
   const { status: accountStatus, address } = useAccount();
@@ -400,27 +406,27 @@ function DraftEscalateForm({
     setFormMessage(null);
 
     if (!descriptionCid && !descriptionMarkdown.trim()) {
-      setFormError("Provide a description markdown body or an existing CID.");
+      setFormError(t.provideDescription);
       return;
     }
     if (!communityId || !draftsManagerAddress) {
-      setFormError("DraftsManager module is not registered for this community.");
+      setFormError(t.moduleNotRegistered);
       return;
     }
     if (typeof expectedCommunityId === "number" && expectedCommunityId > 0 && expectedCommunityId !== communityId) {
-      setFormError("Draft community does not match the active route community.");
+      setFormError(t.communityMismatchRoute);
       return;
     }
     if (nativeDraftId === null) {
-      setFormError("Draft ID is invalid for on-chain escalation.");
+      setFormError(t.invalidDraftIdEscalation);
       return;
     }
     if (!hasActionBundle) {
-      setFormError("Draft action bundle is incomplete. Ensure targets, values, calldatas, and actionsHash are present.");
+      setFormError(t.bundleIncomplete);
       return;
     }
     if (isMultiChoice && numOptions < 2) {
-      setFormError("Multi-choice proposals require at least 2 options.");
+      setFormError(t.multiChoiceMin);
       return;
     }
 
@@ -442,7 +448,7 @@ function DraftEscalateForm({
         });
         const json = (await res.json()) as { cid?: string; error?: string };
         if (!res.ok || !json.cid) {
-          throw new Error(json.error ?? "Failed to upload description");
+          throw new Error(json.error ?? t.uploadDescriptionFailed);
         }
         cidToUse = json.cid;
       }
@@ -455,14 +461,16 @@ function DraftEscalateForm({
       });
 
       const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+      // A mined-but-reverted escalation resolves the wait: it must not be confirmed or routed as success.
+      if (receipt.status !== "success") throw new Error(t.txReverted(txHash));
       const parsedProposalId = parseEscalatedProposalId(receipt.logs);
       const proposalsBase = `/communities/${communityId}/governance/proposals`;
 
       if (parsedProposalId) {
-        setFormMessage(`Escalation confirmed. Proposal ${parsedProposalId} created.`);
+        setFormMessage(t.escalationConfirmedWithId(parsedProposalId));
         router.push(`${proposalsBase}/${parsedProposalId}` as never);
       } else {
-        setFormMessage("Escalation confirmed. Proposal indexing may lag for a short period.");
+        setFormMessage(t.escalationConfirmedLag);
         router.push(`${proposalsBase}?indexLag=1` as never);
       }
     } catch (err) {
@@ -477,34 +485,34 @@ function DraftEscalateForm({
     <form onSubmit={handleSubmit} className="card">
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">
-          <h3 className="text-base font-semibold">Escalate to Proposal</h3>
+          <h3 className="text-base font-semibold">{t.escalateTitle}</h3>
           <p className="text-sm text-muted-foreground">
-            Contract requires FINALIZED status; only authors/contributors may escalate.
+            {t.escalateDescription}
           </p>
         </div>
-        <span className="text-xs text-muted-foreground">Draft {draftId}</span>
+        <span className="text-xs text-muted-foreground">{t.draftLabel(draftId)}</span>
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <div className="text-xs text-muted-foreground sm:col-span-2">
-          Current status: {status}
+          {t.currentStatus(status)}
         </div>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          <span className="text-muted-foreground">Description CID (optional)</span>
-          <input
+          <span className="text-muted-foreground">{t.descriptionCid}</span>
+          <Input
             value={descriptionCid}
             onChange={(e) => setDescriptionCid(e.target.value)}
             className="rounded border border-border bg-background px-3 py-2"
-            placeholder="Use existing CID or leave blank to upload markdown"
+            placeholder={t.descriptionCidPlaceholder}
           />
         </label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          <span className="text-muted-foreground">Description markdown</span>
+          <span className="text-muted-foreground">{t.descriptionMarkdown}</span>
           <textarea
             value={descriptionMarkdown}
             onChange={(e) => setDescriptionMarkdown(e.target.value)}
             className="min-h-[120px] rounded border border-border bg-background px-3 py-2"
-            placeholder="Markdown will be pinned to IPFS if no CID is provided"
+            placeholder={t.descriptionMarkdownPlaceholder}
           />
         </label>
         <label className="flex items-center gap-2 text-sm">
@@ -513,11 +521,11 @@ function DraftEscalateForm({
             checked={isMultiChoice}
             onChange={(e) => setIsMultiChoice(e.target.checked)}
           />
-          <span className="text-muted-foreground">Multi-choice proposal</span>
+          <span className="text-muted-foreground">{t.multiChoice}</span>
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Number of options</span>
-          <input
+          <span className="text-muted-foreground">{t.numberOfOptions}</span>
+          <Input
             type="number"
             min={2}
             value={numOptions}
@@ -529,18 +537,18 @@ function DraftEscalateForm({
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={disabled || !hasActionBundle}
-          className="btn-primary"
-        >
-          {isPending || isUploading ? "Submitting..." : "Escalate"}
-        </button>
-        {!isConnected ? <span className="text-xs text-destructive">Connect a wallet to escalate.</span> : null}
-        {!isFinalized ? <span className="text-xs text-muted-foreground">Draft must be FINALIZED before escalation.</span> : null}
-        {hasProposal ? <span className="text-xs text-muted-foreground">Proposal already escalated.</span> : null}
-        {!hasActionBundle ? <span className="text-xs text-destructive">Action bundle required before escalation.</span> : null}
-        {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
+        <Button
+ type="submit"
+ disabled={disabled || !hasActionBundle}
+
+ >
+          {isPending || isUploading ? t.submitting : t.escalate}
+        </Button>
+        {!isConnected ? <span className="text-xs text-destructive">{t.connectToEscalate}</span> : null}
+        {!isFinalized ? <span className="text-xs text-muted-foreground">{t.mustBeFinalized}</span> : null}
+        {hasProposal ? <span className="text-xs text-muted-foreground">{t.alreadyEscalated}</span> : null}
+        {!hasActionBundle ? <span className="text-xs text-destructive">{t.bundleRequired}</span> : null}
+        {error ? <span className="text-xs text-destructive">{error.message ?? t.transactionFailed}</span> : null}
         {formMessage ? <span className="text-xs text-emerald-600">{formMessage}</span> : null}
         {formError ? <span className="text-xs text-destructive">{formError}</span> : null}
       </div>
@@ -553,6 +561,7 @@ function DraftActionBundleSection({
 }: {
   actionBundle: ReturnType<typeof mergeActionBundles>;
 }) {
+  const t = getDraftsRequestsI18n().draftDetail;
   const entries = actionBundle.targets.map((target, index) => ({
     target,
     value: actionBundle.values[index] ?? "0",
@@ -561,19 +570,19 @@ function DraftActionBundleSection({
 
   return (
     <div className="card">
-      <h2 className="text-lg font-medium">Queued Actions</h2>
+      <h2 className="text-lg font-medium">{t.queuedActions}</h2>
       {actionBundle.isComplete ? (
         <div className="mt-3 space-y-3 text-sm">
           <p className="text-xs text-muted-foreground">actionsHash: {actionBundle.actionsHash}</p>
           {actionBundle.source === "onchain" ? (
             <p className="text-xs text-amber-700">
-              Indexed action bundle is incomplete. Displaying on-chain bundle from DraftsManager.
+              {t.onchainBundleNotice}
             </p>
           ) : null}
           <ul className="space-y-2">
             {entries.map((entry, index) => (
               <li key={`${entry.target}-${index}`} className="rounded border border-border p-2">
-                <div className="text-xs text-muted-foreground">Action {index + 1}</div>
+                <div className="text-xs text-muted-foreground">{t.actionN(index + 1)}</div>
                 <div className="font-mono text-xs break-all">target: {entry.target}</div>
                 <div className="font-mono text-xs break-all">value: {entry.value}</div>
                 <div className="font-mono text-xs break-all">calldata: {entry.calldata}</div>
@@ -582,7 +591,7 @@ function DraftActionBundleSection({
           </ul>
         </div>
       ) : (
-        <p className="mt-2 text-sm text-muted-foreground">No complete action bundle is indexed for this draft yet.</p>
+        <p className="mt-2 text-sm text-muted-foreground">{t.noCompleteBundle}</p>
       )}
     </div>
   );
@@ -603,6 +612,7 @@ function DraftRevisionComposer({
   status: string;
   actionBundle: ReturnType<typeof mergeActionBundles>;
 }) {
+  const t = getDraftsRequestsI18n().draftDetail;
   const router = useRouter();
   const chainId = useChainId();
   const { status: accountStatus, address } = useAccount();
@@ -652,15 +662,15 @@ function DraftRevisionComposer({
     setMessage(null);
 
     if (!communityId || !draftsManagerAddress) {
-      setFormError("DraftsManager module is not registered for this community.");
+      setFormError(t.moduleNotRegistered);
       return;
     }
     if (!Number.isFinite(requestId) || requestId < 0) {
-      setFormError("Request ID is invalid for revision draft creation.");
+      setFormError(t.revisionIdInvalid);
       return;
     }
     if (!versionCid && !markdown.trim()) {
-      setFormError("Provide revision markdown content or an existing CID.");
+      setFormError(t.provideRevisionContent);
       return;
     }
 
@@ -674,11 +684,11 @@ function DraftRevisionComposer({
       const value = row.value.trim() || "0";
 
       if (!/^0x[a-fA-F0-9]{40}$/.test(target)) {
-        setFormError(`Invalid target address: ${target || "(empty)"}`);
+        setFormError(t.invalidTargetAddress(target || t.emptyTarget));
         return;
       }
       if (!/^0x([a-fA-F0-9]{2})*$/.test(calldata)) {
-        setFormError(`Invalid calldata hex for target ${target}.`);
+        setFormError(t.invalidCalldata(target));
         return;
       }
 
@@ -687,13 +697,13 @@ function DraftRevisionComposer({
         parsedValues.push(BigInt(value));
         parsedCalldatas.push(calldata as Hex);
       } catch {
-        setFormError(`Invalid action value for target ${target}.`);
+        setFormError(t.invalidActionValue(target));
         return;
       }
     }
 
     if (!parsedTargets.length) {
-      setFormError("Add at least one action before creating a revised draft.");
+      setFormError(t.addAtLeastOne);
       return;
     }
 
@@ -724,7 +734,7 @@ function DraftRevisionComposer({
         });
         const uploadJson = (await uploadRes.json()) as { cid?: string; error?: string };
         if (!uploadRes.ok || !uploadJson.cid) {
-          throw new Error(uploadJson.error ?? "Failed to upload revised draft content");
+          throw new Error(uploadJson.error ?? t.uploadRevisionFailed);
         }
         cidToUse = uploadJson.cid;
       }
@@ -758,7 +768,7 @@ function DraftRevisionComposer({
         args
       });
 
-      setMessage("Revised draft created. The original draft is unchanged.");
+      setMessage(t.revisedCreated);
       router.refresh();
     } catch (err) {
       console.error(err);
@@ -770,9 +780,9 @@ function DraftRevisionComposer({
 
   return (
     <form onSubmit={handleCreateRevision} className="card">
-      <h2 className="text-lg font-medium">Revise Queue Before Review</h2>
+      <h2 className="text-lg font-medium">{t.reviseTitle}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Draft action bundles are immutable on-chain. Editing the queue creates a revised draft and keeps the original draft unchanged.
+        {t.reviseDescription}
       </p>
 
       <div className="mt-4 space-y-3">
@@ -780,8 +790,8 @@ function DraftRevisionComposer({
           <div key={`${row.target}-${index}`} className="rounded border border-border p-3">
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="flex flex-col gap-1 text-sm">
-                <span className="text-muted-foreground">Target</span>
-                <input
+                <span className="text-muted-foreground">{t.target}</span>
+                <Input
                   value={row.target}
                   onChange={(e) => updateRow(index, { target: e.target.value })}
                   className="rounded border border-border bg-background px-2 py-1"
@@ -789,8 +799,8 @@ function DraftRevisionComposer({
                 />
               </label>
               <label className="flex flex-col gap-1 text-sm">
-                <span className="text-muted-foreground">Value</span>
-                <input
+                <span className="text-muted-foreground">{t.value}</span>
+                <Input
                   value={row.value}
                   onChange={(e) => updateRow(index, { value: e.target.value })}
                   className="rounded border border-border bg-background px-2 py-1"
@@ -798,8 +808,8 @@ function DraftRevisionComposer({
                 />
               </label>
               <label className="flex flex-col gap-1 text-sm">
-                <span className="text-muted-foreground">Calldata</span>
-                <input
+                <span className="text-muted-foreground">{t.calldata}</span>
+                <Input
                   value={row.calldata}
                   onChange={(e) => updateRow(index, { calldata: e.target.value })}
                   className="rounded border border-border bg-background px-2 py-1"
@@ -812,7 +822,7 @@ function DraftRevisionComposer({
               className="mt-2 text-xs underline"
               onClick={() => removeRow(index)}
             >
-              Remove action
+              {t.removeAction}
             </button>
           </div>
         ))}
@@ -820,27 +830,27 @@ function DraftRevisionComposer({
 
       <div className="mt-3">
         <button type="button" className="text-sm underline" onClick={addRow}>
-          Add action
+          {t.addAction}
         </button>
       </div>
 
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Revision CID (optional)</span>
-          <input
+          <span className="text-muted-foreground">{t.revisionCid}</span>
+          <Input
             value={versionCid}
             onChange={(e) => setVersionCid(e.target.value)}
             className="rounded border border-border bg-background px-3 py-2"
-            placeholder="Use existing CID or leave blank"
+            placeholder={t.revisionCidPlaceholder}
           />
         </label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          <span className="text-muted-foreground">Revision markdown</span>
+          <span className="text-muted-foreground">{t.revisionMarkdown}</span>
           <textarea
             value={markdown}
             onChange={(e) => setMarkdown(e.target.value)}
             className="min-h-[120px] rounded border border-border bg-background px-3 py-2"
-            placeholder="Describe queue/metadata updates for this revision"
+            placeholder={t.revisionMarkdownPlaceholder}
           />
         </label>
       </div>
@@ -851,10 +861,10 @@ function DraftRevisionComposer({
           disabled={!isConnected || isPending || isUploading || !communityId || nativeDraftId === null}
           className="btn-secondary"
         >
-          {isPending || isUploading ? "Submitting..." : "Create revised draft"}
+          {isPending || isUploading ? t.submitting : t.createRevised}
         </button>
-        {!isConnected ? <span className="text-xs text-destructive">Connect a wallet to create a revision.</span> : null}
-        {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
+        {!isConnected ? <span className="text-xs text-destructive">{t.connectToRevise}</span> : null}
+        {error ? <span className="text-xs text-destructive">{error.message ?? t.transactionFailed}</span> : null}
         {message ? <span className="text-xs text-emerald-600">{message}</span> : null}
         {formError ? <span className="text-xs text-destructive">{formError}</span> : null}
       </div>
@@ -873,6 +883,7 @@ function DraftWorkflowActions({
   status: string;
   communityId?: number;
 }) {
+  const t = getDraftsRequestsI18n().draftDetail;
   const chainId = useChainId();
   const { status: accountStatus, address } = useAccount();
   const publicClient = usePublicClient();
@@ -958,11 +969,11 @@ function DraftWorkflowActions({
     setFormError(null);
 
     if (!nativeDraftId) {
-      setFormError("Draft ID is invalid for on-chain workflow actions.");
+      setFormError(t.invalidDraftIdWorkflow);
       return;
     }
     if (!draftsManagerAddress) {
-      setFormError("DraftsManager module is not registered for this community.");
+      setFormError(t.moduleNotRegistered);
       return;
     }
 
@@ -987,8 +998,8 @@ function DraftWorkflowActions({
 
       setMessage(
         action === "submitForReview"
-          ? "Draft submitted for review."
-          : "Draft finalized for proposal escalation."
+          ? t.submittedForReview
+          : t.finalizedForProposal
       );
     } catch (err) {
       console.error(err);
@@ -998,8 +1009,8 @@ function DraftWorkflowActions({
 
   return (
     <div className="card">
-      <h2 className="text-lg font-medium">Draft Workflow</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Draft {draftId} is currently {status}.</p>
+      <h2 className="text-lg font-medium">{t.workflowTitle}</h2>
+      <p className="mt-1 text-sm text-muted-foreground">{t.workflowCurrently(draftId, status)}</p>
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {canSubmitForReview ? (
@@ -1009,7 +1020,7 @@ function DraftWorkflowActions({
             disabled={!isConnected || isPending}
             onClick={() => void runWorkflowAction("submitForReview")}
           >
-            {isPending ? "Submitting..." : "Submit for review"}
+            {isPending ? t.submitting : t.submitForReview}
           </button>
         ) : null}
         {canFinalize ? (
@@ -1019,35 +1030,35 @@ function DraftWorkflowActions({
             disabled={!isConnected || isPending || disableFinalizeForGuards}
             onClick={() => void runWorkflowAction("finalizeForProposal")}
           >
-            {isPending ? "Submitting..." : "Finalize for proposal"}
+            {isPending ? t.submitting : t.finalizeForProposal}
           </button>
         ) : null}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        {!isConnected ? <span className="text-xs text-destructive">Connect a wallet to continue draft workflow.</span> : null}
-        {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
+        {!isConnected ? <span className="text-xs text-destructive">{t.connectToWorkflow}</span> : null}
+        {error ? <span className="text-xs text-destructive">{error.message ?? t.transactionFailed}</span> : null}
         {message ? <span className="text-xs text-emerald-600">{message}</span> : null}
         {formError ? <span className="text-xs text-destructive">{formError}</span> : null}
       </div>
 
       {canFinalize ? (
         <div className="mt-3 space-y-1 text-xs text-muted-foreground">
-          <p className="font-medium text-foreground">Finalize requirements</p>
+          <p className="font-medium text-foreground">{t.finalizeRequirements}</p>
           <p>
-            Review period: {finalizeGuards.reviewPeriodLabel}
+            {t.reviewPeriod} {finalizeGuards.reviewPeriodLabel}
             {finalizeGuards.remainingPeriodLabel ? ` (${finalizeGuards.remainingPeriodLabel})` : ""}
           </p>
           <p>
-            Reviews: {finalizeGuards.totalReviewsLabel}
+            {t.reviewsLabel} {finalizeGuards.totalReviewsLabel}
             {finalizeGuards.minReviewsLabel ? ` / ${finalizeGuards.minReviewsLabel}` : ""}
           </p>
           <p>
-            Support: {finalizeGuards.supportLabel}
+            {t.support} {finalizeGuards.supportLabel}
             {finalizeGuards.supportThresholdLabel ? ` / ${finalizeGuards.supportThresholdLabel}` : ""}
           </p>
           {disableFinalizeForGuards ? (
-            <p className="text-destructive">Finalize is blocked until all review requirements are met.</p>
+            <p className="text-destructive">{t.finalizeBlocked}</p>
           ) : null}
         </div>
       ) : null}
@@ -1068,6 +1079,7 @@ function deriveFinalizeGuards({
   supportThresholdRaw: unknown;
   reviewSummaryRaw: unknown;
 }) {
+  const t = getDraftsRequestsI18n().draftDetail;
   const reviewStartedAt = extractReviewStartedAt(workflowDraftRaw);
   const reviewPeriod = toBigIntOrNull(reviewPeriodRaw);
   const minReviews = toBigIntOrNull(minReviewsRaw);
@@ -1098,16 +1110,16 @@ function deriveFinalizeGuards({
   return {
     isKnown,
     allPassed: isKnown ? knownChecks.every(Boolean) : true,
-    reviewPeriodLabel: reviewPeriod !== null ? formatDurationCompact(reviewPeriod) : "unknown",
+    reviewPeriodLabel: reviewPeriod !== null ? formatDurationCompact(reviewPeriod) : t.unknown,
     remainingPeriodLabel:
       remainingPeriod !== null && remainingPeriod > 0n
-        ? `remaining ${formatDurationCompact(remainingPeriod)}`
+        ? t.remaining(formatDurationCompact(remainingPeriod))
         : reviewPeriodMet === true
-          ? "met"
+          ? t.met
           : null,
-    totalReviewsLabel: totalReviews !== null ? totalReviews.toString() : "unknown",
+    totalReviewsLabel: totalReviews !== null ? totalReviews.toString() : t.unknown,
     minReviewsLabel: minReviews !== null ? minReviews.toString() : null,
-    supportLabel: supportBps !== null ? formatBpsPercent(supportBps) : "unknown",
+    supportLabel: supportBps !== null ? formatBpsPercent(supportBps) : t.unknown,
     supportThresholdLabel: supportThresholdBps !== null ? formatBpsPercent(supportThresholdBps) : null,
   };
 }
@@ -1152,13 +1164,14 @@ async function assertDraftWorkflowReceiptSuccess(
   publicClient: ReturnType<typeof usePublicClient>,
   txHash: Hash
 ) {
+  const t = getDraftsRequestsI18n().draftDetail;
   if (!publicClient) {
-    throw new Error("Unable to verify transaction confirmation for draft workflow action.");
+    throw new Error(t.txUnverified);
   }
 
   const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
   if (receipt.status !== "success") {
-    throw new Error(`Transaction execution reverted on-chain (${txHash}).`);
+    throw new Error(t.txReverted(txHash));
   }
 }
 
@@ -1342,6 +1355,7 @@ type VersionNode = {
 };
 
 function VersionEntry({ version }: { version: VersionNode }) {
+  const t = getDraftsRequestsI18n().draftDetail;
   const { data, isLoading, isError, refetch } = useIpfsDocument(version.cid, Boolean(version.cid));
   const snapshotDoc = useMemo(() => (isIpfsDocumentResponse(data) ? data : null), [data]);
 
@@ -1349,17 +1363,17 @@ function VersionEntry({ version }: { version: VersionNode }) {
     <li className="card-tight">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col text-xs text-muted-foreground">
-          <span>Contributor: {version.contributor}</span>
+          <span>{`${t.contributor} ${version.contributor}`}</span>
           <span>{new Date(version.createdAt).toLocaleString()}</span>
         </div>
       </div>
       {isLoading ? (
-        <p className="mt-2 text-xs text-muted-foreground">Loading snapshot…</p>
+        <p className="mt-2 text-xs text-muted-foreground">{t.snapshotLoading}</p>
       ) : isError ? (
         <div className="mt-2 space-y-1 text-xs">
-          <p className="text-destructive">Failed to load snapshot.</p>
+          <p className="text-destructive">{t.snapshotFailed}</p>
           <button className="underline" onClick={() => void refetch()}>
-            Retry
+            {t.retry}
           </button>
         </div>
       ) : snapshotDoc?.html?.body ? (
@@ -1368,34 +1382,35 @@ function VersionEntry({ version }: { version: VersionNode }) {
           dangerouslySetInnerHTML={{ __html: snapshotDoc.html.body }}
         />
       ) : (
-        <p className="mt-2 text-xs text-muted-foreground">No content available.</p>
+        <p className="mt-2 text-xs text-muted-foreground">{t.noContent}</p>
       )}
     </li>
   );
 }
 
 function CommentContent({ cid }: { cid?: string }) {
+  const t = getDraftsRequestsI18n().draftDetail;
   const { data, isLoading, isError, refetch } = useIpfsDocument(cid, Boolean(cid));
   const commentDoc = useMemo(() => (isIpfsDocumentResponse(data) ? data : null), [data]);
 
   if (!cid) {
-    return <p className="mt-2 text-xs text-muted-foreground">No comment supplied.</p>;
+    return <p className="mt-2 text-xs text-muted-foreground">{t.noCommentSupplied}</p>;
   }
   if (isLoading) {
-    return <p className="mt-2 text-xs text-muted-foreground">Loading comment…</p>;
+    return <p className="mt-2 text-xs text-muted-foreground">{t.commentLoading}</p>;
   }
   if (isError) {
     return (
       <div className="mt-2 space-y-1 text-xs">
-        <p className="text-destructive">Failed to load review comment.</p>
+        <p className="text-destructive">{t.reviewCommentFailed}</p>
         <button className="underline" onClick={() => void refetch()}>
-          Retry
+          {t.retry}
         </button>
       </div>
     );
   }
   if (!commentDoc?.html?.body) {
-    return <p className="mt-2 text-xs text-muted-foreground">No comment content.</p>;
+    return <p className="mt-2 text-xs text-muted-foreground">{t.noCommentContent}</p>;
   }
   return (
     <article
@@ -1406,17 +1421,18 @@ function CommentContent({ cid }: { cid?: string }) {
 }
 
 function formatDraftTxError(err: unknown) {
+  const t = getDraftsRequestsI18n().draftDetail;
   const message = err instanceof Error ? err.message : String(err);
   const lower = message.toLowerCase();
 
   if (lower.includes("not authorized") || lower.includes("notauthorized")) {
-    return "Only draft authors or contributors can escalate.";
+    return t.onlyAuthorsCanEscalate;
   }
   if (lower.includes("invalidstatus") || lower.includes("finalized")) {
-    return "Draft must be FINALIZED before escalation.";
+    return t.mustBeFinalized;
   }
   if (lower.includes("review period")) {
-    return "Review period not met yet.";
+    return t.reviewPeriodNotMet;
   }
   return message.replace(/execution reverted: ?/i, "");
 }

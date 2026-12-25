@@ -1,7 +1,10 @@
 import { getAddress } from "viem";
 
+import { indexerNetwork } from "./indexer-network.js";
+
 export type StartupEnvInput = {
-  network: "base" | "base_sepolia";
+  /** A name of config/networks.json. */
+  network: string;
   communityRegistryAddressRaw?: string;
   communityRegistryStartBlockRaw?: string;
   communityRegistryChainIdRaw?: string;
@@ -37,16 +40,9 @@ export const validateStartupEnv = (input: StartupEnvInput): StartupEnvValidation
     throw new Error("Invalid COMMUNITY_REGISTRY_START_BLOCK: expected non-negative integer");
   }
 
-  if (input.network === "base" && input.communityRegistryChainIdRaw && input.communityRegistryChainIdRaw !== "8453") {
-    throw new Error("Invalid COMMUNITY_REGISTRY_CHAIN_ID for base network");
-  }
-
-  if (
-    input.network === "base_sepolia" &&
-    input.communityRegistryChainIdRaw &&
-    input.communityRegistryChainIdRaw !== "84532"
-  ) {
-    throw new Error("Invalid COMMUNITY_REGISTRY_CHAIN_ID for base_sepolia network");
+  const { chainId } = indexerNetwork({ PONDER_NETWORK: input.network });
+  if (input.communityRegistryChainIdRaw && input.communityRegistryChainIdRaw !== String(chainId)) {
+    throw new Error(`Invalid COMMUNITY_REGISTRY_CHAIN_ID for ${input.network} network`);
   }
 
   return { communityRegistryAddress, startBlock };

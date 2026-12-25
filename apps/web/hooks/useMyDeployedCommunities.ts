@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccount, useChainId } from "wagmi";
-import { parseAbiItem } from "viem";
+import { parseAbiItem, type Log } from "viem";
 import type { GraphQLClient } from "graphql-request";
 import { useGraphQLClient } from "../app/providers";
 import { getContractAddress } from "../lib/contracts";
@@ -10,7 +10,9 @@ import {
   CommunitiesByCreatorQuery,
   type CommunitiesByCreatorQueryResult
 } from "../lib/graphql/queries";
+import { describeChainEventsFailure } from "../lib/i18n-chain-events";
 import { listSessions } from "../lib/deploy/session-store";
+import { readRecentLogs, recentBlocks } from "../lib/deploy/recent-logs";
 import {
   readPersistentCache,
   writePersistentCache
@@ -23,12 +25,10 @@ const COMMUNITY_REGISTERED_EVENT = parseAbiItem(
 
 // The indexer is the primary source; the RPC scan is only the fallback for when it is unreachable, so its
 // window stays small.
-const LOOKBACK_BLOCKS = 20_000n;
+const LOOKBACK_SECONDS = 12 * 3_600;
 const INDEXER_PAGE_SIZE = 100;
 // Safety bound on pagination: a wallet never creates anywhere near this many communities.
 const INDEXER_MAX_PAGES = 10;
-const CHUNK_SIZE_BLOCKS = 10_000n;
-const MIN_CHUNK_SIZE_BLOCKS = 250n;
 const DISCOVERY_CACHE_TTL_MS = 45_000;
 // Discovery is a convenience hint, never a precondition for creating a community. Whatever the RPC does,
 // the loading state ends (with the session cache as fallback) within this budget. The deadline only gates the
@@ -50,60 +50,6 @@ type ScanControl = { cancelled: boolean };
 // `viaFallback` is true when the indexer failed and the (bounded) RPC scan answered instead. That answer can be
 // incomplete, so the indexer is still retried afterwards.
 type DiscoveryResult = { ids: number[]; viaFallback: boolean };
-
-function isPayloadTooLargeError(error: unknown): boolean {
-  const message = String(error ?? "").toLowerCase();
-  return message.includes("413") || message.includes("content too large") || message.includes("payload too large");
-}
-
-async function getLogsChunkedByCreator(
-  publicClient: CachedPublicClient,
-  chainId: number,
-  deployerAddress: `0x${string}`,
-  fromBlock: bigint,
-  toBlock: bigint,
-  control: ScanControl
-) {
-  const address = getContractAddress("communityRegistry", chainId);
-  const logs: Array<{ args?: { communityId?: bigint } }> = [];
-
-  async function fetchRangeAdaptive(start: bigint, end: bigint): Promise<void> {
-    if (control.cancelled) throw new DiscoveryCancelledError();
-    try {
-      const chunkLogs = await publicClient.getLogs({
-        address,
-        event: COMMUNITY_REGISTERED_EVENT,
-        args: { creator: deployerAddress },
-        fromBlock: start,
-        toBlock: end
-      }, 30_000);
-      logs.push(...(chunkLogs as Array<{ args?: { communityId?: bigint } }>));
-      return;
-    } catch (error) {
-      if (!isPayloadTooLargeError(error)) {
-        throw error;
-      }
-      const span = end - start + 1n;
-      if (span <= MIN_CHUNK_SIZE_BLOCKS) {
-        throw new Error("RPC_413_PAYLOAD_TOO_LARGE");
-      }
-      const mid = start + span / 2n;
-      await fetchRangeAdaptive(start, mid - 1n);
-      await fetchRangeAdaptive(mid, end);
-    }
-  }
-
-  let cursor = fromBlock;
-  while (cursor <= toBlock) {
-    if (control.cancelled) throw new DiscoveryCancelledError();
-    const end = cursor + CHUNK_SIZE_BLOCKS - 1n > toBlock ? toBlock : cursor + CHUNK_SIZE_BLOCKS - 1n;
-    await fetchRangeAdaptive(cursor, end);
-
-    cursor = end + 1n;
-  }
-
-  return logs;
-}
 
 async function fetchCommunityIdsFromIndexer(
   client: Pick<GraphQLClient, "request">,
@@ -159,10 +105,19 @@ async function fetchCommunityIdsByCreator(
     return { ids: cachedIds, viaFallback: true };
   }
 
-  const toBlock = await publicClient.getBlockNumber(5_000);
-  const fromBlock = toBlock > LOOKBACK_BLOCKS ? toBlock - LOOKBACK_BLOCKS : 0n;
-
-  const logs = await getLogsChunkedByCreator(publicClient, chainId, deployerAddress, fromBlock, toBlock, control);
+  const address = getContractAddress("communityRegistry", chainId);
+  const { logs, error } = await readRecentLogs(publicClient.raw, (fromBlock, toBlock) => {
+    if (control.cancelled) throw new DiscoveryCancelledError();
+    return publicClient.getLogs<Pick<Log, "blockNumber" | "logIndex"> & { args?: { communityId?: bigint } }>({
+      address,
+      event: COMMUNITY_REGISTERED_EVENT,
+      args: { creator: deployerAddress },
+      fromBlock,
+      toBlock
+    }, 30_000);
+  }, await recentBlocks(publicClient.raw, LOOKBACK_SECONDS));
+  if (control.cancelled) throw new DiscoveryCancelledError();
+  if (error) throw error;
 
   const ids: number[] = [];
   for (let i = logs.length - 1; i >= 0; i -= 1) {
@@ -205,6 +160,8 @@ export function useMyDeployedCommunities() {
   const graphqlClient = useGraphQLClient();
   const [chainIds, setChainIds] = useState<number[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  /** Why neither the indexer nor the chain could answer. */
+  const [readError, setReadError] = useState<string | null>(null);
   const inFlightRef = useRef(false);
   // The scan whose result may still be applied. Unmount (or a newer scan) supersedes it.
   const activeScanRef = useRef<ScanControl | null>(null);
@@ -234,13 +191,17 @@ export function useMyDeployedCommunities() {
 
     if (status !== "connected" || !address) {
       setChainIds([]);
+      setReadError(null);
       setIsLoading(false);
       return;
     }
 
     inFlightRef.current = true;
     // Background retries stay quiet: the entry point never goes back to a "checking" state.
-    if (!options?.silent) setIsLoading(true);
+    if (!options?.silent) {
+      setIsLoading(true);
+      setReadError(null);
+    }
     const control: ScanControl = { cancelled: false };
     activeScanRef.current = control;
 
@@ -260,6 +221,7 @@ export function useMyDeployedCommunities() {
       const fromSessions = getCompletedCommunityIdsFromSessions(address, chainId);
       const merged = [...new Set([...fromChain, ...fromSessions])];
       setChainIds(merged);
+      setReadError(null);
       writePersistentCache(
         `community-discovery:${chainId}:${address.toLowerCase()}`,
         merged,
@@ -282,6 +244,7 @@ export function useMyDeployedCommunities() {
         error: String(error)
       });
       setChainIds(getCompletedCommunityIdsFromSessions(address, chainId));
+      setReadError(describeChainEventsFailure(error, chainId));
       scheduleRetry();
     };
 
@@ -337,6 +300,7 @@ export function useMyDeployedCommunities() {
     communityIds,
     hasCommunities,
     isLoading,
+    readError,
     refetch
   };
 }

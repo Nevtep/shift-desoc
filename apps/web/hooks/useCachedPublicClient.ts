@@ -8,7 +8,6 @@ import { getOrFetchPersistentCache } from "../lib/deploy/persistent-cache";
 
 type CacheTtlByMethod = {
   getBalance: number;
-  getBlockNumber: number;
   getBytecode: number;
   readContract: number;
   getLogs: number;
@@ -17,7 +16,6 @@ type CacheTtlByMethod = {
 export type CachedPublicClient = {
   raw: PublicClient | undefined;
   getBalance: (args: { address: `0x${string}` }, ttlMs?: number) => Promise<bigint>;
-  getBlockNumber: (ttlMs?: number) => Promise<bigint>;
   getBytecode: (args: { address: `0x${string}` }, ttlMs?: number) => Promise<`0x${string}` | undefined>;
   readContract: <T = unknown>(
     args: {
@@ -42,7 +40,6 @@ export type CachedPublicClient = {
 
 const DEFAULT_TTL_MS: CacheTtlByMethod = {
   getBalance: 10_000,
-  getBlockNumber: 5_000,
   getBytecode: 30_000,
   readContract: 20_000,
   getLogs: 30_000,
@@ -100,10 +97,6 @@ export function useCachedPublicClient(): CachedPublicClient {
       getBalance: async (args, ttlMs = DEFAULT_TTL_MS.getBalance) => {
         if (!raw) return 0n;
         return getCached(chainId, "getBalance", args, ttlMs, async () => raw.getBalance(args));
-      },
-      getBlockNumber: async (ttlMs = DEFAULT_TTL_MS.getBlockNumber) => {
-        if (!raw) return 0n;
-        return getCached(chainId, "getBlockNumber", {}, ttlMs, async () => raw.getBlockNumber());
       },
       getBytecode: async (args, ttlMs = DEFAULT_TTL_MS.getBytecode) => {
         if (!raw) return undefined;

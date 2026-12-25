@@ -1,7 +1,10 @@
 import type { Abi, Address, PublicClient } from "viem";
 
 import { getContractAddress } from "../contracts";
+import { getChromeI18n } from "../i18n-chrome";
 import { COMMUNITY_REGISTRY_ABI, PARAM_CONTROLLER_ABI } from "./compiled-abis";
+import { getWizardPrereqsI18n } from "./i18n-wizard-prereqs";
+import { juryVrfNetwork } from "./jury-randomness";
 import { getOrFetchPersistentCache } from "./persistent-cache";
 import type { FundingAssessment, PreflightAssessment, ProbeStatus, SharedInfraStatus } from "./types";
 
@@ -60,14 +63,37 @@ async function probe(
   });
 }
 
-async function probeCodeOnly(publicClient: PublicClient, chainId: number, address: Address): Promise<ProbeStatus> {
-  const cacheKey = `preflight:code:${chainId}:${address.toLowerCase()}`;
+type Bundle = { bytecode: string };
+
+/** The factories of the wizard's settings, with their environment variable and the bundled code the wizard calls them with. */
+const LAYER_FACTORIES = {
+  governanceLayerFactory: { name: "GovernanceLayerFactory", env: "NEXT_PUBLIC_GOVERNANCE_LAYER_FACTORY", bundle: (): Promise<Bundle> => import("./bundled-contracts/GovernanceLayerFactory.json") },
+  verificationLayerFactory: { name: "VerificationLayerFactory", env: "NEXT_PUBLIC_VERIFICATION_LAYER_FACTORY", bundle: (): Promise<Bundle> => import("./bundled-contracts/VerificationLayerFactory.json") },
+  economicLayerFactory: { name: "EconomicLayerFactory", env: "NEXT_PUBLIC_ECONOMIC_LAYER_FACTORY", bundle: (): Promise<Bundle> => import("./bundled-contracts/EconomicLayerFactory.json") },
+  commerceLayerFactory: { name: "CommerceLayerFactory", env: "NEXT_PUBLIC_COMMERCE_LAYER_FACTORY", bundle: (): Promise<Bundle> => import("./bundled-contracts/CommerceLayerFactory.json") },
+  coordinationLayerFactory: { name: "CoordinationLayerFactory", env: "NEXT_PUBLIC_COORDINATION_LAYER_FACTORY", bundle: (): Promise<Bundle> => import("./bundled-contracts/CoordinationLayerFactory.json") }
+} as const;
+
+type LayerFactoryKey = keyof typeof LAYER_FACTORIES;
+
+/** The metadata solc appends to the code: it changes with comments and file names, not with behaviour. */
+const withoutMetadata = (code: string) =>
+  code.toLowerCase().replace(/^0x/, "").replace(/a2646970667358221220[0-9a-f]{64}64736f6c6343[0-9a-f]{6}0033/g, "");
+
+/**
+ * Whether the address runs the bundled factory. The factories have no immutables, so the code on chain is the end of the
+ * bundled creation code, metadata aside.
+ */
+async function probeLayerFactory(publicClient: PublicClient, chainId: number, key: LayerFactoryKey, address: Address): Promise<ProbeStatus> {
+  const cacheKey = `preflight:factory:${chainId}:${key}:${address.toLowerCase()}`;
   return getOrFetchPersistentCache(cacheKey, PREFLIGHT_PROBE_TTL_MS, async () => {
     const code = await publicClient.getBytecode({ address });
     if (!code || code === "0x") {
       return { address, hasCode: false, abiProbePassed: false, reason: "Missing bytecode" };
     }
-    return { address, hasCode: true, abiProbePassed: true };
+    const { bytecode } = await LAYER_FACTORIES[key].bundle();
+    const current = withoutMetadata(bytecode).endsWith(withoutMetadata(code));
+    return { address, hasCode: true, abiProbePassed: current, outdated: !current };
   });
 }
 
@@ -83,27 +109,23 @@ export async function probeSharedInfra(publicClient: PublicClient, chainId: numb
 
     const paramController = getContractAddress("paramController", chainId);
     const communityRegistry = getContractAddress("communityRegistry", chainId);
-    const governanceLayerFactory = resolveOptionalAddress("governanceLayerFactory");
-    const verificationLayerFactory = resolveOptionalAddress("verificationLayerFactory");
-    const economicLayerFactory = resolveOptionalAddress("economicLayerFactory");
-    const commerceLayerFactory = resolveOptionalAddress("commerceLayerFactory");
-    const coordinationLayerFactory = resolveOptionalAddress("coordinationLayerFactory");
 
-    const probeFactory = async (address: Address | undefined): Promise<ProbeStatus> => {
+    const probeFactory = async (key: LayerFactoryKey): Promise<ProbeStatus> => {
+      const address = resolveOptionalAddress(key);
       if (!address) {
         return { hasCode: false, abiProbePassed: false, reason: "Address resolution failed" };
       }
-      return probeCodeOnly(publicClient, chainId, address);
+      return probeLayerFactory(publicClient, chainId, key, address);
     };
 
     const [pc, cr, govFactory, verFactory, ecoFactory, comFactory, coordFactory] = await Promise.all([
       probe(publicClient, chainId, paramController, PARAM_CONTROLLER_ABI, "communityRegistry"),
       probe(publicClient, chainId, communityRegistry, COMMUNITY_REGISTRY_ABI, "nextCommunityId"),
-      probeFactory(governanceLayerFactory),
-      probeFactory(verificationLayerFactory),
-      probeFactory(economicLayerFactory),
-      probeFactory(commerceLayerFactory),
-      probeFactory(coordinationLayerFactory)
+      probeFactory("governanceLayerFactory"),
+      probeFactory("verificationLayerFactory"),
+      probeFactory("economicLayerFactory"),
+      probeFactory("commerceLayerFactory"),
+      probeFactory("coordinationLayerFactory")
     ]);
 
     const isUsable = pc.hasCode && pc.abiProbePassed && cr.hasCode && cr.abiProbePassed;
@@ -141,6 +163,8 @@ export type BuildPreflightInput = {
   supportedChainIds: number[];
   sharedInfra: SharedInfraStatus;
   funding: FundingAssessment;
+  /** The community's contracts are already deployed (a run that continues), so the factories are not called again. */
+  stackDeployed?: boolean;
 };
 
 export function buildPreflightAssessment(input: BuildPreflightInput): PreflightAssessment {
@@ -160,6 +184,15 @@ export function buildPreflightAssessment(input: BuildPreflightInput): PreflightA
   }
   if (supportedNetwork && input.sharedInfra.isUsable && missingRequiredFactory) {
     blockingReasons.push("One or more layer factory addresses are missing or invalid.");
+  }
+  // SHI-348: without a Chainlink VRF wrapper no jury could be drawn, so no work could be submitted.
+  if (supportedNetwork && !juryVrfNetwork(input.chainId)) {
+    blockingReasons.push(getWizardPrereqsI18n().juryVrf.missingWrapper(input.chainId));
+  }
+  const outdated = (Object.keys(LAYER_FACTORIES) as LayerFactoryKey[]).filter((key) => input.sharedInfra[key].outdated);
+  if (supportedNetwork && outdated.length > 0 && !input.stackDeployed) {
+    const named = outdated.map((key) => `${LAYER_FACTORIES[key].name} (${LAYER_FACTORIES[key].env})`).join(", ");
+    blockingReasons.push(getChromeI18n().deployPreflight.outdatedFactories(named));
   }
   if (!input.funding.isSufficient) blockingReasons.push("Insufficient native token balance for estimated deployment cost.");
 

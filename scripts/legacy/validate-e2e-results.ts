@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 /**
  * Validate E2E Test Results
@@ -15,6 +16,7 @@ const CONTRACT_ADDRESSES = {
 const COMMUNITY_ID = 1;
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("🔍 Validating E2E Test Results...");
   console.log("=".repeat(50));
 

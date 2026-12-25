@@ -11,6 +11,8 @@
  * - Managing cohort lifecycle
  */
 
+import { assertStrictStagingMode } from "./hardhat/community-deploy-lib";
+
 const hre = require("hardhat");
 const { ethers } = hre;
 
@@ -324,6 +326,7 @@ class CohortManager {
 
 // CLI Commands
 async function main() {
+  assertStrictStagingMode(hre.network.name);
   const command = process.argv[2];
   const manager = new CohortManager();
   await manager.initialize();

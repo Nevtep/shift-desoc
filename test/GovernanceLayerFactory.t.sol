@@ -7,18 +7,20 @@ import {GovernanceLayerFactory} from "contracts/modules/factories/GovernanceLaye
 import {MembershipTokenERC20Votes} from "contracts/tokens/MembershipTokenERC20Votes.sol";
 import {ShiftTimelockController} from "contracts/core/ShiftTimelockController.sol";
 import {ShiftGovernor} from "contracts/core/ShiftGovernor.sol";
-import {CountingMultiChoice} from "contracts/core/CountingMultiChoice.sol";
+import {MockCapParams} from "test/mocks/MockCapParams.sol";
 
 contract GovernanceLayerFactoryTest is Test {
     uint256 internal constant EXECUTION_DELAY = 2 days;
 
     GovernanceLayerFactory internal factory;
     AccessManager internal accessManager;
+    MockCapParams internal paramController;
     address internal timelockAdmin = address(0xAD11);
 
     function setUp() public {
         factory = new GovernanceLayerFactory();
         accessManager = new AccessManager(address(this));
+        paramController = new MockCapParams();
     }
 
     function _deploy() internal returns (GovernanceLayerFactory.Deployment memory) {
@@ -26,12 +28,12 @@ contract GovernanceLayerFactoryTest is Test {
             1,
             "Community",
             address(accessManager),
+            address(paramController),
             EXECUTION_DELAY,
             timelockAdmin,
             type(MembershipTokenERC20Votes).creationCode,
             type(ShiftTimelockController).creationCode,
-            type(ShiftGovernor).creationCode,
-            type(CountingMultiChoice).creationCode
+            type(ShiftGovernor).creationCode
         );
     }
 
@@ -71,8 +73,8 @@ contract GovernanceLayerFactoryTest is Test {
         assertEq(token, d.membershipToken);
         assertEq(timelock, d.timelock);
         assertEq(governor, d.governor);
-        assertEq(counting, d.countingMultiChoice);
-        assertEq(CountingMultiChoice(d.countingMultiChoice).governor(), d.governor);
+        assertEq(counting, address(0), "no external counter");
+        assertEq(d.countingMultiChoice, address(0), "legacy field stays zero");
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
         assertEq(logs[logs.length - 1].topics[0], keccak256("GovernanceLayerDeployed(address,uint256,address,address,address,address)"));

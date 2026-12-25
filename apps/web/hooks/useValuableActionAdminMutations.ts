@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 
 import type { ValuableActionAuthorityMode } from "../lib/community-overview/types";
+import { MIN_VERIFY_WINDOW } from "../lib/valuable-actions/limits";
 
 type ValuableActionCategory = "ENGAGEMENT_ONE_SHOT" | "POSITION_ASSIGNMENT" | "INVESTMENT" | "CREDENTIAL";
 type VerifierPolicy = "NONE" | "FIXED" | "ROLE_BASED" | "JURY" | "MULTISIG";
@@ -52,32 +53,22 @@ export type ValuableActionMutationPayload = {
   category?: ValuableActionCategory;
   verifierPolicy?: VerifierPolicy;
   membershipTokenReward?: number;
-  communityTokenReward?: number;
   jurorsMin?: number;
   panelSize?: number;
   verifyWindow?: number;
   cooldownPeriod?: number;
-  revocable?: boolean;
-  proposalThreshold?: string;
-  investorSBTReward?: number;
   roleTypeId?: string;
   positionPoints?: number;
   metadataSchemaId?: string;
-  verifierRewardWeight?: number;
-  slashVerifierBps?: number;
   maxConcurrent?: number;
-  evidenceTypes?: number;
   proposer?: string;
   titleTemplate?: string;
   activationDelay?: number;
   deprecationWarning?: number;
-  automationRules?: string[];
 };
 
 export type ValuableActionContractPayload = {
   membershipTokenReward: number;
-  communityTokenReward: number;
-  investorSBTReward: number;
   category: number;
   roleTypeId: `0x${string}`;
   positionPoints: number;
@@ -86,17 +77,11 @@ export type ValuableActionContractPayload = {
   jurorsMin: number;
   panelSize: number;
   verifyWindow: number;
-  verifierRewardWeight: number;
-  slashVerifierBps: number;
   cooldownPeriod: number;
   maxConcurrent: number;
-  revocable: boolean;
-  evidenceTypes: number;
-  proposalThreshold: bigint;
   proposer: `0x${string}`;
   evidenceSpecCID: string;
   titleTemplate: string;
-  automationRules: `0x${string}`[];
   activationDelay: number;
   deprecationWarning: number;
 };
@@ -114,8 +99,8 @@ export function validateValuableActionContractPayload(payload: ValuableActionCon
   if (payload.jurorsMin > payload.panelSize) {
     throw new Error("Minimum jurors cannot exceed panel size.");
   }
-  if (payload.verifyWindow === 0) {
-    throw new Error("Verify window cannot be zero.");
+  if (payload.verifyWindow < MIN_VERIFY_WINDOW) {
+    throw new Error("Verify window must be at least 1 hour.");
   }
   if (payload.cooldownPeriod === 0) {
     throw new Error("Cooldown period cannot be zero.");
@@ -132,8 +117,6 @@ export function buildValuableActionContractPayload(payload: ValuableActionMutati
 
   return {
     membershipTokenReward: clampUnsigned(payload.membershipTokenReward ?? 0, 2 ** 32 - 1),
-    communityTokenReward: clampUnsigned(payload.communityTokenReward ?? 0, 2 ** 32 - 1),
-    investorSBTReward: clampUnsigned(payload.investorSBTReward ?? 0, 2 ** 32 - 1),
     category: CATEGORY_TO_SOLIDITY[category],
     roleTypeId: toBytes32Hex(payload.roleTypeId ?? ""),
     positionPoints: clampUnsigned(payload.positionPoints ?? 0, 2 ** 32 - 1),
@@ -142,17 +125,11 @@ export function buildValuableActionContractPayload(payload: ValuableActionMutati
     jurorsMin: clampUnsigned(payload.jurorsMin ?? 0, 2 ** 32 - 1),
     panelSize: clampUnsigned(payload.panelSize ?? 0, 2 ** 32 - 1),
     verifyWindow: clampUnsigned(payload.verifyWindow ?? 0, 2 ** 32 - 1),
-    verifierRewardWeight: clampUnsigned(payload.verifierRewardWeight ?? 0, 2 ** 32 - 1),
-    slashVerifierBps: clampUnsigned(payload.slashVerifierBps ?? 0, 10_000),
     cooldownPeriod: clampUnsigned(payload.cooldownPeriod ?? 0, 2 ** 32 - 1),
     maxConcurrent: clampUnsigned(payload.maxConcurrent ?? 0, 2 ** 32 - 1),
-    revocable: payload.revocable ?? true,
-    evidenceTypes: clampUnsigned(payload.evidenceTypes ?? 0, 2 ** 32 - 1),
-    proposalThreshold: BigInt(payload.proposalThreshold && /^\d+$/.test(payload.proposalThreshold) ? payload.proposalThreshold : "0"),
     proposer: normalizeAddress(payload.proposer),
     evidenceSpecCID: metadataCid,
     titleTemplate: (payload.titleTemplate ?? payload.title ?? "").trim(),
-    automationRules: (payload.automationRules ?? []).map((entry) => toBytes32Hex(entry)),
     activationDelay: clampUnsigned(payload.activationDelay ?? 0, 2 ** 64 - 1),
     deprecationWarning: clampUnsigned(payload.deprecationWarning ?? 0, 2 ** 64 - 1),
   };

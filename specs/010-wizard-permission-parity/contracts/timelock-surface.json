@@ -3,18 +3,32 @@
     {
       "contractName": "CohortRegistry",
       "selectors": [
-        "0x46a2ba22",
-        "0x9cc70b8c"
+        "0x2c28d12c",
+        "0x3f4ba83a",
+        "0x8456cb59",
+        "0xb3b917d9",
+        "0xb807a2e6",
+        "0xbc34a1d9"
       ],
       "signatures": [
-        "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
-        "setCohortActive(uint256,bool)"
+        "pause()",
+        "setCohortManager(address)",
+        "setInvestorApproval(address)",
+        "setParamController(address)",
+        "setRevenueRouter(address)",
+        "unpause()"
       ],
       "targetKey": "cohortRegistry"
     },
     {
       "contractName": "CommerceDisputes",
       "selectors": [
+        "0x07b18bde",
+        "0x0ea7c0ea",
+        "0x1e766428",
+        "0x2a1814d5",
+        "0x3f4ba83a",
+        "0x8456cb59",
         "0xcab5a035",
         "0xd9e786ab",
         "0xdf02935c"
@@ -22,7 +36,13 @@
       "signatures": [
         "cancelDispute(uint256)",
         "finalizeDispute(uint256,uint8)",
-        "setDisputeReceiver(address)"
+        "pause()",
+        "setArbitrator(address,bytes)",
+        "setDisputeReceiver(address)",
+        "setDisputeTemplate(uint256,string)",
+        "submitCommunityEvidence(uint256,string)",
+        "unpause()",
+        "withdrawNative(address,uint256)"
       ],
       "targetKey": "commerceDisputes"
     },
@@ -30,24 +50,28 @@
       "contractName": "CredentialManager",
       "selectors": [
         "0x24cdf73b",
+        "0x301c8030",
         "0x792450fb",
         "0xcf51b14c"
       ],
       "signatures": [
         "defineCourse(bytes32,address,bool)",
         "revokeCredential(uint256,bytes32,bytes)",
-        "setCourseActive(bytes32,bool)"
+        "setCourseActive(bytes32,bool)",
+        "setCourseVerifier(bytes32,address)"
       ],
       "targetKey": "credentialManager"
     },
     {
       "contractName": "Engagements",
       "selectors": [
-        "0x20c5429b",
+        "0x2a2d190d",
+        "0xd29273f4",
         "0xe692c49f"
       ],
       "signatures": [
-        "revoke(uint256)",
+        "setJuryRandomness(address)",
+        "setVerificationAction(uint256)",
         "updateContracts(address,address)"
       ],
       "targetKey": "engagements"
@@ -55,102 +79,191 @@
     {
       "contractName": "HousingManager",
       "selectors": [
-        "0x28793bff"
+        "0x3f4ba83a",
+        "0x603ccab6",
+        "0x8456cb59",
+        "0xb807a2e6",
+        "0xe74abe39",
+        "0xf8ea88e7"
       ],
       "signatures": [
-        "createUnit(address,string,uint256,uint256,uint256)"
+        "createUnit(string,uint256,uint256,uint256)",
+        "pause()",
+        "setCommunityTreasury(address)",
+        "setParamController(address)",
+        "unpause()",
+        "updateUnit(uint256,bool,uint256)"
       ],
       "targetKey": "housingManager"
     },
     {
       "contractName": "InvestmentCohortManager",
       "selectors": [
-        "0x4104c3be",
-        "0x46a2ba22",
-        "0x9cc70b8c"
+        "0x0ea7c0ea",
+        "0x3f4ba83a",
+        "0x4ea89859",
+        "0x78b69604",
+        "0x8456cb59"
       ],
       "signatures": [
-        "createCohort(uint16,uint32,bytes32,uint64,uint64,bool)",
-        "issueInvestment(address,uint256,uint32,bytes)",
-        "setCohortActive(uint256,bool)"
+        "createRound((uint256,uint16,uint16,uint256,uint256,uint64,uint64,bytes32,uint16[],uint64[],bytes32[]))",
+        "pause()",
+        "setArbitrator(address,bytes)",
+        "submitMilestone(uint256,bytes32)",
+        "unpause()"
       ],
       "targetKey": "investmentCohortManager"
     },
     {
       "contractName": "Marketplace",
       "selectors": [
-        "0x0562d1cd",
-        "0x8c15e6a4",
+        "0x2c28d12c",
+        "0x3f4ba83a",
+        "0x6b880c26",
+        "0x8456cb59",
         "0xb3b917d9",
-        "0xedcbb1aa"
+        "0xc5d3a107"
       ],
       "signatures": [
-        "setCommerceDisputes(address)",
-        "setCommunityActive(bool)",
-        "setCommunityToken(address)",
-        "setRevenueRouter(address)"
+        "pause()",
+        "proposeCurrency(address)",
+        "removeCurrency(address)",
+        "setInvestorApproval(address)",
+        "setRevenueRouter(address)",
+        "unpause()"
       ],
       "targetKey": "marketplace"
     },
     {
       "contractName": "PositionManager",
       "selectors": [
-        "0x06711c77",
+        "0x2d1d45ca",
+        "0x4e7cdcca",
+        "0x7cd93e89",
         "0x8e9c9bd6",
+        "0x91508bca",
         "0xb3b917d9",
         "0xe7ad0d2b"
       ],
       "signatures": [
+        "appoint(address,bytes32,bytes)",
         "approveApplication(uint256,bytes)",
         "closePosition(uint256,uint8,bytes)",
-        "definePositionType(bytes32,uint32,bool)",
+        "definePositionType(bytes32,uint32,bool,uint256)",
+        "rejectApplication(uint256,bytes)",
+        "setPositionTypeCap(bytes32,uint32)",
         "setRevenueRouter(address)"
       ],
       "targetKey": "positionManager"
     },
     {
+      "contractName": "PositionSanctions",
+      "selectors": [
+        "0x52cd0d40"
+      ],
+      "signatures": [
+        "lift(uint256)"
+      ],
+      "targetKey": "positionSanctions"
+    },
+    {
       "contractName": "RevenueRouter",
       "selectors": [
-        "0xb3d31ea6",
+        "0x3f4ba83a",
+        "0x8456cb59",
         "0xb807a2e6",
         "0xe74abe39",
         "0xe7986466"
       ],
       "signatures": [
-        "setCohortRegistry(address)",
+        "pause()",
         "setCommunityTreasury(address)",
         "setParamController(address)",
-        "setSupportedToken(address,bool)"
+        "setSupportedToken(address,bool)",
+        "unpause()"
       ],
       "targetKey": "revenueRouter"
+    },
+    {
+      "contractName": "SBTPermissions",
+      "selectors": [
+        "0xc67ab856"
+      ],
+      "signatures": [
+        "setRequirements(address,bytes4[],uint8,bytes32)"
+      ],
+      "targetKey": "sbtPermissions"
+    },
+    {
+      "contractName": "StoreCatalog",
+      "selectors": [
+        "0x3f4ba83a",
+        "0x8456cb59",
+        "0xedcbb1aa",
+        "0xf99f2088"
+      ],
+      "signatures": [
+        "pause()",
+        "setCommunityActive(bool)",
+        "setStockProvider(address,bool)",
+        "unpause()"
+      ],
+      "targetKey": "storeCatalog"
     },
     {
       "contractName": "TreasuryAdapter",
       "selectors": [
         "0x15f69012",
+        "0x3f4ba83a",
         "0x5c1d2d1b",
+        "0x8456cb59",
+        "0x9c1c77ca",
         "0xcb39331f",
+        "0xe19a9dd9",
         "0xf3142095"
       ],
       "signatures": [
+        "pause()",
+        "setCallAllowed(address,bytes4,bool)",
         "setCapBps(address,uint16)",
         "setDestinationAllowed(address,bool)",
+        "setGuard(address)",
         "setTokenAllowed(address,bool)",
-        "setVaultAdapterAllowed(address,bool)"
+        "setVaultAdapterAllowed(address,bool)",
+        "unpause()"
       ],
       "targetKey": "treasuryAdapter"
     },
     {
+      "contractName": "TreasuryPolicyGuard",
+      "selectors": [
+        "0x3f4ba83a",
+        "0x63ad3e40",
+        "0x8bebb312",
+        "0x945aed6f",
+        "0xb1b62825"
+      ],
+      "signatures": [
+        "announceAdminOp(bytes32)",
+        "bindTimelock(address)",
+        "cancelAdminOp(bytes32)",
+        "setAllowedModule(address,bool)",
+        "unpause()"
+      ],
+      "targetKey": "treasuryGuard"
+    },
+    {
       "contractName": "ValuableActionRegistry",
       "selectors": [
+        "0x0d697299",
         "0x14f1d4f1",
         "0x408a6802",
-        "0x6da7a0ba",
         "0x7d0df1be",
+        "0x7f54fded",
         "0x916b9bef",
         "0xc6ffb6cb",
+        "0xcd316268",
         "0xe08d5b8a",
-        "0xe610e6dd",
         "0xef4ec047",
         "0xff012a43"
       ],
@@ -158,27 +271,46 @@
         "activateFromGovernance(uint256,bytes32)",
         "addFounder(address)",
         "deactivate(uint256)",
-        "proposeValuableAction((uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64),bytes32)",
+        "proposeValuableActionByAuthority((uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string),bytes32)",
+        "rejectPendingValuableAction(uint256)",
         "setCommunityIssuanceModule(address,bool)",
         "setCommunityNarrowing(bool)",
         "setIssuanceModule(address,bool)",
         "setIssuancePaused(bool)",
         "setValuableActionSBT(address)",
-        "update(uint256,(uint32,uint32,uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,uint32,uint32,bool,uint32,uint256,address,string,string,bytes32[],uint64,uint64))"
+        "update(uint256,(uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string))"
       ],
       "targetKey": "valuableActionRegistry"
+    },
+    {
+      "contractName": "ValuableActionSBT",
+      "selectors": [
+        "0x1373b2c4",
+        "0xbff6ee20"
+      ],
+      "signatures": [
+        "addAddon(address)",
+        "removeAddon(address)"
+      ],
+      "targetKey": "valuableActionSBT"
     },
     {
       "contractName": "VerifierElection",
       "selectors": [
         "0x126d612e",
+        "0x182e9743",
+        "0x1cc06d10",
         "0xb7cecec7",
+        "0xc52e2d56",
         "0xd4a7a2f3",
         "0xe9759d9c"
       ],
       "signatures": [
+        "addVerifier(address,uint256,string)",
         "adjustVerifierPower(address,uint256,string)",
         "banVerifiers(address[],string)",
+        "createElection(uint8,uint64,uint64,string)",
+        "removeVerifier(address,string)",
         "setVerifierSet(address[],uint256[],string)",
         "unbanVerifier(address,string)"
       ],
@@ -197,6 +329,20 @@
         "setURI(string)"
       ],
       "targetKey": "verifierPowerToken"
+    },
+    {
+      "contractName": "WorkOffers",
+      "selectors": [
+        "0x0ea7c0ea",
+        "0x3f4ba83a",
+        "0x8456cb59"
+      ],
+      "signatures": [
+        "pause()",
+        "setArbitrator(address,bytes)",
+        "unpause()"
+      ],
+      "targetKey": "workOffers"
     }
   ],
   "handoffVerified": true,

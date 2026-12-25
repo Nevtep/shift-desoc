@@ -48,9 +48,9 @@ The Manager route `/communities/[communityId]` is the canonical community-scoped
 
 ## 🎯 Stage & Roadmap
 
-- **Current stage (staging/test)**: Active on Base Sepolia; Base mainnet is the launch target. ParamController remains the policy source, no staking is used for verifiers, TreasuryAdapter guardrails stay intact, and staging deployments may choose either `Admin-managed` or `Governance-managed` post-deploy authority.
+- **Current stage (staging/test)**: Active on Base Sepolia; Base mainnet is the launch target. ParamController remains the policy source, no staking is used for verifiers, the community treasury is a Safe whose policy is held by TreasuryAdapter and enforced by TreasuryPolicyGuard (allow-lists always apply; spend limits are optional and off by default), and staging deployments may choose either `Admin-managed` or `Governance-managed` post-deploy authority.
 - **Access control posture (Jul 2026)**: Deploy-complete wires per-function roles across verification, economic, and commerce modules. In `Governance-managed` communities, Timelock holds AccessManager admin and privileged mutations execute through governance. In `Admin-managed` staging communities, the deployer may temporarily retain the admin surface as the acting authority for QA and contract validation.
-- **Manager deploy state contract (Jul 2026)**: Staging deployments execute `PRECHECKS -> DEPLOY_STACK -> CONFIGURE_ACCESS_PERMISSIONS -> FINALIZE_AUTHORITY_MODE -> VERIFY_DEPLOYMENT`; completion is blocked unless the selected authority mode and verification checks both pass.
+- **Manager deploy state contract (Jul 2026)**: Staging deployments execute `PRECHECKS -> PROVISION_TREASURY_SAFE -> DEPLOY_STACK -> CONFIGURE_ACCESS_PERMISSIONS -> FINALIZE_AUTHORITY_MODE -> VERIFY_DEPLOYMENT`; completion is blocked unless the selected authority mode and verification checks both pass.
     - `DEPLOY_STACK`: bytecode deployment only through layer factories.
     - `CONFIGURE_ACCESS_PERMISSIONS`: registry + policy + module wiring + runtime role grants.
     - `FINALIZE_AUTHORITY_MODE`: either hand admin rights to Timelock (`Governance-managed`) or leave the deployer in place as acting admin (`Admin-managed`).
@@ -58,17 +58,17 @@ The Manager route `/communities/[communityId]` is the canonical community-scoped
     - **Q3 2025**: Alpha contract suite and research completed; staging deployment to Base Sepolia.
     - **Q4 2025**: Marketing site live and basic admin tool shipped.
 - **Upcoming milestones**:
-    - **Q1 2026**: MVP on Base mainnet with contract infrastructure deployed, admin web tool in place, and Shift community formed to steer app development through Q2–Q3 2026.
+    - **Q1 2026 (slipped, not yet reached; no mainnet deployment exists)**: MVP on Base mainnet with contract infrastructure deployed, admin web tool in place, and Shift community formed to steer app development through Q2–Q3 2026.
     - **Q4 2026**: Integrate first early adopters and expand app workstreams guided by the Shift community.
 
-**Contract suite (24 contracts, libraries/interfaces excluded):**
-- **Core Infrastructure**: CommunityRegistry, ParamController
-- **Governance**: ShiftGovernor, TimelockController, CountingMultiChoice, MembershipTokenERC20Votes
-- **Verification & Reputation**: VerifierPowerToken1155, VerifierElection, VerifierManager, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, PositionManager
-- **Economic Layer**: CommunityToken, CohortRegistry, RevenueRouter, TreasuryAdapter, InvestmentCohortManager
-- **Commerce & Coordination Modules**: RequestHub, DraftsManager, CommerceDisputes, Marketplace, HousingManager, ProjectFactory
+**Contract suite (libraries/interfaces excluded):**
+- **Core Infrastructure**: CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions
+- **Governance**: ShiftGovernor (native multi-choice counting), TimelockController, MembershipTokenERC20Votes
+- **Verification & Reputation**: VerifierPowerToken1155, VerifierElection, VerifierManager, JuryRandomness, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
+- **Economic Layer**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper, InvestmentCohortManager
+- **Commerce & Coordination Modules**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers
 
-For step-by-step lifecycle walkthroughs, see [docs/EN/Flows.md](docs/EN/Flows.md).
+For step-by-step lifecycle walkthroughs, see [Flows](./Flows.md).
 
 ## 🔗 Complete System Architecture
 
@@ -117,10 +117,10 @@ For step-by-step lifecycle walkthroughs, see [docs/EN/Flows.md](docs/EN/Flows.md
 │                                 GOVERNANCE LAYER                                            │
 ├─────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ┌──────────────────┐  ┌───────────────────┐ ┌──────────────────┐  ┌───────────────────────┐ │
-│ │  ShiftGovernor   │◄─┤CountingMultiChoice├─┤MembershipToken   │◄─┤    TimelockController │ │
+│ │  ShiftGovernor   │◄─┤  (no counter)     ├─┤MembershipToken   │◄─┤    TimelockController │ │
 │ │- Binary Voting   │  │- Multi-choice     │ │- Base Eligibility│  │- Execution Delays     │ │
 │ │- Multi-choice    │  │- Weight Distrib   │ │- Delegation      │  │- Emergency Actions    │ │
-│ │- Proposal Queue  │  │- Result Calc      │ │- SBT Enhancement │  │- Upgrade Protection   │ │
+│ │- Proposal Queue  │  │- Result Calc      │ │- Holdings Cap    │  │- Upgrade Protection   │ │
 │ │- Integration Hub │  │- Events/Logs      │ │- Voting History  │  │- Role Management      │ │
 │ └──────────────────┘  └───────────────────┘ └──────────────────┘  └───────────────────────┘ │
 └─────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -130,7 +130,6 @@ For step-by-step lifecycle walkthroughs, see [docs/EN/Flows.md](docs/EN/Flows.md
 
 **Core Components**:
 - **ShiftGovernor**: OpenZeppelin Governor with multi-choice voting extensions
-- **CountingMultiChoice**: Weighted multi-option vote counting mechanism
 - **MembershipTokenERC20Votes**: Pure merit-based governance tokens
 - **TimelockController**: Execution delays and emergency override protection
 
@@ -148,409 +147,118 @@ These phases describe possible community/federation evolution. They are conceptu
 - Keep work verification, treasury control, and parameter changes community-local unless a timelocked governance action delegates specific powers.
 - Prefer shared data planes (indexers, reputation views) over shared execution. If shared execution emerges, document authority boundaries and timelock flows.
 - Maintain ParamController as the single source of policy per community; avoid shadow config in shared layers.
-- **Projects**: `Project Creation → Fundraising → Milestone Completion → Investor Returns`
+
+**Projects and investment.** A project is registered in `ProjectFactory` (a registry with a goal and links). Fundraising goes through investment rounds in `InvestmentCohortManager`: investors pay into the round's escrow, receive an INVESTMENT SBT, and the money reaches the community Safe in tranches as milestones are met. A round may declare a project; its cohort is then paid only from that project's sales and from general sales. See the cohort section below.
 
 ## **CohortRegistry: Investment Cohort Management**
 
-The CohortRegistry manages investment cohorts with immutable Target ROI guarantees and automatic completion tracking. It provides the foundation for predictable investor returns while ensuring long-term community sustainability:
+The CohortRegistry (one per community) tracks investment cohorts. A cohort is one raise round with immutable terms: a **share of sales** and a **return target**. This is revenue-based financing: the target is not a guaranteed return, investment risk is total, and capital is recovered only from revenue as sales happen.
 
 ```solidity
-contract CohortRegistry {
-    struct Cohort {
-        uint256 id;
-        uint256 communityId;
-        uint16 targetRoiBps;     // e.g., 15000 = 150% Target ROI (immutable)
-        uint64 createdAt;
-        uint32 priorityWeight;   // Revenue distribution priority (1-1000)
-        uint256 investedTotal;   // Total investment in this cohort
-        uint256 recoveredTotal;  // Total revenue paid to cohort investors
-        bool active;            // Active until Target ROI reached
-        bytes32 termsHash;      // IPFS hash of immutable cohort terms
-    }
+// contracts/modules/CohortRegistry.sol (abridged)
+enum Status { OPEN, COLLECTING, ENDED, FAILED }
 
-    // Core state management
-    mapping(uint256 => Cohort) public cohorts;
-    mapping(uint256 => mapping(address => uint256)) public investedBy; // [cohortId][investor]
-    mapping(uint256 => address[]) public cohortInvestors; // Efficient iteration
-    mapping(uint256 => uint256[]) public activeCohorts;   // [communityId] => cohort IDs
-
-    // Access control - community governance controls cohort creation
-    address public timelock;           // Community governance (via TimelockController)
-    address public revenueRouter;      // Revenue distribution executor
-    address public valuableActionSBT;  // Investment SBT minting integration
-
-    function createCohort(
-        uint256 communityId,
-        uint16 targetRoiBps,
-        uint32 priorityWeight,
-        string calldata termsURI
-    ) external onlyTimelock returns (uint256 cohortId) {
-        // Validation: Target ROI must be ≥ 100%, priority weight > 0
-        if (targetRoiBps < 10000) revert Errors.InvalidInput("Target ROI must be >= 100%");
-        if (priorityWeight == 0) revert Errors.InvalidInput("Priority weight must be > 0");
-
-        cohortId = nextCohortId++;
-        bytes32 termsHash = keccak256(abi.encodePacked(termsURI, block.timestamp));
-
-        cohorts[cohortId] = Cohort({
-            id: cohortId,
-            communityId: communityId,
-            targetRoiBps: targetRoiBps,        // IMMUTABLE after creation
-            createdAt: uint64(block.timestamp),
-            priorityWeight: priorityWeight,     // Governance can adjust via new cohorts
-            investedTotal: 0,
-            recoveredTotal: 0,
-            active: true,
-            termsHash: termsHash               // IMMUTABLE investment terms
-        });
-
-        activeCohorts[communityId].push(cohortId);
-        emit CohortCreated(communityId, cohortId, targetRoiBps, priorityWeight, termsHash);
-    }
-
-    // Investment recording (called by ValuableActionSBT when minting Investment SBTs)
-    function addInvestment(
-        uint256 cohortId,
-        address investor,
-        uint256 amount
-    ) external onlyValuableActionSBT {
-        if (!cohorts[cohortId].active) revert Errors.InvalidInput("Cohort not active");
-
-        // First investment by this investor in this cohort
-        if (investedBy[cohortId][investor] == 0) {
-            cohortInvestors[cohortId].push(investor);
-        }
-
-        investedBy[cohortId][investor] += amount;
-        cohorts[cohortId].investedTotal += amount;
-
-        emit InvestmentAdded(cohortId, investor, amount);
-    }
-
-    // Revenue tracking and automatic completion (called by RevenueRouter)
-    function markRecovered(uint256 cohortId, uint256 amount) external onlyRevenueRouter {
-        Cohort storage cohort = cohorts[cohortId];
-        if (!cohort.active) revert Errors.InvalidInput("Cohort not active");
-
-        cohort.recoveredTotal += amount;
-
-        // Automatic completion when Target ROI reached
-        uint256 targetTotal = cohort.investedTotal * cohort.targetRoiBps / 10000;
-        if (cohort.recoveredTotal >= targetTotal) {
-            cohort.active = false;
-            _removeFromActiveCohorts(cohort.communityId, cohortId);
-            emit CohortCompleted(cohortId, cohort.recoveredTotal);
-        }
-
-        emit CohortPaid(cohortId, amount, cohort.recoveredTotal);
-    }
-
-    // Weight calculation for revenue distribution
-    function getCohortWeight(uint256 cohortId, bool useWeights) external view returns (uint256) {
-        uint256 unrecovered = getUnrecoveredAmount(cohortId);
-        if (unrecovered == 0) return 0;
-
-        return useWeights ? unrecovered * cohorts[cohortId].priorityWeight : unrecovered;
-    }
-
-    // Remaining investment needed to reach Target ROI
-    function getUnrecoveredAmount(uint256 cohortId) external view returns (uint256) {
-        Cohort memory cohort = cohorts[cohortId];
-        if (!cohort.active) return 0;
-
-        uint256 targetTotal = cohort.investedTotal * cohort.targetRoiBps / 10000;
-        return targetTotal > cohort.recoveredTotal ? targetTotal - cohort.recoveredTotal : 0;
-    }
+struct Cohort {
+    uint256 projectId;     // ProjectFactory project, 0 = the whole venture
+    uint16 shareBps;       // share of sales declared for a fully raised target
+    uint16 targetRoiBps;   // return target over invested capital (>= 10000), not a guarantee
+    Status status;
+    bool releasesStopped;  // unreleased money went back to investors
+    address manager;
+    bytes32 termsHash;     // hash of the round terms (the plain risk statement)
+    uint256 targetAmount;
+    uint256 minAmount;
+    uint256 raised;
+    uint256 released;      // money already delivered to the community
+    uint256 recovered;     // paid to investors so far
 }
+
+function createCohort(uint256 projectId, uint16 shareBps, uint16 targetRoiBps, uint256 targetAmount,
+                      uint256 minAmount, bytes32 termsHash) external restricted returns (uint256 cohortId);
+function markRecovered(uint256 cohortId, uint256 amount) external restricted;   // RevenueRouter only
+function payableNow(uint256 cohortId) external view returns (uint256);
+function owedTotal(uint256 cohortId) external view returns (uint256);
+function collecting(uint256 projectId) external view returns (uint256[] memory);
 ```
 
-### **Investment SBT Integration with Cohorts**
+Writes are gated by AccessManager roles and by exact address: only the configured cohort manager records rounds and investments, and only the configured RevenueRouter marks recovery. After the first setting, replacing either address needs `InvestorApproval.isApproved`: the approval of every cohort that is still owed, counted by the money each investor put in. A cohort's share is reserved in full while its round is open, is proportional to the money raised after close, and is collected only on the money released. The investor cap (`INVESTOR_SHARE_CAP_BPS`) applies per sale. Investors claim their share from the RevenueRouter (`claimInvestment`).
 
-Investment SBTs are a specialized subtype of ValuableActionSBT that provide on-chain credentials for investment participation while integrating seamlessly with the cohort revenue distribution system:
+Details: [CohortRegistry](./contracts/CohortRegistry.md), [InvestmentCohortManager](./contracts/InvestmentCohortManager.md), [InvestorApproval](./contracts/InvestorApproval.md), [Cohort-Based Investment Guide](./guides/Cohort-Based-Investment-Guide.md).
+
+### **Investor Entry and the INVESTMENT SBT**
+
+Investors enter through `InvestmentCohortManager`, never by minting an SBT directly:
+
+- **`createRound(RoundTerms)`** (the authority path: a governance proposal, or the admin in `Admin-managed` mode): project, share, return target, target and minimum amounts, deadline, objection window, tranches (tranche 0 is released at close), due dates and milestone hashes. A round with milestones needs an arbitrator.
+- **`invest(cohortId, amount, acceptedTermsHash, metadata)`**: the money is held in the round's escrow and an INVESTMENT SBT is minted at once with `weight` equal to the amount. `acceptedTermsHash` must equal the round `termsHash`.
+- **`closeRound`** (anyone, at the target or after the deadline): below the minimum the round fails and investors `withdraw` everything; otherwise tranche 0 goes to the Safe and the cohort starts collecting.
+- **Milestones** (`submitMilestone`, `objectMilestone`, `requestArbitration`, `rule`, `finalizeMilestone`): without a majority objection in the window the next tranche is released; with one, an objector takes the milestone to an ERC-792 arbitrator and pays. A ruling for the investors, or a milestone not submitted by its due date, stops releases and lets investors withdraw what was not released. Released capital is never refundable. Until Kleros V2 is live on Base, the configured arbitrator is not an external jury.
 
 ```solidity
-// Investment metadata extends the base SBT system
-struct InvestmentMeta {
-    uint256 communityId;        // Community where investment was made
-    uint256 cohortId;           // Specific cohort membership
-    uint256 amountInvested;     // Investment amount for pro-rata calculations
-    bytes32 termsHash;          // Snapshot of cohort terms at investment time
-    uint64 investmentDate;      // Timestamp for historical tracking
-    bool isInvestmentSBT;       // Flag for SBT subtype identification
-}
-
-// Extended ValuableActionSBT contract with investment functionality
-contract ValuableActionSBT is ERC721URIStorage, AccessControl {
-    // Investment-specific storage
-    mapping(uint256 => InvestmentMeta) public investmentMetaOf;
-    ICohortRegistry public cohortRegistry;
-
-    // Investment SBT minting with automatic cohort registration
-    function mintInvestmentSBT(
-        address investor,
-        uint256 communityId,
-        uint256 cohortId,
-        uint256 amount,
-        string calldata evidenceURI
-    ) external onlyRole(MINTER_ROLE) returns (uint256 sbtId) {
-        // Validate cohort exists and is active
-        ICohortRegistry.Cohort memory cohort = cohortRegistry.getCohort(cohortId);
-        require(cohort.communityId == communityId, "Cohort mismatch");
-        require(cohort.active, "Cohort not active");
-
-        // Mint the Investment SBT
-        sbtId = _mint(investor, evidenceURI);
-
-        // Store investment metadata
-        investmentMetaOf[sbtId] = InvestmentMeta({
-            communityId: communityId,
-            cohortId: cohortId,
-            amountInvested: amount,
-            termsHash: cohort.termsHash,        // Immutable terms snapshot
-            investmentDate: uint64(block.timestamp),
-            isInvestmentSBT: true
-        });
-
-        // Register investment with cohort (triggers revenue distribution eligibility)
-        cohortRegistry.addInvestment(cohortId, investor, amount);
-
-        emit InvestmentSBTMinted(investor, sbtId, communityId, cohortId, amount);
-    }
-
-    // Investment SBT identification and metadata access
-    function isInvestmentSBT(uint256 tokenId) external view returns (bool) {
-        return investmentMetaOf[tokenId].isInvestmentSBT;
-    }
-
-    function getInvestmentMeta(uint256 tokenId) external view returns (InvestmentMeta memory) {
-        require(investmentMetaOf[tokenId].isInvestmentSBT, "Not an investment SBT");
-        return investmentMetaOf[tokenId];
-    }
+// ValuableActionRegistry (restricted; called by InvestmentCohortManager)
+function issueInvestment(address to, uint256 cohortId, uint128 weight, bytes calldata metadata)
+    external returns (uint256 tokenId);   // mints a TokenKind.INVESTMENT SBT
 ```
 
+The INVESTMENT token is one of the five typed tokens of `ValuableActionSBT` (WORK, ROLE, CREDENTIAL, POSITION, INVESTMENT). See [Layers](./Layers.md#layer-4-economic-engine) for the full economic layer.
 ## **ValuableAction Registry: Community Value Definition Engine**
 
-The ValuableAction Registry serves as the democratic system where communities define **what work is valuable** and **what investment opportunities exist** through creating specific Valuable Actions ("Acciones Valorables") that contributors can complete. Unlike traditional job categorization systems, Valuable Actions are **community-configured economic instruments** that define how contributions translate into governance power (MembershipTokens), economic rewards (CommunityTokens), and reputation (SBTs).
+The ValuableAction Registry is the democratic system where communities define **what work is valuable** by creating specific Valuable Actions ("Acciones Valorables") that contributors can complete. Valuable Actions are **community-configured instruments** that define how verified contributions translate into governance power (MembershipTokens) and reputation (SBTs). Worker pay is not minted per action: it comes from POSITION points claimed through the RevenueRouter (see [The Store, Payments and Worker Pay](#the-store-payments-and-worker-pay)).
 
 ### **Core ValuableAction Structure**
 
 ```solidity
-contract ValuableActionRegistry {
-    struct ValuableAction {
-        // Economic Parameters
-        uint32 membershipTokenReward;   // MembershipToken amount minted on completion
-        uint32 communityTokenReward;    // CommunityToken amount earned for period salary calculation
-        uint32 investorSBTReward;      // Investment SBT minting for cohort membership
-        uint256 cohortId;              // Associated investment cohort for investor rewards
-
-        // Verification Parameters
-        uint32 jurorsMin;              // M (minimum approvals needed)
-        uint32 panelSize;              // N (total jurors selected)
-        uint32 verifyWindow;           // Time limit for jury decision
-        uint32 verifierRewardWeight;   // Points earned by accurate verifiers
-        uint32 slashVerifierBps;       // Penalty for inaccurate verification
-
-        // Quality Control
-        uint32 cooldownPeriod;         // Minimum time between engagements of this type
-        uint32 maxConcurrent;          // Maximum active engagements per person
-        bool revocable;                // Can community governance revoke this SBT
-        uint32 evidenceTypes;          // Bitmask of required evidence formats
-
-        // Governance Requirements
-        uint256 proposalThreshold;     // Governance tokens needed to propose new Valuable Actions
-        address proposer;              // Who proposed this Valuable Action
-        bool requiresGovernanceApproval; // Whether this action needs community vote to activate
-
-        // Metadata & Automation
-        string evidenceSpecCID;        // IPFS: detailed evidence requirements
-        string titleTemplate;          // Template for engagement titles
-        bytes32[] automationRules;     // Integration with external systems (GitHub, etc)
-
-        // Time-Based Parameters
-        uint64 activationDelay;        // Governance approval → active period
-        uint64 deprecationWarning;     // Time before auto-deactivation
-        bool founderVerified;          // Special status for community bootstrapping
-    }
-
-    // Founder Verification System (Bootstrap Security)
-    mapping(address => mapping(uint256 => bool)) public founderWhitelist;  // founder → community → verified
-    mapping(uint256 => address[]) public communityFounders;               // community → founder list
-
-    function proposeValuableAction(
-        uint256 communityId,
-        ValuableActionParams calldata params
-    ) external returns (uint256 actionId) {
-        require(membershipToken.balanceOf(msg.sender) >= params.proposalThreshold, "Insufficient governance power to propose");
-
-        // Create governance proposal for community approval
-        if (params.requiresGovernanceApproval) {
-            uint256 proposalId = _createGovernanceProposal(actionId, params);
-            pendingActions[actionId] = proposalId;
-        } else {
-            // Activate immediately if no governance approval required
-            _activateValuableAction(actionId, params);
-        }
-
-        emit ValuableActionProposed(valuableActionId, communityId, msg.sender, params.founderVerified);
-    }
-
-    function activateFromGovernance(uint256 valuableActionId, uint256 approvedProposalId) external {
-        require(msg.sender == governor, "Only governance can activate");
-        require(pendingValuableActions[valuableActionId] == approvedProposalId, "Proposal mismatch");
-
-        isActive[valuableActionId] = true;
-
-        emit ValuableActionActivated(valuableActionId, approvedProposalId);
-    }
+// contracts/libs/Types.sol (abridged; see the ValuableActionRegistry reference for every field)
+struct ValuableAction {
+    uint32 membershipTokenReward;   // Whole MembershipTokens minted on completion (must be > 0)
+    ActionCategory category;        // High-level category
+    bytes32 roleTypeId;             // Default position type (POSITION_ASSIGNMENT)
+    uint32 positionPoints;          // Default points for position assignments
+    VerifierPolicy verifierPolicy;  // NONE | FIXED | ROLE_BASED | JURY | MULTISIG
+    bytes32 metadataSchemaId;       // Metadata schema identifier
+    uint32 jurorsMin;               // M (minimum approvals, must be > 0)
+    uint32 panelSize;               // N (total jurors, must be >= jurorsMin)
+    uint32 verifyWindow;            // Time to vote, from when the jury is assigned (at least 1 hour)
+    uint32 cooldownPeriod;          // Minimum time between engagements of this type (must be > 0)
+    uint32 maxConcurrent;           // Maximum active engagements per person
+    address proposer;               // Who proposed the action
+    string evidenceSpecCID;         // IPFS: evidence requirements (must be non-empty)
+    string titleTemplate;
 }
 ```
 
-### **Economic Weight Configuration**
+> **Verifier incentives (implemented):** governance can designate a "verify engagements" valuable action that jurors who matched the final outcome claim (`claimVerificationCredit`); sanction without staking is `removeVerifier` or `banVerifiers` by governance, and `finalizeVerification` reports jurors whose vote differed from the final outcome (informational, no automatic slash). Cumulative verifier accuracy is computed by the indexer and shown in the Manager.
 
-ValuableActions define the **conversion rates** between verified work and various forms of value:
+### **Proposal and Activation**
+
+Every action goes through a pending state; there is no per-action "no vote needed" path and no `requiresGovernanceApproval` or `founderVerified` flag in the struct.
 
 ```solidity
-// Example ValuableAction configurations for different work types
-struct ValuableActionExamples {
-    // HIGH-IMPACT DEVELOPMENT (Senior Technical Work)
-    ValuableAction seniorDevelopment = ValuableAction({
-        membershipTokenReward: 100,     // 100 MembershipTokens per completion
-        communityTokenReward: 50,       // High weight in period salary calculation
-        investorSBTReward: 0,          // No investor reward for work actions
-        jurorsMin: 3,                   // Requires 3 approvals (high quality bar)
-        panelSize: 5,                   // From panel of 5 expert verifiers
-        verifyWindow: 7 days,           // Complex work needs thorough review
-        verifierRewardWeight: 15,       // High rewards for expert verification
-        cooldownPeriod: 14 days,        // Quality over quantity
-        evidenceTypes: CODE_REVIEW | DEPLOYMENT_PROOF | IMPACT_METRICS,
-        proposalThreshold: 10000e18,    // Requires significant governance power to propose
-        requiresGovernanceApproval: true // Community must vote to activate
-    });
+// contracts/modules/ValuableActionRegistry.sol
+// Any member (member SBT, not MembershipToken) proposes; per-proposer pending cap and expiry come from ParamController.
+function proposeValuableAction(Types.ValuableAction calldata params) external returns (uint256 valuableActionId);
 
-    // COMMUNITY MODERATION (Regular Contribution)
-    ValuableAction moderation = ValuableAction({
-        membershipTokenReward: 10,      // 10 MembershipTokens per completion
-        communityTokenReward: 15,       // Moderate weight in salary calculation
-        investorSBTReward: 0,          // No investor reward for work actions
-        jurorsMin: 2,                   // Requires 2 approvals
-        panelSize: 3,                   // From panel of 3 verifiers
-        verifyWindow: 3 days,           // Faster turnaround for routine work
-        verifierRewardWeight: 5,        // Standard verifier rewards
-        cooldownPeriod: 1 days,         // Can be done regularly
-        evidenceTypes: SCREENSHOT | ACTIVITY_LOG,
-        proposalThreshold: 1000e18,     // Lower governance threshold to propose
-        requiresGovernanceApproval: false // Can be activated immediately
-    });
+// Authority path (admin, bootstrap or governance): explicit proposal reference, no cap, no expiry.
+function proposeValuableActionByAuthority(Types.ValuableAction calldata params, bytes32 proposalRef) external restricted returns (uint256);
 
-    // SEED INVESTMENT (Capital Contribution)
-    ValuableAction seedInvestment = ValuableAction({
-        membershipTokenReward: 1000,    // Significant governance power for investors
-        communityTokenReward: 0,        // Investors don't participate in salary system
-        investorSBTReward: 100,        // InvestorSBT for revenue sharing
-        jurorsMin: 1,                   // Simple verification for USDC transfer
-        panelSize: 2,                   // Minimal panel needed
-        verifyWindow: 1 days,           // Quick verification
-        evidenceTypes: USDC_TRANSFER_PROOF,
-        maxCompletions: 1,             // Each investor can only do this once per round
-        proposalThreshold: 5000e18,    // Moderate governance requirement
-        requiresGovernanceApproval: true // Community must approve investment terms
-    });
-}
+// Governance activates the pending action with one proposal.
+function activateFromGovernance(uint256 valuableActionId, bytes32 proposalRef) external restricted;
 ```
 
-### **Integration with Merit Economy**
+The proposal reference of a member proposal is derived on-chain as `keccak256(abi.encode(block.chainid, address(this), id))`, so no member can pre-empt another proposer. Issuance of the resulting SBTs (`issueEngagement`, `issuePosition`, `issueInvestment`, `issueRoleFromPosition`) is `restricted` and limited to authorized issuance modules.
 
-ValuableActions create the **mathematical foundation** for the entire merit-based economy:
+### **Founder Whitelist (Bootstrap)**
+
+The bootstrap founder mechanism in the contracts is intentionally small. There is no founder application, endorsement, stake or expiry flow on-chain. `ValuableActionRegistry` (one registry per community) keeps a flat whitelist:
 
 ```solidity
-contract ValuableActionEconomicEngine {
-    function processApprovedEngagement(uint256 engagementId, uint256 valuableActionId) external {
-        ValuableAction memory valuableAction = registry.getValuableAction(valuableActionId);
-        address contributor = engagements.getContributor(engagementId);
-
-        // 1. Mint governance power (MembershipToken)
-        membershipToken.mintFromSBT(contributor, valuableAction.membershipTokenReward, "WORKER");
-
-        // 2. Update salary earning rate (for CommunityToken)
-        communityToken.increaseSalaryWeight(contributor, valuableAction.communityTokenReward);
-
-        // 3. Mint ValuableActionSBT with embedded weights
-        valuableActionSBT.mintWithValuableAction(contributor, valuableActionId, valuableAction.membershipTokenReward);
-
-        // 4. Special handling for founder actions
-        if (valuableAction.founderVerified && valuableAction.investorSBTReward > 0) {
-            investorSBT.mintFromFounderWork(contributor, actionType.initialInvestorBonus);
-            membershipToken.mintFromSBT(contributor, actionType.initialInvestorBonus, "INVESTOR");
-        }
-
-        // 5. Reward accurate verifiers
-        address[] memory accurateVerifiers = engagements.getAccurateVerifiers(engagementId);
-        for (uint i = 0; i < accurateVerifiers.length; i++) {
-            valuableActionSBT.mintVerifierReward(accurateVerifiers[i], actionType.verifierRewardWeight);
-        }
-    }
-}
+// contracts/modules/ValuableActionRegistry.sol
+function addFounder(address founder) external restricted;      // authority-gated (AccessManager)
+function founderWhitelist(address founder) external view returns (bool);
+function getCommunityFounders() external view returns (address[] memory);
 ```
 
-### **Founder Verification System**
-
-Critical security mechanism for community bootstrap phase:
-
-```solidity
-contract FounderVerificationSystem {
-    struct FounderApplication {
-        address applicant;
-        uint256 communityId;
-        string profileCID;          // IPFS: detailed founder profile
-        string businessPlanCID;     // IPFS: community business plan
-        uint256 initialStake;       // USDC committed to community
-        address[] endorsers;        // Existing founder endorsements
-        uint64 applicationDate;
-        bool approved;
-    }
-
-    function applyForFounderStatus(
-        uint256 communityId,
-        string calldata profileCID,
-        string calldata businessPlanCID,
-        address[] calldata endorsers
-    ) external payable returns (uint256 applicationId) {
-        require(msg.value >= minimumFounderStake, "Insufficient founder stake");
-        require(endorsers.length >= minimumEndorsements, "Insufficient endorsements");
-
-        // Create application for community review
-        applications[applicationId] = FounderApplication({
-            applicant: msg.sender,
-            communityId: communityId,
-            profileCID: profileCID,
-            businessPlanCID: businessPlanCID,
-            initialStake: msg.value,
-            endorsers: endorsers,
-            applicationDate: uint64(block.timestamp),
-            approved: false
-        });
-
-        emit FounderApplicationSubmitted(applicationId, msg.sender, communityId);
-    }
-
-    function approveFounder(uint256 applicationId) external {
-        require(msg.sender == communityGovernance, "Only community governance");
-
-        FounderApplication storage app = applications[applicationId];
-        app.approved = true;
-
-        // Grant special privileges
-        founderWhitelist[app.applicant][app.communityId] = true;
-        communityFounders[app.communityId].push(app.applicant);
-
-        // Time-limited privileges (prevents permanent power concentration)
-        founderExpirationTime[app.applicant][app.communityId] =
-            block.timestamp + founderPrivilegeWindow;
-
-        emit FounderApproved(applicationId, app.applicant, app.communityId);
-    }
-}
-```
+Founders are added by the authority holder during bootstrap (the BootstrapCoordinator while it holds temporary admin, then the community's governance path). Membership itself is a separate concept: it is the Community Member credential (issued by `CredentialManager`, with invitations through `MembershipInvites`), not the founder whitelist.
 
 ### **VPT Integration Benefits**
 
@@ -564,8 +272,8 @@ contract FounderVerificationSystem {
 #### **Quality Assurance**
 
 - **Merit-Based Selection**: Communities choose verifiers based on qualifications, not wealth
-- **Term Limits**: Regular elections prevent entrenchment and ensure fresh perspectives
-- **Performance Monitoring**: Transparent tracking of verifier accuracy and behavior
+- **Elections**: Governance can open a new election at any time to renew the roster
+- **Fraud Reporting**: Jurors in the minority are reported through `FraudReported` events that governance can act on (no on-chain accuracy score)
 - **Fraud Prevention**: Community oversight and reporting mechanisms
 
 #### **Economic Sustainability**
@@ -602,310 +310,96 @@ contract FounderVerificationSystem {
                 └─────────────────┘     └──────────────────┘     └─────────────────┘
 ```
 
-## **CommunityToken: Merit-Based Salary System**
+## **Access Pattern: AccessManager and the SBT Permission Module**
 
-The CommunityToken implements a sophisticated **periodic salary system** where community members earn based on their accumulated merit (SBT weights) rather than traditional hourly wages. This creates a sustainable economic model that rewards long-term contribution over short-term extraction.
+Every Shift module that changes state on behalf of a community follows one pattern: the function is `restricted`, and who may call it is decided by the community's **AccessManager**, never by an address stored in the module. There are no owners and no per-module admin wallets.
 
-### **Core Salary Architecture**
+- **One AccessManager per community.** Each function is bound to a role and each role is granted to accounts or to other modules. The map from restricted function to role lives in one file, the [Access Role Matrix](./guides/Access-Role-Matrix.md), which the deploy scripts, the Manager and the tests all read.
+- **Module-to-module calls use roles too.** When one module calls another (the Marketplace taking a unit from the StoreCatalog, CommerceDisputes holding an order in the Marketplace, PositionSanctions suspending a position in the RevenueRouter), the caller module is granted the role of that function. "Only this contract may call it" means a restricted function plus a role granted to that contract, so governance can see and change it.
+- **The authority.** In Governance-managed communities the Timelock holds the AccessManager admin role and every privileged call is a governance proposal; in Admin-managed staging communities the deployer acts as admin. The AccessManager admin is never locked out of any function.
 
-```solidity
-contract CommunityToken is ERC20 {
-    struct SalaryPeriod {
-        uint64 startTime;               // Period start timestamp
-        uint64 endTime;                 // Period end timestamp
-        uint256 totalBudget;           // Total USDC allocated for this period
-        uint256 totalSBTWeight;        // Sum of all SBT weights at period start
-        uint256 claimedAmount;         // Total claimed so far this period
-        bool finalized;                // Period closed for salary claims
-        mapping(address => uint256) workerWeightSnapshot;  // SBT weights at period start
-        mapping(address => bool) hasClaimed;               // Salary claim tracking
-    }
+### SBTPermissions: Who May Act Day to Day
 
-    struct WorkerSalaryState {
-        uint256 accumulatedWeight;      // Total SBT weight earned across ActionTypes
-        uint256 lastClaimPeriod;       // Last period worker claimed salary
-        uint256 unclaimedPeriods;      // Number of unclaimed periods (rollover)
-        bool fraudFlagged;             // Temporarily suspended from engagements
-        uint256 lifetimeEarnings;      // Total CommunityToken ever earned
-        uint64 joinDate;               // First contribution timestamp
-    }
-
-    mapping(uint256 => SalaryPeriod) public salaryPeriods;
-    mapping(address => WorkerSalaryState) public workerStates;
-
-    uint256 public currentPeriod;
-    uint64 public periodDuration = 30 days;    // Monthly salary periods
-    uint256 public maxRolloverPeriods = 6;     // 6 months max unclaimed
-    uint256 public emergencyReserveRatio = 20; // 20% held in reserve
-
-    function initializePeriod(uint256 periodId, uint256 budgetUSDC) external onlyGovernance {
-        require(!salaryPeriods[periodId].finalized, "Period already finalized");
-
-        SalaryPeriod storage period = salaryPeriods[periodId];
-        period.startTime = uint64(block.timestamp);
-        period.endTime = uint64(block.timestamp + periodDuration);
-        period.totalBudget = budgetUSDC;
-
-        // Snapshot all worker SBT weights at period start
-        address[] memory workers = valuableActionSBT.getAllWorkers();
-        uint256 totalWeight = 0;
-
-        for (uint i = 0; i < workers.length; i++) {
-            uint256 weight = valuableActionSBT.getTotalWeight(workers[i]);
-            period.workerWeightSnapshot[workers[i]] = weight;
-            totalWeight += weight;
-        }
-
-        period.totalSBTWeight = totalWeight;
-
-        emit PeriodInitialized(periodId, budgetUSDC, totalWeight, workers.length);
-    }
-}
-```
-
-### **Sophisticated Claiming Mechanism**
+Some actions are daily work, not governance: managing the catalog, delivering an order, answering a claim, sanctioning a position. Sending each of them through a proposal would make the community unable to run. **SBTPermissions** (one per community, next to its AccessManager) lets governance say that the holders of a position type, or of a credential, may call a function.
 
 ```solidity
-contract CommunityTokenSalary {
-    function claimSalary(uint256[] calldata periodIds) external nonReentrant {
-        require(!workerStates[msg.sender].fraudFlagged, "Worker flagged for fraud review");
-
-        uint256 totalClaimableUSDC = 0;
-
-        for (uint i = 0; i < periodIds.length; i++) {
-            uint256 periodId = periodIds[i];
-            totalClaimableUSDC += _calculatePeriodClaim(msg.sender, periodId);
-        }
-
-        require(totalClaimableUSDC > 0, "No claimable salary");
-
-        // Update worker state
-        workerStates[msg.sender].lastClaimPeriod = _getLatestPeriod(periodIds);
-        workerStates[msg.sender].lifetimeEarnings += totalClaimableUSDC;
-        workerStates[msg.sender].unclaimedPeriods = _calculateUnclaimedPeriods(msg.sender);
-
-        // Mint 1:1 USDC-backed CommunityTokens
-        _mintFromTreasury(msg.sender, totalClaimableUSDC);
-
-        emit SalaryClaimed(msg.sender, periodIds, totalClaimableUSDC);
-    }
-
-    function _calculatePeriodClaim(address worker, uint256 periodId)
-        internal returns (uint256 claimableUSDC) {
-
-        SalaryPeriod storage period = salaryPeriods[periodId];
-        require(period.finalized, "Period not yet finalized");
-        require(!period.hasClaimed[worker], "Already claimed for this period");
-        require(period.workerWeightSnapshot[worker] > 0, "No contributions in period");
-
-        // Calculate proportional share: (worker_weight / total_weight) * budget
-        uint256 baseShare = (period.workerWeightSnapshot[worker] * period.totalBudget) /
-                           period.totalSBTWeight;
-
-        // Apply bonuses and penalties
-        uint256 adjustedShare = _applyClaimAdjustments(worker, baseShare, periodId);
-
-        // Mark as claimed
-        period.hasClaimed[worker] = true;
-        period.claimedAmount += adjustedShare;
-
-        return adjustedShare;
-    }
-
-    function _applyClaimAdjustments(address worker, uint256 baseShare, uint256 periodId)
-        internal view returns (uint256 adjustedShare) {
-
-        adjustedShare = baseShare;
-
-        // Rollover bonus: Extra reward for delayed salary claims (encourages batching)
-        uint256 unclaimed = workerStates[worker].unclaimedPeriods;
-        if (unclaimed > 1) {
-            uint256 rolloverBonus = Math.min(unclaimed * 5, 25); // Up to 25% bonus
-            adjustedShare = adjustedShare * (100 + rolloverBonus) / 100;
-        }
-
-        // Consistency bonus: Reward for regular contributions
-        if (_hasConsistentContributions(worker, periodId)) {
-            adjustedShare = adjustedShare * 110 / 100; // 10% consistency bonus
-        }
-
-        // New worker penalty reduction: Gradual ramp-up for new contributors
-        uint256 tenureMonths = (block.timestamp - workerStates[worker].joinDate) / 30 days;
-        if (tenureMonths < 6) {
-            uint256 penaltyReduction = Math.min(tenureMonths * 10, 50); // Up to 50% reduction
-            adjustedShare = adjustedShare * (50 + penaltyReduction) / 100;
-        }
-
-        return adjustedShare;
-    }
-}
+// contracts/modules/SBTPermissions.sol (abridged)
+function setRequirements(address target, bytes4[] selectors, RequirementKind kind, bytes32 id) external restricted;
+function passes(address caller, address target, bytes4 selector, uint256 tokenId) external view returns (bool);
+function permits(address caller, address target, uint256 tokenId, RequirementKind kind, bytes32 id) external view returns (bool);
 ```
 
-### **Fraud Protection & Edge Case Handling**
+- **Configured by governance.** `setRequirements` is itself restricted: for each (target module, function selector) governance sets one requirement, a position type (`POSITION`) or a credential (`CREDENTIAL`, a course). `NONE` clears it.
+- **The caller proves it.** The caller passes the id of their own SBT (`positionTokenId`). The check passes when the SBT belongs to the caller, to the same community, and is not ended or revoked. If the module is closed in its AccessManager (an emergency), SBT holders are closed out too.
+- **AccessManager is the fallback.** A module built on `SBTPermissioned` first asks `passes`; when it fails, the module asks its AccessManager as for any restricted function. With no requirement set, only the AccessManager applies. The two systems never conflict: SBTPermissions can only add callers, never remove the authority.
+- **Data-driven requirements.** Some requirements come from the data and not from the function: each offer in the StoreCatalog names the position type that delivers it, and the Marketplace checks that position through `permits` when someone calls `markOrderDelivered`.
+
+Where it applies today: StoreCatalog (`createOffer`, `updateOffer`, `addStock`, `removeStock`), Marketplace (`markOrderDelivered`), CommerceDisputes (`acceptClaim`, `offerClaim`, `sendClaimToJury`), PositionSanctions (`sanction`) and WorkOffers, for the treasury's offers (`chooseWorker`, `accept`, `object`, `submitEvidence`, `cancel`). The functions that move policy (refund policies, stock providers, opening and closing the store, `lift`) stay with the AccessManager authority.
+
+## **One-Off Work: WorkOffers**
+
+[WorkOffers](./contracts/WorkOffers.md) pays for single tasks from escrow. The treasury or a member publishes a task with its payment, one worker takes it and delivers an engagement, and the jury in `Engagements` verifies it. The side that loses can take the work to an external arbitrator. The contract is an extension module of the CommunityRegistry (key `workOffers`) and does not change `Engagements`.
+
+It is separate from the worker pay below: the money comes from the funder of each offer, not from the revenue pool.
+
+## **The Store, Payments and Worker Pay**
+
+Shift has no salary-period contract, no `CommunityVault` and no community currency. The community store sells in **USDC** (`Marketplace.usdc()`) and worker pay is a pull-based pool inside the `RevenueRouter`.
+
+### **Store Modules: One Responsibility Each**
+
+| Module | Responsibility | Holds money |
+|---|---|---|
+| StoreCatalog | Offers, prices, stock and the allowed stock providers. `takeUnit` and `restoreUnit` are restricted to the Marketplace. | No |
+| Marketplace | Checkout: purchase, escrow, delivery, cancellation, settlement and the claim window. Routes settled money to the RevenueRouter. | Escrow only |
+| CommerceDisputes | Claims and disputes of orders. Holds a claimed order in the Marketplace (`holdOrder`) and tells it what to refund (`onDisputeResolved`). | No |
+| HousingManager | A stock provider: units, availability and housing prices behind the same checkout. | No |
+| PositionSanctions | Suspends a position's revenue share until governance lifts the sanction. | No |
 
 ```solidity
-contract CommunityTokenSecurity {
-    struct FraudInvestigation {
-        address reporter;
-        address accused;
-        string evidenceCID;
-        uint256 reportedPeriod;
-        uint64 reportedAt;
-        bool resolved;
-        bool fraudConfirmed;
-        uint256 investigatorReward;
-    }
-
-    mapping(uint256 => FraudInvestigation) public fraudCases;
-    mapping(address => uint256) public fraudScore; // Cumulative fraud risk
-
-    function reportFraud(
-        address accused,
-        uint256 suspiciousPeriod,
-        string calldata evidenceCID
-    ) external payable returns (uint256 caseId) {
-        require(msg.value >= fraudReportStake, "Insufficient report stake");
-        require(valuableActionSBT.balanceOf(msg.sender) > 0, "Reporter must have SBT");
-
-        fraudCases[caseId] = FraudInvestigation({
-            reporter: msg.sender,
-            accused: accused,
-            evidenceCID: evidenceCID,
-            reportedPeriod: suspiciousPeriod,
-            reportedAt: uint64(block.timestamp),
-            resolved: false,
-            fraudConfirmed: false,
-            investigatorReward: msg.value
-        });
-
-        // Temporarily flag accused worker
-        workerStates[accused].fraudFlagged = true;
-
-        emit FraudReported(caseId, msg.sender, accused, suspiciousPeriod);
-    }
-
-    function investigateFraud(uint256 caseId, bool fraudConfirmed, string calldata reasoning)
-        external onlyGovernance {
-
-        FraudInvestigation storage case = fraudCases[caseId];
-        require(!case.resolved, "Case already resolved");
-
-        case.resolved = true;
-        case.fraudConfirmed = fraudConfirmed;
-
-        if (fraudConfirmed) {
-            // Penalty: Slash salary for fraudulent period
-            _slashSalary(case.accused, case.reportedPeriod);
-
-            // Reward reporter
-            payable(case.reporter).transfer(case.investigatorReward);
-
-            // Increase fraud score
-            fraudScore[case.accused] += 100;
-
-            emit FraudConfirmed(caseId, case.accused, case.reportedPeriod);
-        } else {
-            // False report: Return stake to accused, penalty to reporter
-            payable(case.accused).transfer(case.investigatorReward / 2);
-            fraudScore[case.reporter] += 25; // Penalty for false reporting
-
-            // Restore claiming privileges
-            workerStates[case.accused].fraudFlagged = false;
-
-            emit FraudDismissed(caseId, case.accused);
-        }
-    }
-
-    function _slashSalary(address worker, uint256 fraudulentPeriod) internal {
-        // Claw back fraudulent earnings
-        SalaryPeriod storage period = salaryPeriods[fraudulentPeriod];
-        if (period.hasClaimed[worker]) {
-            uint256 fraudulentAmount = _calculatePeriodClaim(worker, fraudulentPeriod);
-
-            // Burn fraudulent tokens (removes from circulation)
-            _burn(worker, fraudulentAmount);
-
-            // Update period accounting
-            period.claimedAmount -= fraudulentAmount;
-            period.hasClaimed[worker] = false;
-
-            emit SalarySlashed(worker, fraudulentPeriod, fraudulentAmount);
-        }
-    }
-}
+// contracts/modules/Marketplace.sol (abridged)
+function purchase(uint256 offerId, bytes calldata params, uint256 maxPrice) external returns (uint256 orderId);
+function markOrderDelivered(uint256 orderId, uint256 positionTokenId) external;      // delivery position (SBTPermissions) or authority
+function cancelUndeliveredOrder(uint256 orderId) external;                           // anyone, after the delivery period; pays the buyer
+function settleOrder(uint256 orderId) external;                                      // anyone, after the windows
 ```
 
-### **Treasury Integration & USDC Backing**
+- **Everything belongs to the community.** Every offer is the community's; there are no third-party sellers, no seller payouts and no platform fee. The Marketplace never pays a person: refunds go to the buyer and everything else is routed to the RevenueRouter.
+- **Money lives in one place.** The catalog holds no money and CommerceDisputes holds none either; the Marketplace holds escrow, and an order leaves it only by refund to the buyer or routing to the RevenueRouter.
+- **Stock providers.** An offer can declare a stock provider (`IModuleProduct`) instead of a counter. The catalog only accepts providers the authority has allowed (`setStockProvider`), and a provider's `consume` runs inside `purchase`.
+- **Windows come from ParamController.** The delivery period (14 days by default), the claim window and the claim answer period (3 days by default, at least 1 day) are community parameters, not constants of the offer.
+
+### **Worker Pay: Position Points in the RevenueRouter**
+
+Workers are paid through POSITION SBTs. When `PositionManager.approveApplication` issues a POSITION token it registers it with the RevenueRouter (`registerPosition`), which records its points. Every `routeRevenue` call accrues the positions share of the revenue to a per-token index; the holder pulls it with `claimPosition(tokenId, token, to)`. Closing a position (`closePosition`) unregisters it, and a `SUCCESS` close mints a ROLE SBT as certified history.
 
 ```solidity
-contract CommunityTokenTreasury {
-    IERC20 public immutable USDC;
-    address public treasuryController;
-    uint256 public totalReserves;      // USDC backing the token supply
-    uint256 public emergencyReserve;   // Emergency fund (governance-controlled)
-
-    function _mintFromTreasury(address recipient, uint256 usdcAmount) internal {
-        require(totalReserves >= usdcAmount, "Insufficient treasury reserves");
-
-        // Mint 1:1 backed tokens
-        _mint(recipient, usdcAmount);
-        totalReserves -= usdcAmount;
-
-        emit TokensMinted(recipient, usdcAmount, totalReserves);
-    }
-
-    function redeem(uint256 tokenAmount) external {
-        require(balanceOf(msg.sender) >= tokenAmount, "Insufficient balance");
-        require(totalReserves >= tokenAmount, "Insufficient backing reserves");
-
-        // Burn tokens and return USDC
-        _burn(msg.sender, tokenAmount);
-        totalReserves += tokenAmount;
-        USDC.transfer(msg.sender, tokenAmount);
-
-        emit TokensRedeemed(msg.sender, tokenAmount, totalReserves);
-    }
-
-    function fundSalaryBudget(uint256 usdcAmount) external {
-        require(msg.sender == treasuryController, "Only treasury controller");
-
-        USDC.transferFrom(msg.sender, address(this), usdcAmount);
-        totalReserves += usdcAmount;
-
-        emit SalaryBudgetFunded(usdcAmount, totalReserves);
-    }
-
-    // Emergency functions for edge cases
-    function emergencyFreeze() external onlyGovernance {
-        // Temporarily halt all salary withdrawals during crisis
-        emit EmergencyFreeze(block.timestamp);
-    }
-
-    function emergencyRecovery(address newTreasuryController) external onlyGovernance {
-        treasuryController = newTreasuryController;
-        emit EmergencyRecovery(newTreasuryController);
-    }
-}
+// contracts/modules/RevenueRouter.sol (abridged)
+function claimPosition(uint256 tokenId, address token, address to) external;   // POSITION SBT owner only
+function getClaimablePosition(uint256 tokenId, address token) external view returns (uint256);
+function withdrawTreasury(address token, uint256 amount, address to) external; // community treasury (Safe) only
 ```
+
+Treasury money and worker money are accounted separately. `withdrawTreasury` is limited to `treasuryAccrual(token)`, so it cannot touch worker or investor entitlements, which leave only through `claimPosition` and `claimInvestment`. See the [RevenueRouter reference](./contracts/RevenueRouter.md).
+
+### **Treasury: Safe and TreasuryAdapter**
+
+The community treasury is a Safe, not a Shift contract (the replacement for the earlier `TreasuryController` idea). The Safe receives USDC from the router's treasury share (`withdrawTreasury`), and spends it through governance proposals executed by the Timelock. `TreasuryAdapter` holds the policy (token, destination and call allow-lists, optional per-transaction caps) and builds Safe-ready payloads; `TreasuryPolicyGuard` enforces the policy on the Safe at execution time. There is no on-chain runway, burn-rate or dynamic treasury share: the treasury receives what investors and positions do not take, per the `workShareBps` policy value read by the router. See [Safe Treasury](./guides/Safe-Treasury.md) and [TreasuryAdapter](./contracts/TreasuryAdapter.md).
+
+> **Off-ramp.** Turning treasury USDC into real-world spending (proposal, adapter validation, Safe execution, transfer to an operator's off-ramp account) happens outside the contracts. Custody, KYC and terms vary by provider and need legal review; no provider is built in or recommended.
 
 ### Data Flow Architecture
 
 ```
 ┌───────────┐     ┌─────────────┐     ┌──────────────┐     ┌─────────────┐
-│  Worker   │────▶│ Submit      │────▶│ Juror        │────▶│ Reputation  │
-│           │     │ Engagement  │     │ Selection    │     │ Update      │
+│  Worker   │────▶│ Submit      │────▶│ Juror        │────▶│ Engagement  │
+│           │     │ Engagement  │     │ Selection    │     │ Resolution  │
 └───────────┘     └─────────────┘     └──────────────┘     └─────────────┘
                          │                     │                    │
                          ▼                     ▼                    ▼
                   ┌─────────────┐     ┌──────────────┐     ┌─────────────┐
-                  │ActionType   │     │VPS System    │     │ Engagements │
-                  │Registry     │     │              │     │ Resolution  │
-                  └─────────────┘     └──────────────┘     └─────────────┘
-                         │                     │                    │
-                         ▼                     ▼                    ▼
-                  ┌─────────────┐     ┌──────────────┐     ┌─────────────┐
-                  │Parameters   │     │M-of-N Panel  │     │SBT Minting  │
-                  │& Evidence   │     │Assignment    │     │& Rewards    │
+                  │ValuableAction│     │VPS System    │     │SBT Minting  │
+                  │Registry      │     │              │     │& Membership │
                   └─────────────┘     └──────────────┘     └─────────────┘
 ```
 
@@ -966,70 +460,43 @@ graph TD
     Q -->|Yes| R[Reputation Enhancement]
     Q -->|No| S[Process Improvement]
 
-    R --> T[Cross-Community Reputation]
+    R --> T[Cross-Community Profile View]
     S --> U[Parameter Adjustment]
     T --> V[End - Ecosystem Growth]
     U --> V
 ```
 
-### 3. Dynamic Economic Distribution Flow
+### 3. Revenue Distribution Flow
 
 ```mermaid
 graph TD
-    A[Revenue Generated] --> B[RevenueRouter Analysis]
-    B --> C[Time-Based Weight Calculation]
-    C --> D[Performance Modulation]
+    A[Buyer pays an offer in an accepted currency] --> B[Marketplace escrow, delivery and claim window]
+    B --> C[settleOrder after the window]
+    C --> D[RevenueRouter.routeRevenue token, amount, projectId]
 
-    D --> E[Worker Collective Performance]
-    E --> F[Investor Milestone Achievement]
-    F --> G[Treasury Runway Assessment]
-    G --> H[Mathematical Normalization]
+    D --> G[Investor cohorts first: investment currency only, each its share, capped by INVESTOR_SHARE_CAP_BPS]
+    D --> R[The rest]
+    R --> F[Positions: WORK_SHARE_BPS of the rest, by points]
+    R --> E[Treasury: the remainder, and the work part when no position is registered]
 
-    H --> I[Dynamic Split Calculation]
-    I --> J[Worker Distribution via SBT Weights]
-    I --> K[Investor Distribution via Time Decay]
-    I --> L[Treasury Allocation via Runway Controller]
+    F --> I[Workers claimPosition by POSITION SBT points]
+    G --> J[Investors claimInvestment by INVESTMENT SBT weight]
+    E --> K[Safe withdrawTreasury, spent through governance]
 
-    J --> M[Individual Worker Payouts]
-    K --> N[Individual Investor Returns]
-    L --> O[Community Treasury Growth]
-
-    M --> P[ValuableActionSBT Enhancement]
-    N --> Q[InvestorSBT Time Decay Update]
-    O --> R[Runway Sustainability Check]
-
-    P --> S[Governance Power Increase]
-    Q --> T[Economic Influence Decrease]
-    R --> U[Emergency Reserve Management]
-
-    S --> V[Democratic Participation]
-    T --> V
-    U --> V
-    V --> W[Community Sovereignty]
+    J --> L[Cohort ends at its return target]
 ```
 
 ### 4. Cross-Community Reputation Flow
 
+> **Cross-community profile (implemented as a read model):** the indexer serves a wallet's reputation across communities (`GET /wallets/:address/reputation`, `GET /wallets/:address/sbts`) and the Manager shows it on the public profile page (`/profile/[address]`). On-chain SBTs and WORK tokens are readable from any community, but there is no on-chain aggregated score, no reputation porting and no starting-reputation transfer in the contracts.
+
 ```mermaid
 graph TD
-    A[Worker Builds Reputation in Community A] --> B[ValuableActionSBT with Portable Credentials]
-    B --> C[Worker Joins Community B]
-    C --> D[Reputation Verification Across Communities]
-
-    D --> E[Enhanced Starting Position in Community B]
-    E --> F[Accelerated Trust Building]
-    F --> G[Cross-Pollination of Best Practices]
-    G --> H[Network Effect Amplification]
-
-    H --> I[Ecosystem-Wide Quality Improvement]
-    I --> J[Specialization & Trade Between Communities]
-    J --> K[Resource Sharing Networks]
-    K --> L[Collective Abundance Creation]
-
-    L --> M[Post-Scarcity Community Networks]
-    M --> N[Human Liberation Through Cooperation]
+    A[Worker builds history in Community A] --> B[ValuableActionSBT tokens are publicly readable on-chain]
+    B --> C[Worker joins Community B]
+    C --> D[Anyone can verify the history in Community A]
+    D --> E[Aggregated profile view in the indexer and Manager]
 ```
-
 ### 3. Governance-Elected Verifier Lifecycle
 
 ```mermaid
@@ -1043,21 +510,15 @@ graph TD
 
     F --> G[Review Evidence & Vote]
     G --> H[Claim Resolution]
-    H --> I[Performance Tracking]
+    H --> I[Governance Reviews Fraud Reports]
 
-    I --> J{Performance Acceptable?}
+    I --> J{Verifier Conduct Acceptable?}
     J -->|Yes| K[Continue Service]
     J -->|No| L[Community Can Revoke/Replace]
 
     K --> E
     L --> M[Election for Replacement]
     M --> B
-
-    K --> N{Term Expires?}
-    N -->|Yes| O[Re-election Process]
-    N -->|No| E
-
-    O --> B
 ```
 
 ## 📊 Data Architecture
@@ -1094,345 +555,137 @@ mapping(uint256 => JurorSelection) selections;  // Panel assignments
 #### Economic State
 
 ```solidity
-// Triple-Token Architecture State
-mapping(address => uint256) membershipBalances;      // Base voting eligibility
-mapping(address => WorkerProfile) workerProfiles;    // Merit & contribution data
-mapping(address => InvestorProfile) investorProfiles; // Capital & time-decay data
+// Tokens
+//   USDC: the one payment token of the store, held in the Marketplace escrow until settlement
+//   MembershipTokenERC20Votes: ERC20Votes governance power (holdings cap from ParamController)
+//   ValuableActionSBT: typed soulbound tokens (WORK, ROLE, CREDENTIAL, POSITION, INVESTMENT)
 
-// Dynamic Revenue Distribution State
-struct DistributionSnapshot {
-    uint256 timestamp;                          // Calculation time
-    uint256 rawWorkerWeight;                    // Mathematical base weight
-    uint256 rawInvestorWeight;                  // Mathematical base weight
-    uint256 treasuryWeight;                     // Runway-based weight
-    uint256 performanceModW;                    // Worker performance multiplier
-    uint256 performanceModI;                    // Investor performance multiplier
-    uint256 totalNormalization;                 // Sum for percentage calculation
-}
-mapping(uint256 => DistributionSnapshot) distributionHistory; // Historical calculations
+// RevenueRouter: pull-based accounting (one router per community)
+mapping(address => uint256) _treasuryAccrual;                          // treasury share per token
+mapping(address => uint256) _positionsIndex;                           // accrued per position point, per token
+mapping(uint256 => uint32)  positionPoints;                            // POSITION tokenId => points
+mapping(uint256 => mapping(address => uint256)) positionIndexPaid;     // tokenId => token => index snapshot
+mapping(uint256 => mapping(address => uint256)) positionOwed;          // settled, unclaimed amount
+mapping(uint256 => mapping(address => uint256)) cohortIndex;           // cohortId => token => index
+mapping(uint256 => mapping(address => uint256)) cohortIndexPaid;       // INVESTMENT tokenId => token => index snapshot
 
-// Cross-Community Reputation State
-mapping(address => mapping(uint256 => uint256)) crossCommunityReputation; // [user][communityId] = reputation
-mapping(uint256 => CommunityEconomicParams) communityParameters;          // Per-community economic config
-mapping(address => uint256[]) userCommunities;                            // Communities user participates in
+// CohortRegistry
+mapping(uint256 => Cohort) cohorts;                                    // terms, invested and recovered totals
+mapping(uint256 => uint256) investmentByToken;                         // INVESTMENT tokenId => amount (claim weight)
 ```
 
-### **CohortRegistry: Investment Cohort Management**
-
-The CohortRegistry manages investment cohorts with immutable terms and tracks progress toward Target ROI completion:
-
-```solidity
-contract CohortRegistry {
-    struct Cohort {
-        uint256 id;
-        uint256 communityId;
-        uint16 targetRoiBps;     // e.g., 15000 = 150% Target ROI
-        uint64 createdAt;
-        uint32 priorityWeight;   // default 1, higher = faster recovery
-        uint256 investedTotal;   // sum of all investments in cohort
-        uint256 recoveredTotal;  // cumulative revenue paid to cohort
-        bool active;            // active until Target ROI reached
-        bytes32 termsHash;      // immutable hash of cohort terms
-    }
-
-    mapping(uint256 => Cohort) public cohorts;
-    mapping(uint256 => mapping(address => uint256)) public investedBy; // [cohortId][investor]
-    mapping(uint256 => uint256[]) public activeCohortsByCommunity;
-
-    function createCohort(
-        uint256 communityId,
-        uint16 targetRoiBps,
-        uint32 priorityWeight,
-        bytes32 termsHash
-    ) external onlyTimelock returns (uint256 cohortId) {
-        cohortId = ++nextCohortId;
-        cohorts[cohortId] = Cohort({
-            id: cohortId,
-            communityId: communityId,
-            targetRoiBps: targetRoiBps,
-            createdAt: uint64(block.timestamp),
-            priorityWeight: priorityWeight,
-            investedTotal: 0,
-            recoveredTotal: 0,
-            active: true,
-            termsHash: termsHash
-        });
-        activeCohortsByCommunity[communityId].push(cohortId);
-
-        emit CohortCreated(communityId, cohortId, targetRoiBps, priorityWeight, termsHash);
-    }
-
-    function addInvestment(uint256 cohortId, address investor, uint256 amount) external {
-        investedBy[cohortId][investor] += amount;
-        cohorts[cohortId].investedTotal += amount;
-
-        emit InvestmentAdded(cohortId, investor, amount);
-    }
-
-    function markRecovered(uint256 cohortId, uint256 amount) external onlyRevenueRouter {
-        Cohort storage cohort = cohorts[cohortId];
-        cohort.recoveredTotal += amount;
-
-        // Check if Target ROI reached
-        uint256 targetTotal = cohort.investedTotal * cohort.targetRoiBps / 10000;
-        if (cohort.recoveredTotal >= targetTotal) {
-            cohort.active = false;
-            emit CohortCompleted(cohortId, cohort.recoveredTotal);
-            // Remove from active cohorts array
-            _removeFromActiveCohorts(cohort.communityId, cohortId);
-        }
-
-        emit CohortPaid(cohortId, amount, cohort.recoveredTotal);
-    }
-}
-```
+Cross-community reputation is not stored on-chain: each community keeps its own registry and tokens, and cross-community views are an indexer and Manager read model (the wallet reputation route and the public profile page).
 
 ## 🏗️ Advanced Economic Architecture
 
 ### **Cohort-Based Revenue Distribution Engine**
 
-The RevenueRouter implements waterfall distribution with cohort-based investor allocation, ensuring guaranteed Target ROI through CohortRegistry integration while transitioning revenue to workers as cohorts complete:
+The RevenueRouter is deterministic, **pull-based** accounting. A sale routes a token amount and the offer's `projectId` through the policy read from ParamController (`getRevenuePolicy(communityId)` returns `investorShareCapBps` and `workShareBps`). Nothing is pushed to workers or investors: the router advances accrual indices and each holder claims. Investor returns are recovery from sales up to a return target, not a guaranteed yield.
 
 ```solidity
-contract RevenueRouter {
-    ICohortRegistry public cohortRegistry;
-    IParamController public paramController;
+// contracts/modules/RevenueRouter.sol (abridged)
+function routeRevenue(address token, uint256 amount, uint256 projectId) external restricted;
 
-    function routeRevenue(uint256 communityId, uint256 totalRevenue) external {
-        // 1. Read community policy from ParamController
-        (uint256 minWorkersBps, uint256 treasuryBps, uint256 investorsBps,
-         uint8 spilloverTarget) = paramController.getRevenuePolicy(communityId);
-
-        // 2. Pay workers minimum guarantee
-        uint256 workersMin = totalRevenue * minWorkersBps / 10000;
-        payWorkers(workersMin);
-        uint256 remaining = totalRevenue - workersMin;
-
-        // 3. Pay treasury base allocation
-        uint256 treasuryBase = remaining * treasuryBps / (treasuryBps + investorsBps);
-        payTreasury(treasuryBase);
-        remaining -= treasuryBase;
-
-        // 4. Calculate investor pool from remaining
-        uint256 investorPool = remaining * investorsBps / (treasuryBps + investorsBps);
-
-        // 5. Distribute to active cohorts by unrecovered amounts and priority weights
-        uint256[] memory activeCohorts = cohortRegistry.getActiveCohorts(communityId);
-        uint256 totalWeight = 0;
-        uint256[] memory weights = new uint256[](activeCohorts.length);
-
-        for (uint256 i = 0; i < activeCohorts.length; i++) {
-            uint256 cohortId = activeCohorts[i];
-            Cohort memory cohort = cohortRegistry.getCohort(cohortId);
-
-            // Calculate unrecovered amount
-            uint256 targetTotal = cohort.investedTotal * cohort.targetRoiBps / 10000;
-            uint256 unrecovered = targetTotal > cohort.recoveredTotal ?
-                targetTotal - cohort.recoveredTotal : 0;
-
-            // Apply priority weight
-            weights[i] = unrecovered * cohort.priorityWeight;
-            totalWeight += weights[i];
-        }
-
-        // Distribute investor pool to cohorts
-        uint256 spillover = investorPool;
-        if (totalWeight > 0) {
-            for (uint256 i = 0; i < activeCohorts.length; i++) {
-                uint256 cohortPayment = investorPool * weights[i] / totalWeight;
-                distributeToCohortInvestors(activeCohorts[i], cohortPayment);
-                cohortRegistry.markRecovered(activeCohorts[i], cohortPayment);
-                spillover -= cohortPayment;
-            }
-        }
-
-        // 6. Handle spillover from inactive/completed cohorts
-        if (spillover > 0) {
-            if (spilloverTarget == 0) {
-                payWorkers(spillover); // Spillover to workers (default)
-            } else {
-                payTreasury(spillover); // Spillover to treasury
-            }
-        }
-
-        // 7. Pay workers remainder
-        uint256 workersRemainder = remaining - investorPool;
-        payWorkers(workersRemainder);
-    }
-}
+// 1. investors first, only when token == investmentToken (immutable):
+//    each collecting cohort (general, or of projectId) takes its share of the sale,
+//    capped at what it may be paid now; the cap per sale is investorShareCapBps
+// 2. the rest: workShareBps to positions by points, the remainder to the treasury;
+//    with no registered positions (or a suspended one) the work part goes to the treasury
 ```
 
-### **Treasury Runway Controller Architecture**
+- Sales in a currency other than the investment currency pay no cohort; there is no swap. Policy defaults and keys are listed in the [ParamController reference](./contracts/ParamController.md).
+- The community spends treasury accrual through `withdrawTreasury`, callable only by the community treasury (the Safe). That function can only draw on `treasuryAccrual(token)`, so it never touches worker or investor entitlements.
+- When a cohort reaches its return target it ends, and its share goes back to work and treasury.
 
-Automated sustainability management without fixed percentages:
+See the [RevenueRouter reference](./contracts/RevenueRouter.md) and the [Cohort-Based Investment Guide](./guides/Cohort-Based-Investment-Guide.md).
 
-```solidity
-contract TreasuryController {
-    struct RunwayParams {
-        uint64 targetRunwayMonths;       // Governance-set sustainability target
-        uint64 currentRunwayMonths;      // Calculated from balance/burn
-        uint256 monthlyBurnRate;         // EMA of actual expenses
-        uint16 urgencyMultiplier;        // How aggressively to protect (bps)
-        uint16 maxTreasuryShare;         // Upper bound to prevent starvation
-        uint16 baseTreasuryShare;        // Minimum when runway is healthy
-    }
+### **Treasury: Safe and TreasuryAdapter**
 
-    function calculateDynamicTreasuryShare() external view returns (uint256) {
-        RunwayParams memory runway = getCurrentRunwayStatus();
+The treasury is a Safe whose owner is the community Timelock once governance is in charge. It replaces the earlier dynamic treasury-share controller: there is no runway estimate, burn-rate average or scheduled change of the treasury share on-chain. The treasury receives what investors and positions do not take; the split is the `workShareBps` policy value, changed by governance like any other parameter.
 
-        if (runway.currentRunwayMonths >= runway.targetRunwayMonths) {
-            return runway.baseTreasuryShare; // Healthy runway = base minimum
-        }
-
-        // Exponential urgency function as runway decreases
-        uint256 runwayRatio = runway.currentRunwayMonths * 1e18 / runway.targetRunwayMonths;
-        uint256 urgencyFactor = 1e18 - runwayRatio; // 0 when healthy, 1e18 when critical
-
-        // Additional treasury share scales exponentially with urgency
-        uint256 additionalShare = urgencyFactor * runway.urgencyMultiplier / 1e4;
-        uint256 totalShare = runway.baseTreasuryShare + additionalShare;
-
-        return Math.min(totalShare, runway.maxTreasuryShare);
-    }
-
-    function updateBurnRate(uint256 newExpense) external {
-        // EMA smoothing: new_rate = α × new_expense + (1-α) × old_rate
-        uint256 alpha = 200; // 20% weighting for new data (out of 1000)
-        params.monthlyBurnRate = (alpha * newExpense + (1000 - alpha) * params.monthlyBurnRate) / 1000;
-    }
-}
-```
+- **`TreasuryAdapter`** holds static policy (allowed tokens, destinations and registered calls, optional per-token `capBps`) and builds Safe-ready payloads. It never holds funds and its builders are `view`.
+- **`TreasuryPolicyGuard`** is the Safe transaction and module guard that enforces the policy at execution time; the adapter's `validateSpend` is advisory.
+- Spend limits are optional and off by default. There is no weekly payment limit.
+- **Emergency controls** are the guard's pause (guardian or admin) and the announce-then-execute admin operations; see [Safe Treasury](./guides/Safe-Treasury.md) and the [Treasury Emergency Runbook](./guides/Treasury-Emergency-Runbook.md).
 
 ### **Merit-Based Governance Token Architecture**
 
-Pure governance token minted directly when completing Valuable Actions:
+Pure governance token minted when an engagement is approved (`Engagements` calls `mint`, an AccessManager-gated function). If the holdings cap would be exceeded, the reward is skipped (`MembershipRewardSkipped`) and the engagement still resolves. One token is one vote; there is no SBT weighting.
 
 ```solidity
-contract MembershipTokenERC20Votes {
-    // Simple governance token - no complex time calculations
-    // Governance power earned through completing Valuable Actions
+// contracts/tokens/MembershipTokenERC20Votes.sol (abridged)
+uint256 public constant MAX_SUPPLY = 100_000_000 ether;
 
-    struct AntiPlutocracyLimits {
-        uint256 maxConcentrationBps;    // Maximum % any account can hold (e.g., 15%)
-        mapping(address => bool) exemptAccounts; // CommunityFactory, etc. can be exempt
-    }
+function mint(address to, uint256 amount, string calldata reason) external restricted;
+function emergencyBurn(address from, uint256 amount) external restricted;
 
-    function mintFromValuableAction(
-        address recipient,
-        uint256 amount,
-        uint256 actionId
-    ) external {
-        require(msg.sender == valuableActionRegistry, "Only ValuableActionRegistry can mint");
-        require(_wouldExceedConcentrationLimit(recipient, amount) == false, "Would exceed concentration limit");
-
-        _mint(recipient, amount);
-        emit GovernancePowerEarned(recipient, amount, actionId);
-    }
-
-    function _wouldExceedConcentrationLimit(address account, uint256 additionalAmount)
-        internal view returns (bool) {
-        if (antiPlutocracy.exemptAccounts[account]) return false;
-
-        uint256 newBalance = balanceOf(account) + additionalAmount;
-        uint256 newTotalSupply = totalSupply() + additionalAmount;
-        uint256 concentrationBps = (newBalance * 10000) / newTotalSupply;
-
-        return concentrationBps > antiPlutocracy.maxConcentrationBps;
-    }
-
-    function updateConcentrationLimit(uint256 newLimitBps) external onlyGovernance {
-        antiPlutocracy.maxConcentrationBps = newLimitBps;
-        emit ConcentrationLimitUpdated(newLimitBps);
-    }
-}
+// Holdings cap (ParamController keys MAX_VOTING_SHARE_BPS, default 3333 = 33%; CAP_MIN_MEMBERS, default 4)
+error HoldingCapExceeded(address holder, uint256 balance, uint256 maxAllowed);
 ```
+
+**Holdings cap.** A mint or transfer that would leave a holder above the cap (33% of total supply by default) reverts with `HoldingCapExceeded`. The cap limits *holdings only*: delegation is a legitimate, revocable choice and delegated power counts in full at vote time. It applies only once the community has the minimum number of members (default 4, balances of at least 1 token), and passive overshoot (burns, supply changes) is tolerated. Sybil resistance is only what the member-credential gate provides.
+
+**Quorum.** `ShiftGovernor` uses a 51% quorum of the total voting supply at the snapshot, measured by power that took part (For + Abstain; Against does not count toward quorum). Existing communities change it with the Governor's own `updateQuorumNumerator` through a proposal.
 
 ### **Cross-Community Reputation Architecture**
 
-Portable credentials that create network effects:
-
-```solidity
-contract ValuableActionSBT {
-    struct CrossCommunityProfile {
-        uint256[] participatingCommunities;   // Community IDs where user is active
-        mapping(uint256 => uint256) communityPoints; // Points per community
-        mapping(uint256 => uint256) communityReputation; // Reputation per community
-        uint256 networkReputation;            // Cross-community average
-        uint64 lastCrossCommunityActivity;    // Anti-gaming timestamp
-    }
-
-    function getNetworkReputationScore(address user) external view returns (uint256) {
-        CrossCommunityProfile storage profile = crossProfiles[user];
-        uint256 totalReputation = 0;
-        uint256 activeCommunities = 0;
-
-        for (uint i = 0; i < profile.participatingCommunities.length; i++) {
-            uint256 communityId = profile.participatingCommunities[i];
-            uint256 reputation = profile.communityReputation[communityId];
-
-            if (reputation > 0) {
-                totalReputation += reputation;
-                activeCommunities++;
-            }
-        }
-
-        if (activeCommunities == 0) return 0;
-
-        // Network effect bonus: more communities = higher trust
-        uint256 networkBonus = Math.sqrt(activeCommunities * 1e18);
-        uint256 avgReputation = totalReputation / activeCommunities;
-
-        return avgReputation * networkBonus / 1e9;
-    }
-
-    function portReputationToNewCommunity(address user, uint256 newCommunityId)
-        external returns (uint256 startingReputation) {
-
-        uint256 networkScore = getNetworkReputationScore(user);
-
-        // Starting reputation = 50% of network average (must still prove local value)
-        startingReputation = networkScore / 2;
-
-        // Add to user's community list
-        crossProfiles[user].participatingCommunities.push(newCommunityId);
-        crossProfiles[user].communityReputation[newCommunityId] = startingReputation;
-
-        emit ReputationPorted(user, newCommunityId, startingReputation);
-    }
-}
-```
+> **Cross-community profile (implemented as a read model):** each community deploys its own `ValuableActionSBT`, so tokens are readable from any community. The aggregated view is a read model in the indexer and Manager (`/wallets/:address/reputation`, `/profile/[address]`); there is no on-chain network score, no `portReputationToNewCommunity` and no `CrossCommunityProfile` in the contracts.
 
 ### Event-Driven Architecture
 
 #### Governance Events
 
 ```solidity
-event ProposalCreated(uint256 indexed proposalId, address proposer, string description);
-event MultiChoiceProposalCreated(uint256 indexed proposalId, uint8 numOptions);
-event VoteCast(address indexed voter, uint256 indexed proposalId, uint8 support, uint256 weight);
-event VoteMultiCast(address indexed voter, uint256 indexed proposalId, uint256[] weights);
-event ProposalExecuted(uint256 indexed proposalId);
+// OpenZeppelin Governor (binary proposals)
+event ProposalCreated(uint256 proposalId, address proposer, address[] targets, uint256[] values,
+                      string[] signatures, bytes[] calldatas, uint256 voteStart, uint256 voteEnd, string description);
+event VoteCast(address indexed voter, uint256 proposalId, uint8 support, uint256 weight, string reason);
+event VoteCastWithParams(address indexed voter, uint256 proposalId, uint8 support, uint256 weight, string reason, bytes params);
+event ProposalExecuted(uint256 proposalId);
+
+// ShiftGovernor (multi-choice), contracts/core/ShiftGovernor.sol
+event MultiChoiceProposalCreated(uint256 indexed proposalId, address indexed proposer, uint8 numOptions, string description);
+event MultiChoiceOptionsCommitted(uint256 indexed proposalId, bytes32 indexed optionsHash,
+                                  address[][] targets, uint256[][] values, bytes[][] calldatas);
+event MultiChoiceVoteCast(uint256 indexed proposalId, address indexed voter, uint256[] weights, uint256 totalWeight, string reason);
+event MultiChoiceWinnerSelected(uint256 indexed proposalId, uint256 winnerIndex, uint256 winnerWeight);
 ```
 
 #### Verification Events
 
 ```solidity
-event EngagementSubmitted(uint256 indexed engagementId, address indexed worker, uint256 typeId);
+// contracts/modules/Engagements.sol
+event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
+event JuryRequested(uint256 indexed engagementId, uint256 indexed appealId, uint256 indexed requestId, address randomness, uint256 price);
 event JurorsAssigned(uint256 indexed engagementId, address[] jurors);
+event AppealJurorsAssigned(uint256 indexed appealId, uint256 indexed engagementId, address[] jurors);
 event EngagementVerified(uint256 indexed engagementId, address indexed verifier, bool approve);
-event EngagementResolved(uint256 indexed engagementId, uint8 status, uint32 approvals, uint32 rejections);
-event ReputationUpdated(address indexed verifier, uint256 oldRep, uint256 newRep);
+event EngagementResolved(uint256 indexed engagementId, Types.EngagementStatus status, uint32 finalApprovals, uint32 finalRejections);
+event AppealSubmitted(uint256 indexed appealId, uint256 indexed engagementId, address indexed appellant, string reason);
+// contracts/modules/JuryRandomness.sol
+event NumberReceived(uint256 indexed requestId, uint256 indexed selectionId, uint256 number);
+event AssignmentFailed(uint256 indexed requestId, uint256 indexed selectionId);
+// contracts/modules/VerifierManager.sol
+event JurorsSelected(uint256 indexed engagementId, uint256 indexed communityId, address[] jurors, uint256[] powers, uint256 seed, bool weighted);
+event FraudReported(uint256 indexed engagementId, uint256 indexed communityId, address[] offenders, string evidenceCID);
 ```
 
-#### Governance Events
+There is no `ReputationUpdated` event: verifier reputation is not tracked on-chain (see the planned items under the ValuableAction Registry).
+
+#### Verifier Election Events
 
 ```solidity
-event ElectionCreated(uint256 indexed electionId, uint256 indexed communityId, uint256 seats);
-event VerifierElected(uint256 indexed electionId, address indexed verifier, uint256 votes);
-event VerifierTermStarted(address indexed verifier, uint256 powerTokens, uint64 termEnd);
-event FraudReported(address indexed verifier, address indexed reporter, uint256 engagementId);
-event VerifierRemoved(address indexed verifier, string reason, address replacedBy);
+// contracts/modules/VerifierElection.sol
+event ElectionCreated(uint256 indexed communityId, uint256 indexed electionId, uint8 seats, uint64 applyEnd,
+                      uint64 voteEnd, uint256 snapshot, string metadataCID);
+event CandidateApplied(uint256 indexed communityId, uint256 indexed electionId, address indexed candidate, string platformCID);
+event ElectionVoteCast(uint256 indexed communityId, uint256 indexed electionId, address indexed voter, address candidate, uint256 weight);
+event ElectionFinalized(uint256 indexed communityId, uint256 indexed electionId, address[] winners);
+event VerifierAdded(uint256 indexed communityId, address indexed verifier, uint256 power, string reasonCID);
+event VerifierRemoved(uint256 indexed communityId, address indexed verifier, uint256 powerBurned, string reasonCID);
+event VerifiersBanned(uint256 indexed communityId, address[] offenders, string reasonCID);
 ```
+
 
 ## 🔐 Security Architecture
 
@@ -1448,16 +701,16 @@ event VerifierRemoved(address indexed verifier, string reason, address replacedB
 #### Layer 2: Democratic Security
 
 - **Governance Elections**: Community-controlled verifier selection through VPT1155 tokens
-- **Performance Tracking**: Transparent monitoring of verifier accuracy and behavior
+- **Fraud Reporting**: Minority-vote jurors are reported through `FraudReported` events that governance can act on; there is no on-chain accuracy score
 - **Community Accountability**: Democratic removal of underperforming or malicious verifiers
-- **Term Limits**: Regular re-elections ensure ongoing community trust and prevent entrenchment
+- **Elections**: Governance can open a new election at any time to renew the roster
 
 #### Layer 3: Governance Security
 
 - **Timelock Protection**: Mandatory delays for critical system changes
-- **Multi-Signature Requirements**: Multiple approvals for sensitive operations
+- **Safe Treasury Guard**: The treasury is a Safe whose owner is the Timelock, guarded by `TreasuryPolicyGuard`
 - **Emergency Pause**: Governance-controlled circuit breakers for crisis response
-- **Upgrade Controls**: Controlled contract upgrade paths through governance
+- **Upgrade by Replacement**: A module is upgraded by deploying a new one and updating its address in the registry through governance
 
 #### Layer 4: Operational Security
 
@@ -1466,46 +719,43 @@ event VerifierRemoved(address indexed verifier, string reason, address replacedB
 - **Recovery Procedures**: Defined processes for handling various failure scenarios
 - **Bug Bounty Programs**: Community-driven security testing and improvement
 
-##### D-1 Control: Backing-Ratio Integrity Monitoring
+##### D-1 Control: Escrow Integrity Monitoring
 
-- **Objective**: Detect any temporary under-collateralization around governance-triggered mint/deposit operations.
-- **Signal**: `USDC reserves in CommunityToken / CommunityToken totalSupply`.
+- **Objective**: Detect any shortfall between the USDC the Marketplace holds and the orders it owes. Every open order (escrowed, delivered or claimed) must be covered by the escrow; settled and refunded orders have left it.
+- **Signal**: `USDC.balanceOf(Marketplace)` against the sum of the amounts of open orders.
 - **Thresholds**:
-    - Healthy: `>= 1.00`
-    - Warning: `< 1.00`
-    - Critical: `< 0.995` or warning persisting beyond 15 minutes
-- **Owner**: Protocol Operations (primary), Security Lead (escalation)
+    - Healthy: balance `>=` open orders
+    - Critical: balance `<` open orders
 - **Runbook**: `docs/EN/guides/security-runbook-d1.md`
-- **Helper**: `scripts/check-balance.ts`
 
 ##### D-2 Control: Engagement/Claim Anomaly Monitoring
 
-- **Objective**: Detect liveness drift, verifier-process failures, or manipulation indicators in engagement outcomes.
+- **Objective**: Detect liveness drift, failures of the verifier process or signs of manipulation in engagement outcomes.
 - **Signals**:
     - stale pending engagements (`pending > verifyWindow + grace`)
     - outcome distribution anomalies (approval/rejection skew)
-    - latency spikes vs trailing baseline
+    - latency spikes against the recent baseline
 - **Thresholds**:
     - Immediate alert on stale pending engagements
-    - warning when decided-outcome skew exits expected operational band
+    - Warning when the skew of decided outcomes leaves the expected operating band
 - **Owner**: Verification Operations (primary), Security Lead (escalation)
 - **Runbook**: `docs/EN/guides/security-runbook-d2.md`
-- **Helper**: `scripts/check-claim-status.ts`
+- **Utility**: `scripts/check-claim-status.ts`
 
 ##### Security Hardening Deltas (Security Fixes)
 
-- Housing staking/unstaking flows now enforce explicit reentrancy protection and bounded reservation windows.
+- Housing reservation paths enforce explicit reentrancy protection and bounded reservation windows (the earlier stake/unstake flows no longer exist).
 - Engagement lifecycle paths include deterministic terminal resolution under expiration and selection failures.
 - Verifier selection uses stronger entropy derivation to reduce timing-based manipulation opportunities.
-- Marketplace settlement paths preserve non-trapping behavior when routing token support is unavailable.
+- Marketplace settlement paths preserve non-trapping behavior when routing token support is unavailable: a purchase is refused when the router cannot route USDC, so no escrow is created that cannot be paid out later.
 
 ### Attack Vector Analysis & Mitigation
 
 #### Governance Attacks
 
 - **Flash Loan Governance**: Mitigated by voting power snapshots and timelock delays
-- **Proposal Spam**: Prevented by proposal thresholds and economic costs
-- **Vote Buying**: Reduced through delegation mechanisms and reputation tracking
+- **Proposal Spam**: Mitigated by the Governor's configurable proposal threshold (0 by default) and the drafting and review stage in DraftsManager
+- **Vote Concentration**: Limited by the holdings cap on the membership token (33% by default); delegation is voluntary and revocable and counts in full
 
 #### Verification Attacks
 
@@ -1534,7 +784,7 @@ event VerifierRemoved(address indexed verifier, string reason, address replacedB
 #### Base Network Advantages
 
 - **Low Transaction Costs**: $0.01 vs $20-100 on Ethereum mainnet
-- **Fast Confirmations**: 2-second block times vs 15-second Ethereum blocks
+- **Fast Confirmations**: a block every 0.2 seconds, against 12 seconds on Ethereum
 - **EVM Compatibility**: Full Ethereum tooling and developer experience
 - **Coinbase Integration**: Native fiat on-ramps and enterprise partnerships
 
@@ -1549,12 +799,12 @@ event VerifierRemoved(address indexed verifier, string reason, address replacedB
 #### Latency Targets
 
 - **Vote Casting**: <5 second confirmation times
-- **Engagement Submission**: <10 second processing including juror selection
-- **Reputation Updates**: Real-time updates on engagement resolution
+- **Engagement Submission**: confirmed in one transaction; the jury is assigned in a later one, when its random number arrives
+- **SBT Issuance**: Issued in the same transaction that resolves the engagement
 
 ## 🔮 Future Architecture Evolution
 
-### Planned Enhancements
+### Possible Future Directions (concepts, not tracked)
 
 #### Cross-Chain Expansion
 
@@ -1574,513 +824,20 @@ event VerifierRemoved(address indexed verifier, string reason, address replacedB
 - **Rollup Integration**: Native Layer 3 deployment for specialized use cases
 - **Sharding Support**: Horizontal scaling for massive community deployment
 
-## 🔗 Partnership Patterns & Ecosystem Architecture
-
-### **Community-to-Community Coordination**
-
-#### **Federated Governance Model**
-
-Communities can establish formal relationships for resource sharing and collective decision-making:
-
-```solidity
-contract CommunityFederation {
-    struct FederationParams {
-        uint256[] memberCommunities;        // Community IDs in federation
-        uint16 consensusThreshold;          // % needed for federation decisions
-        address federationTreasury;         // Shared resource pool
-        mapping(uint256 => uint16) votingWeights; // Per-community federation power
-    }
-
-    function proposeFederationAction(
-        uint256 federationId,
-        address[] calldata targets,
-        uint256[] calldata values,
-        bytes[] calldata calldatas,
-        string calldata description
-    ) external returns (uint256 proposalId) {
-        // Cross-community governance proposal
-        // Requires consensus from member communities
-    }
-
-    function executeCrossCommunitySplit(
-        uint256 federationId,
-        uint256 amount,
-        uint256[] calldata communityShares
-    ) external {
-        // Resource distribution across federated communities
-        // Based on contribution metrics and federation agreements
-    }
-}
-```
-
-#### **Resource Sharing Networks**
-
-Communities specialize and trade expertise, goods, and services:
-
-```solidity
-contract InterCommunityMarketplace {
-    struct ResourceListing {
-        uint256 sourceCommunityId;         // Community offering resource
-        string resourceType;               // "expertise", "goods", "services"
-        uint256 priceInCommunityToken;     // Cost in local community token
-        bytes32 qualityHash;               // IPFS hash of quality credentials
-        uint256 availableQuantity;         // Amount available for trade
-        uint64 expirationTime;             // Listing deadline
-    }
-
-    function createResourceListing(ResourceListing calldata listing) external;
-    function requestResource(uint256 listingId, uint256 quantity) external;
-    function fulfillResourceRequest(uint256 requestId, bytes32 fulfillmentProof) external;
-
-    // Cross-community reputation affects trade eligibility and pricing
-    function getTradeMultiplier(address user, uint256 targetCommunityId)
-        external view returns (uint256 trustMultiplier);
-}
-```
-
-### **External Platform Partnerships**
-
-#### **Traditional Platform Enhancement Opportunities**
-
-Partnerships where existing platforms gain governance infrastructure while maintaining community sovereignty:
-
-```solidity
-contract DiscordGovernanceBridge {
-    mapping(uint256 => string) communityDiscordGuilds;     // Community → Discord server
-    mapping(bytes32 => uint256) discordProposalMapping;    // Discord thread → Proposal ID
-
-    function linkDiscordProposal(
-        uint256 proposalId,
-        string calldata discordThreadId,
-        bytes calldata signature
-    ) external {
-        // Links on-chain governance to Discord discussion
-        // Enables notification and result broadcasting
-    }
-
-    function broadcastResults(uint256 proposalId) external {
-        // Posts governance results back to Discord
-        // Maintains discussion continuity across platforms
-    }
-}
-
-contract GitHubPartnership {
-    mapping(uint256 => string) communityRepositories;      // Community → GitHub org/repo
-    mapping(bytes32 => uint256) issueToActionType;         // GitHub issue → ActionType
-
-    function createActionTypeFromIssue(
-        uint256 communityId,
-        string calldata issueUrl,
-        ActionTypeParams calldata params
-    ) external returns (uint256 actionTypeId) {
-        // Convert GitHub issues into verifiable work types
-        // Enables seamless developer onboarding
-    }
-
-    function submitEngagementFromPR(
-        uint256 actionTypeId,
-        string calldata pullRequestUrl,
-        bytes32 evidenceHash
-    ) external returns (uint256 engagementId) {
-        // Submit work engagements directly from GitHub PR
-        // Links code contribution to reputation system
-    }
-}
-```
-
-#### **DeFi Protocol Partnership Opportunities**
-
-Communities using Shift can optionally access broader DeFi ecosystem through partner protocols:
-
-```solidity
-contract TreasuryDeFiAdapter {
-    function investInYieldProtocol(
-        address protocol,
-        uint256 amount,
-        uint256 minYield
-    ) external onlyGovernance {
-        // Community governance can deploy treasury funds
-        // Into verified yield-generating protocols
-    }
-
-    function provideLiquidityToAMM(
-        address pool,
-        uint256 tokenAAmount,
-        uint256 tokenBAmount
-    ) external onlyGovernance returns (uint256 liquidityTokens) {
-        // Enable communities to provide liquidity
-        // Generate revenue from trading fees
-    }
-
-    function borrowAgainstTreasury(
-        address lendingProtocol,
-        uint256 collateralAmount,
-        uint256 borrowAmount
-    ) external onlyGovernance {
-        // Emergency borrowing capability
-        // Maintain operations during cash flow gaps
-    }
-}
-```
-
-#### **Decentralized Infrastructure Partnerships**
-
-Optional integrations where partners gain access to Shift's governance infrastructure:
-
-```solidity
-contract DecentralizedInfrastructureAdapter {
-    // Identity & Sybil Resistance
-    IWorldID public worldID;                    // Privacy-preserving human verification
-    IBrightID public brightID;                  // Social graph identity verification
-    IProofOfHumanity public proofOfHumanity;   // Decentralized human registry
-    IEAS public attestationService;             // Portable credential system
-
-    // Dispute Resolution & Appeals
-    IKleros public klerosArbitrator;            // Decentralized arbitration
-    IAragonCourt public aragonCourt;            // Governance dispute resolution
-    IChainlinkFunctions public chainlinkOracle; // Real-world data verification
-
-    // Property & Asset Tokenization
-    IRealT public realTProtocol;                // Fractional real estate
-    ILoftyAI public loftyPropertyManager;       // Automated property management
-    IPropy public propyTitleService;            // Blockchain property records
-    IRedSwan public redSwanCommercial;          // Commercial real estate tokenization
-
-    function verifyHumanIdentity(address user) external returns (bool isHuman) {
-        // Multi-protocol human verification for sybil resistance
-        bool worldIDVerified = worldID.verifyProof(user, /* proof params */);
-        bool brightIDVerified = brightID.isVerified(user);
-        bool pohVerified = proofOfHumanity.isRegistered(user);
-
-        return worldIDVerified || brightIDVerified || pohVerified;
-    }
-
-    function initiateDispute(
-        uint256 claimId,
-        bytes32 disputeType,
-        uint256 disputeAmount
-    ) external returns (uint256 disputeId) {
-        if (disputeAmount < KLEROS_THRESHOLD) {
-            return klerosArbitrator.createDispute(claimId, disputeType);
-        } else {
-            return aragonCourt.createDispute(claimId, disputeType, disputeAmount);
-        }
-    }
-
-    function tokenizeProperty(
-        string calldata propertyAddress,
-        uint256 totalValue,
-        uint256 tokenSupply
-    ) external returns (address tokenContract) {
-        // Property tokenization for community land acquisition
-        return realTProtocol.tokenizeProperty(
-            propertyAddress,
-            totalValue,
-            tokenSupply,
-            address(this) // Community treasury as initial owner
-        );
-    }
-
-    function generateYield(uint256 amount, address protocol) external onlyGovernance {
-        // Automated treasury management through DeFi protocols
-        require(approvedProtocols[protocol], "Protocol not approved");
-        IERC20(communityToken).transfer(protocol, amount);
-    }
-}
-```
-
-### **Multi-Community Architecture Evolution**
-
-#### **Phase 1: Isolated Communities (Current - Month 6)**
-
-```
-Community A: [Complete Contract Suite A]
-Community B: [Complete Contract Suite B]
-Community C: [Complete Contract Suite C]
-```
-
-**Benefits:** Complete autonomy, no cross-community conflicts, perfect for MVP validation
-**Challenges:** High deployment costs, no network effects, complex multi-community UX
-
-#### **Phase 2: Federated Architecture (Month 6-18)**
-
-```
-Shared Infrastructure: [CommunityRegistry + CrossReputationHub + FederationController]
-                           ↓
-Community A: [Governor_A + Local_Contracts_A] ←→ Community B: [Governor_B + Local_Contracts_B]
-                           ↓                                           ↓
-Community C: [Governor_C + Local_Contracts_C] ←→ Community D: [Governor_D + Local_Contracts_D]
-```
-
-**Benefits:** Shared reputation, resource trading, reduced deployment costs, network effects
-**Implementation:** CommunityFactory for new community deployment, shared reputation portability
-
-#### **Phase 3: Ecosystem Network (Month 18+)**
-
-```
-Global Infrastructure Layer:
-├── CrossCommunityReputationHub (Universal ValuableActionSBT)
-├── GlobalGovernanceCoordinator (Federation decisions)
-├── InterCommunityMarketplace (Resource & service trading)
-└── EcosystemTreasury (Shared infrastructure funding)
-
-Regional Hubs:
-├── North America Hub [Communities 1-100]
-├── Europe Hub [Communities 101-200]
-├── Asia-Pacific Hub [Communities 201-300]
-└── Emerging Markets Hub [Communities 301-400]
-
-Local Community Layer:
-└── Individual communities with specialized governance
-```
-
-**Benefits:** Global reputation network, specialized community ecosystems, infrastructure cost sharing
-**Implementation:** Layer 2 deployment, regional specialization, cross-chain reputation portability
-
-**Focus:** Cost-effective community creation at scale
-
-**Implementation:**
-
-```solidity
-contract CommunityFactory {
-    struct CommunityDeployment {
-        address governor;
-        address membershipToken;
-        address timelock;
-        address valuableActionRegistry;
-        address verifierElection;
-        address verifierPowerToken1155;
-        address verifierManager;
-        address engagements;
-        uint256 communityId;
-    }
-
-    struct FounderBootstrap {
-        address[] founders;              // Initial governance token holders
-        uint256[] membershipAmounts;     // Initial governance token distribution
-        ValuableActionParams[] initialActions;  // Pre-configured valuable actions
-        string[] evidenceTemplates;      // Bootstrap evidence requirements
-    }
-
-    function createCommunity(
-        string calldata name,
-        GovernanceParams calldata govParams,
-        VerificationParams calldata verifyParams,
-        FounderBootstrap calldata bootstrap
-    ) external returns (CommunityDeployment memory) {
-
-        // Deploy core governance infrastructure
-        CommunityDeployment memory deployment = _deployContracts(name, govParams, verifyParams);
-
-        // Bootstrap governance: distribute initial MembershipTokens to founders
-        for (uint i = 0; i < bootstrap.founders.length; i++) {
-            deployment.membershipToken.mint(bootstrap.founders[i], bootstrap.membershipAmounts[i]);
-        }
-
-        // Pre-configure initial ValuableActions with founder verification
-        for (uint i = 0; i < bootstrap.initialActions.length; i++) {
-            bootstrap.initialActions[i].founderVerified = true; // Bypass governance for bootstrap
-            deployment.valuableActionRegistry.createValuableAction(deployment.communityId, bootstrap.initialActions[i]);
-        }
-
-        return deployment;
-    }
-
-    function getCommunityContracts(uint256 communityId)
-        external view returns (CommunityDeployment memory);
-}
-```
-
-**Architecture Pattern:**
-
-```
-CommunityFactory
-├── Community A Contracts
-├── Community B Contracts
-├── Community C Contracts
-└── Community Registry & Discovery
-```
-
-**Benefits:**
-
-- 💰 Reduced deployment costs through factory patterns
-- 🎯 Standardized community creation workflows
-- 📊 Centralized community discovery and analytics
-- 🔧 Easier upgrades and maintenance
-
-#### **Phase 3: Shared Infrastructure Layer (Months 12-18)**
-
-**Focus:** Cross-community network effects and shared economy
-
-**Implementation:**
-
-```solidity
-// Shared across ALL communities:
-ValuableActionSBT_Network    // Portable reputation system
-CommunityToken_Network       // Network-wide stable token
-Marketplace_Network          // Cross-community marketplace
-HousingManager_Network       // Shared accommodation network
-
-// Community-specific (via Factory):
-ShiftGovernor_Community[N]     // Per-community governance
-ValuableActionRegistry_Community[N] // Community valuable actions
-VPS_Community[N]                // Community verifier power systems
-```
-
-**Architecture Pattern:**
-
-```
-Shared Network Layer:
-├── ValuableActionSBT (cross-community reputation)
-├── CommunityToken (network stablecoin)
-├── Marketplace (shared economy)
-└── Housing (co-living network)
-
-Community Layer (Factory-deployed):
-├── Community A: [Governor + Registry + Pool]
-├── Community B: [Governor + Registry + Pool]
-└── Community C: [Governor + Registry + Pool]
-```
-
-**Benefits:**
-
-- 🌐 Portable reputation across communities via shared ValuableActionSBT
-- 💱 Unified economic layer with network-wide CommunityToken
-- 🛒 Cross-community marketplace and service sharing
-- 🏠 Shared housing and resource networks
-- 📈 Network effects: high-reputation members attract better communities
-
-#### **Phase 4: Advanced Multi-Tenant Architecture (Months 18-24)**
-
-**Focus:** Enterprise-scale platform with advanced inter-community features
-
-**Implementation:**
-
-```solidity
-contract ShiftGovernorMultiTenant {
-    mapping(uint256 => CommunityConfig) communities;
-    mapping(uint256 => mapping(uint256 => Proposal)) proposals;
-
-    function propose(uint256 communityId, ...) external;
-    function vote(uint256 communityId, uint256 proposalId, ...) external;
-
-    // Cross-community features
-    function createInterCommunityProposal(uint256[] calldata communities, ...) external;
-    function federatedVoting(uint256 proposalId, ...) external;
-}
-```
-
-**Advanced Features:**
-
-- **Federated Governance:** Cross-community proposals and voting
-- **Reputation Bridging:** Weighted reputation transfer between communities
-- **Resource Sharing:** Community-to-community resource allocation protocols
-- **Governance Analytics:** Network-wide governance insights and optimization
-- **Automated Community Management:** AI-assisted governance parameter optimization
-
-### Partnership Development Roadmap
-
-#### Phase 1: Core Platform (Months 1-6)
-
-- Complete ValuableActionSBT implementation
-- Deploy to Base Sepolia testnet
-- Community beta testing and platform optimization
-- **Single community deployment optimization**
-
-#### Phase 2: Feature Expansion (Months 6-12)
-
-- Advanced analytics and reporting
-- Mobile-responsive interfaces
-- API development for partner ecosystem access
-- **CommunityFactory implementation and deployment**
-
-#### Phase 3: Enterprise & Scaling (Months 12-18)
-
-- Enterprise governance features
-- Multi-network deployment
-- Strategic partnership program launch
-- **Shared infrastructure layer (ValuableActionSBT, CommunityToken networks)**
-
-#### Phase 4: Advanced Capabilities (Months 18-24)
-
-- AI-assisted features
-- Privacy enhancements
-- Cross-chain coordination
-- **Multi-tenant architecture and federated governance**
-
----
+## 🔗 Integration Patterns & Ecosystem Architecture
+
+> **Concept, not implemented.** What follows describes possible directions, not deployed contracts. No external integration (identity, arbitration, DeFi protocols, asset tokenization, bridges) is part of the current contracts, and no yield or return flow is implemented or guaranteed. The store is paid in plain USDC and the treasury is a Safe, so no yield-bearing treasury adapter exists in the protocol.
+
+- **Cross-community coordination**: see the multi-community architecture section above; each community keeps its own suite and shared views would be read-only (implemented as the public profile view).
+- **Commerce dispute arbitration**: `CommerceDisputes` implements the ERC-792 (`IArbitrableV2`) interface with the ERC-1497 evidence hook. The community configures an external arbitrator address (`setArbitrator(address, extraData)`) in a provider-neutral way; there is no internal commerce jury. Without an arbitrator no order can be claimed and the store says so before the purchase. If the arbitrator does not rule within 90 days, governance can finalize the dispute. See [CommerceDisputes](./contracts/CommerceDisputes.md).
+- **Work offer arbitration**: `WorkOffers` uses the same interfaces and its own arbitrator address. Without one, no offer can be published. If the arbitrator does not rule within its limit, the jury's decision stands. See [WorkOffers](./contracts/WorkOffers.md).
+- **Identity and Sybil resistance**: the current gate is the Community Member credential (`CredentialManager` and `MembershipInvites`). Any external proof of humanity would be a future integration.
+- **Treasury**: the treasury is a Safe; any interaction with external protocols requires a governance proposal and must satisfy the `TreasuryAdapter` / `TreasuryPolicyGuard` allowlists. See [Safe Treasury](./guides/Safe-Treasury.md).
+- **Roadmap items**: multi-network deployment, federated governance and AI-assisted features are directions, not commitments, and carry no dates here.
 
 ## 🚀 Deployment Infrastructure
 
-### API-Based Community Creation System
-
-Shift uses an **API-based deployment system** to avoid blockchain transaction size limits that would make factory-based deployment prohibitively expensive:
-
-**Architecture:**
-```typescript
-// Backend API endpoint deploys complete community suite
-POST /api/communities/deploy
-{
-  "communityName": "New Community",
-  "founderAddress": "0x...",
-  "network": "base_sepolia"
-}
-
-// Response includes all 22 contract addresses
-{
-  "communityId": 1,
-  "addresses": { /* 22 contract addresses */ },
-  "configuration": { /* community parameters */ }
-}
-```
-
-**Automatic Address Management:**
-
-```bash
-# Deployment automatically saves to:
-deployments/base_sepolia.json      # Network-specific addresses
-deployments/latest.json            # Most recent deployment
-
-# Management scripts auto-load addresses:
-pnpm manage:system --network base_sepolia
-# Loads from deployments/base_sepolia.json automatically
-```
-
-**Benefits:**
-- **Cost Efficiency**: ~$0.19 per community on Base vs $9,600 on Ethereum
-- **No Size Limits**: Each deployment is independent, avoiding contract size constraints
-- **Automatic Configuration**: Addresses saved and loaded automatically
-- **Network Flexibility**: Same deployment script works across Base, Base Sepolia, Ethereum, Ethereum Sepolia
-
-### Deployment Address System
-
-**File Structure:**
-```json
-{
-  "network": "base_sepolia",
-  "timestamp": "2025-12-08T00:00:00.000Z",
-  "deployer": "0x...",
-  "communityId": 1,
-  "addresses": {
-    "communityRegistry": "0x...",
-    "paramController": "0x...",
-    // ... 20 more contracts
-  },
-  "configuration": {
-    "communityName": "...",
-    "votingDelay": 7200,
-    "votingPeriod": 86400,
-    "executionDelay": 21600,
-    "revenueSplit": [60, 30, 10]
-  }
-}
-```
-
-**Integration:**
-- All management scripts (`manage-system.ts`) auto-load from JSON
-- Environment variables serve as fallback only
-- Verification tools validate deployment file structure
-- Cross-script consistency guaranteed
+Deployment runs in stages through scripts and the Manager wizard (`PRECHECKS -> PROVISION_TREASURY_SAFE -> DEPLOY_STACK -> CONFIGURE_ACCESS_PERMISSIONS -> FINALIZE_AUTHORITY_MODE -> VERIFY_DEPLOYMENT`, see `apps/web/lib/deploy/types.ts`), with addresses saved to `deployments/{network}.json`. See the roadmap section below and the [Deployment](./guides/) guides for the current steps and commands.
 
 ## 🔧 Technical Implementation Details
 
@@ -2091,145 +848,34 @@ pnpm manage:system --network base_sepolia
 **CommunityRegistry**
 
 ```solidity
-contract CommunityRegistry {
-    struct Community {
-        string name;
-        string description;
-        string metadataURI;
+// contracts/modules/CommunityRegistry.sol (abridged)
+struct Community {
+    string name;
+    string description;
+    string metadataURI;
+    bool active;
+    uint256 createdAt;
 
-        // Governance Parameters
-        uint256 debateWindow;
-        uint256 voteWindow;
-        uint256 executionDelay;
+    // Module addresses: accessManager, membershipToken, governor, timelock,
+    // countingMultiChoice, requestHub, draftsManager, engagementsManager,
+    // valuableActionRegistry, verifierPowerToken, verifierElection, verifierManager,
+    // valuableActionSBT, positionManager, credentialManager, cohortRegistry,
+    // investmentCohortManager, revenueRouter, treasuryVault (Safe), treasuryAdapter,
+    // paramController, commerceDisputes, marketplace, storeCatalog, sbtPermissions,
+    // positionSanctions, housingManager, projectFactory
 
-        // Eligibility Rules
-        uint256 minSeniority;
-        uint256 minSBTs;
-        uint256 proposalThreshold;
-
-        // Economic Parameters
-        uint256[3] revenueSplit;     // [workers%, treasury%, investors%] - governance configurable
-        uint256 feeOnWithdraw;
-        address[] backingAssets;     // Approved collateral tokens
-
-        // Module Addresses
-        address governor;
-        address timelock;
-        address requestHub;
-        address draftsManager;
-        address engagementsManager;
-        address valuableActionRegistry;
-        address verifierElection;
-        address verifierPowerToken1155;
-        address verifierManager;
-        address valuableActionSBT;
-        address treasuryAdapter;
-
-        // Roles & Permissions
-        mapping(address => bool) moderators;
-        mapping(address => bool) curators;
-
-        // Cross-Community Links
-        uint256 parentCommunityId;   // Federation/hierarchy support
-        uint256[] allyCommunityIds;  // Partnership relationships
-    }
-
-    function registerCommunity(CommunityParams params) returns (uint256 communityId);
-    function updateParameters(uint256 communityId, ParameterUpdate[] updates); // Governance-gated
-    function setModuleAddress(uint256 communityId, bytes32 moduleKey, address moduleAddress);
-}
-```
-
-## 🚀 Deployment Infrastructure
-
-### API-Based Community Creation System
-
-Shift uses an **API-based deployment system** to avoid blockchain transaction size limits that would make factory-based deployment prohibitively expensive:
-
-**Architecture:**
-```typescript
-// Backend API endpoint deploys complete community suite
-POST /api/communities/deploy
-{
-  "communityName": "New Community",
-  "founderAddress": "0x...",
-  "network": "base_sepolia"
+    // Parent link (0 for a root community)
+    uint256 parentCommunityId;
 }
 
-// Response includes all 22 contract addresses
-{
-  "communityId": 1,
-  "addresses": { /* 22 contract addresses */ },
-  "configuration": { /* community parameters */ }
-}
+function registerCommunity(...) external returns (uint256 communityId);
+function bootstrapCommunity(...) external returns (uint256 communityId);
+function setModuleAddress(uint256 communityId, bytes32 moduleKey, address moduleAddress) external;
+function setModuleAddresses(uint256 communityId, ModuleAddresses calldata modules) external;
+function getCommunityModules(uint256 communityId) external view returns (ModuleAddresses memory);
 ```
 
-**Automatic Address Management:**
-
-```bash
-# Deployment automatically saves to:
-deployments/base_sepolia.json      # Network-specific addresses
-deployments/latest.json            # Most recent deployment
-
-# Management scripts auto-load addresses:
-pnpm manage:system --network base_sepolia
-# Loads from deployments/base_sepolia.json automatically
-```
-
-**Benefits:**
-- **Cost Efficiency**: ~$0.19 per community on Base vs $9,600 on Ethereum
-- **No Size Limits**: Each deployment is independent, avoiding contract size constraints
-- **Automatic Configuration**: Addresses saved and loaded automatically
-- **Network Flexibility**: Same deployment script works across Base, Base Sepolia, Ethereum, Ethereum Sepolia
-
-### Deployment Address System
-
-**File Structure:**
-```json
-{
-  "network": "base_sepolia",
-  "timestamp": "2025-12-08T00:00:00.000Z",
-  "deployer": "0x...",
-  "communityId": 1,
-  "addresses": {
-    "communityRegistry": "0x...",
-    "paramController": "0x...",
-    "membershipToken": "0x...",
-    "timelock": "0x...",
-    "governor": "0x...",
-    "countingMultiChoice": "0x...",
-    "verifierPowerToken": "0x...",
-    "verifierElection": "0x...",
-    "verifierManager": "0x...",
-    "valuableActionRegistry": "0x...",
-    "engagements": "0x...",
-    "valuableActionSBT": "0x...",
-    "communityToken": "0x...",
-    "cohortRegistry": "0x...",
-    "revenueRouter": "0x...",
-    "treasuryAdapter": "0x...",
-    "requestHub": "0x...",
-    "draftsManager": "0x...",
-    "commerceDisputes": "0x...",
-    "marketplace": "0x...",
-    "housingManager": "0x...",
-    "projectFactory": "0x..."
-  },
-  "configuration": {
-    "communityName": "...",
-    "votingDelay": 7200,
-    "votingPeriod": 86400,
-    "executionDelay": 21600,
-    "revenueSplit": [60, 30, 10]
-  }
-}
-```
-
-**Integration:**
-- All management scripts (`manage-system.ts`) auto-load from JSON
-- Environment variables serve as fallback only
-- Verification tools validate deployment file structure
-- Cross-script consistency guaranteed
+Governance timing, revenue policy and eligibility settings live in ParamController, not in the registry struct.
 
 ### Network-Specific Gas Optimization
 
@@ -2262,9 +908,9 @@ pnpm manage:system --network base_sepolia
 - ✅ ShiftGovernor with multi-choice voting (completed)
 - ✅ Engagements + ValuableActionRegistry + VPS System (completed)
 - ✅ ValuableActionSBT with WorkerPoints EMA tracking (completed)
-- ✅ CommunityToken 1:1 USDC backing (completed)
+- ✅ USDC store with on-chain stock, delivery positions and order claims (completed)
 - ✅ API-based deployment system with JSON address management (completed)
-- ✅ Complete contract suite (22 contracts) deployed to Base Sepolia (completed)
+- ✅ Complete contract suite deployed to Base Sepolia (completed)
 - ✅ RevenueRouter with cohort-based distribution (completed)
 - ✅ Automated deployment address saving/loading (completed)
 - ✅ Base mainnet optimization (0.05 gwei gas settings) (completed)
@@ -2277,43 +923,46 @@ pnpm manage:system --network base_sepolia
     1) `deploy-shared-infra.ts` (if missing)
     2) `deploy-community-stack.ts`
     3) `post-deploy-role-wiring.ts`
-    4) `verify-community-deployment.ts`
+    4) `verify-community-deployment.ts` (accepts both Admin-managed and Governance-managed communities)
+    5) optional later handoff: `handoff-community-governance.ts` (mints founder power, then hands off)
+- Authority after wiring depends on `INITIAL_MEMBERSHIP_TOKENS`: unset/0 keeps the community Admin-managed (deployer keeps AccessManager admin, no handoff); a positive amount mints the founder first and then hands off to governance. `HANDOFF_TO_GOVERNANCE=true` without founder power fails early.
 - Selector-level AccessManager role wiring for cross-contract restricted calls with least-privilege grants
 - Mandatory VerifierPowerToken community initialization before any verifier power operations
 - Core workflow validation: request → draft → proposal → execution → engagements → verification
 - Production-ready deployment infrastructure for Base mainnet
 
-### **Phase 2: Advanced Tokenomics (Month 3-8)**
+### **Phase 2: Advanced Tokenomics and Coordination (shipped and in progress)**
 
-**Goal:** Implement dynamic economic model and enhanced governance
+**Goal:** Revenue, investor and treasury mechanics on top of the core, plus the coordination layer
 
-**Technical Deliverables:**
+**Shipped (merged contracts):**
 
-- 🆕 InvestorSBT with time-decay mathematics
-- 🆕 Dynamic RevenueRouter with performance modulation
-- 🆕 TreasuryController with runway management
-- 🆕 Enhanced MembershipToken with SBT-weighted voting
-- 🆕 ParamController for governance parameter management
-- 🆕 RequestHub + DraftsManager community coordination layer
+- ✅ ParamController for governance parameter management
+- ✅ RequestHub + DraftsManager community coordination layer
+- ✅ CommunityRegistry with the per-community module inventory
+- ✅ RevenueRouter pull-based accounting (investor cohorts first, then worker positions and treasury)
+- ✅ CohortRegistry, InvestmentCohortManager (escrowed rounds, milestones, jury) and InvestorApproval
+- ✅ Safe treasury path: TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper
+- ✅ Community store: StoreCatalog, Marketplace, CommerceDisputes (claims, optional arbitrator), HousingManager, SBTPermissions, PositionSanctions, ProjectFactory registry
+- ✅ WorkOffers: one-off work paid from escrow, verified by the engagement jury
+- ✅ MembershipToken holdings cap (33% by default) and a 51% quorum
 
 **Architecture Focus:**
 
-- Mathematical economic distribution (eliminate arbitrary splits)
+- Static, governance-set revenue policy through ParamController (no arbitrary hardcoded splits)
 - Community coordination infrastructure (discussion → collaborative drafts → governance)
-- Enhanced governance with merit-based voting power
+- One-token-one-vote governance with a holdings cap (no SBT-weighted voting)
 
-### **Phase 3: Network Effects (Month 8-15)**
+### **Phase 3: Network Effects (Month 8-15, planned)**
 
 **Goal:** Cross-community reputation and federated governance
 
-**Technical Deliverables:**
+**Technical Deliverables (not built):**
 
-- 🆕 CommunityRegistry with federation support
-- 🆕 Cross-community ValuableActionSBT reputation portability
-- 🆕 Inter-community marketplace for resource trading
+- ✅ Cross-community reputation profile view in the indexer and Manager (read model)
 - 🆕 Federation governance for multi-community decisions
-- 🆕 ProjectFactory ERC-1155 crowdfunding system
-- 🆕 Advanced security: concentration limits, sybil resistance
+- 🆕 Inter-community marketplace for resource trading
+- ✅ Verifier rewards, accuracy reputation and sanctions without staking
 
 **Architecture Focus:**
 
@@ -2347,23 +996,22 @@ pnpm manage:system --network base_sepolia
 
 ### **Economic Democracy**
 
-- **Dynamic revenue distribution** eliminates arbitrary splits favoring capital over contribution
-- **Time-based transition** from capital priority to worker cooperative over 24-36 months
-- **Performance-based modulation** ensures merit drives economic rewards
-- **Community sovereignty** through governance-controlled economic parameters
+- **Transparent revenue policy**: pull-based accounting (investor cohorts first within a cap, then worker positions by points and treasury) with governance-set parameters instead of arbitrary splits
+- **Investor recovery from revenue**: cohorts take a fixed share of sales until their return target and then end; this is not a guaranteed return and risk is total
+- **Community sovereignty** through governance-controlled economic parameters and a Safe treasury
 
 ### **Merit-Based Coordination**
 
-- **Triple-token architecture** (Membership + ValuableActionSBT + InvestorSBT) balances eligibility, merit, and capital
-- **Cross-community reputation** creates network effects rewarding quality contributors
-- **Sybil-resistant verification** through democratic elections and community accountability
-- **Anti-plutocracy mechanisms** prevent governance capture by wealth concentration
+- **Token architecture**: one-token-one-vote MembershipToken (eligibility and governance power), typed ValuableActionSBTs (merit, roles, credentials, positions, investments) and USDC as the one payment token of the store
+- **Cross-community reputation** is an aggregated profile view (indexer read model plus Manager page); SBTs are already readable from any community
+- **Verification** through democratic elections and community accountability
+- **Anti-plutocracy mechanisms**: a holdings cap on the governance token (33% by default)
 
 ### **Post-Scarcity Community Networks**
 
 - **Resource-based economics** where communities meet member needs through coordination not competition
-- **Specialization and trade** between communities creates abundance through cooperation
-- **Portable credentials** enable fluid movement between communities based on contribution quality
+- **Specialization and trade** between communities is a forward-looking goal
+- **Credentials** are issued per community and publicly verifiable
 - **Democratic infrastructure** that scales from local cooperatives to global federation networks
 
 **The Result**: Communities that demonstrate how **technology enables abundance through cooperation**, proving that a better world is not only possible but inevitable once we have the tools to build it.
@@ -2373,49 +1021,43 @@ _This is not just a governance platform - it's infrastructure for the transition
 **Engagements Contract**
 
 ```solidity
-contract Engagements {
-    struct Engagement {
-        uint256 actionTypeId;
-        address contributor;
-        string evidenceCID;
-        uint64 submittedAt;
-        EngagementStatus status;
-        uint256[] selectedJurors;
-        mapping(address => Vote) votes;
-        uint64 resolvedAt;
-        bool appealed;
-    }
-
-    function submitEngagement(uint256 actionTypeId, string calldata evidenceCID) external returns (uint256 engagementId);
-    function vote(uint256 engagementId, bool approve, string calldata reason) external;
-    function resolve(uint256 engagementId) external;
-    function appeal(uint256 engagementId) external payable;
-}
+// contracts/modules/Engagements.sol (abridged)
+function submit(uint256 typeId, string calldata evidenceCID) external payable returns (uint256 engagementId);
+function juryPrice(uint256 typeId, uint256 gasPrice) external view returns (uint256);  // what submitting or appealing costs
+function assignJury(uint256 selectionId, uint256 number) external;      // JuryRandomness only, when the number arrives
+function verify(uint256 engagementId, bool approve) external;          // assigned jurors only
+function resolveExpired(uint256 engagementId) external;
+function submitAppeal(uint256 engagementId, string calldata reason) external payable returns (uint256 appealId);
+function voteAppeal(uint256 appealId, bool approve) external;
+function resolveExpiredAppeal(uint256 appealId) external;             // anyone: past its deadline, or 7 days after submission if no panel was assigned
 ```
 
 #### **Governance-Elected Verification System**
 
-**VerifierManager Implementation**
+**Verifier roster and elections (`VerifierElection`)**
 
 ```solidity
-contract VerifierManager {
-    struct VerifierState {
-        bool isActive;                    // Currently serving as verifier
-        uint256 powerTokenBalance;        // VPT1155 tokens held
-        uint256 totalVotes;              // Total verification votes cast
-        uint256 accurateVotes;           // Votes matching final consensus
-        uint256 fraudReports;            // Number of fraud reports
-        uint64 termStartTime;            // When current term began
-        uint64 termEndTime;              // When current term expires
-    }
+function createElection(...) external;                                  // seats, apply/vote windows, term
+function applyAsCandidate(uint256 electionId, string calldata platformCID) external;
+function vote(uint256 electionId, address candidate) external;
+function finalize(uint256 electionId) external;                         // mints verifier power to the winners
+function setVerifierSet(...) / addVerifier(...) / removeVerifier(...) / adjustVerifierPower(...)   // authority path
+function banVerifiers(...) / unbanVerifier(...)                         // authority path
+```
 
-    function createElection(uint256 communityId, uint256 seats, uint64 termLength) external;
-    function applyForVerifier(uint256 electionId, string calldata platform) external;
-    function voteInElection(uint256 electionId, address[] calldata candidates) external;
-    function finalizeElection(uint256 electionId) external;
-    function reportFraud(address verifier, uint256 claimId, string calldata evidence) external;
-    function selectJurors(uint256 claimId, uint256 count) external returns (address[] memory);
-}
+**Jury draw (`VerifierManager` and `JuryRandomness`)**
+
+Engagements fixes the candidates and pays for a random number when the work or the appeal is submitted. Chainlink VRF delivers the number, and the jury is drawn and assigned. See [JuryRandomness](./contracts/JuryRandomness.md).
+
+```solidity
+// VerifierManager, called by Engagements
+function freezeJury(uint256 selectionId, uint256 panelSize, address[] calldata excluded) external returns (uint256 candidates);
+function drawJury(uint256 selectionId, uint256 seed) external returns (address[] memory selectedJurors);  // uniform or power-weighted
+// JuryRandomness
+function request(uint256 selectionId, uint256 callbackGas) external payable returns (uint256 requestId);  // Engagements only
+function finishAssignment(uint256 requestId) external;   // anyone, when the number arrived and the jury was not assigned
+// VerifierManager
+function reportFraud(...) external;            // emits FraudReported; no on-chain penalty or reputation score
 ```
 
 ### Layer 2 Deployment Architecture
@@ -2423,7 +1065,7 @@ contract VerifierManager {
 **Base L2 Optimization**
 
 - Transaction costs: <$0.01 per operation
-- Block confirmation: ~2 seconds
+- Block time: 0.2 seconds
 - EVM compatibility: Full Ethereum tooling support
 - Sequencer reliability: Coinbase infrastructure
 
@@ -2442,8 +1084,8 @@ struct PackedVote {
 }
 
 // Event-driven architecture for off-chain indexing
-event EngagementSubmitted(uint256 indexed engagementId, address indexed contributor, uint256 indexed actionTypeId);
-event VoteCast(uint256 indexed engagementId, address indexed voter, bool approved);
+event EngagementSubmitted(uint256 indexed engagementId, uint256 indexed typeId, address indexed participant, string evidenceCID);
+event EngagementVerified(uint256 indexed engagementId, address indexed verifier, bool approve);
 ```
 
 ### Security Implementation
@@ -2458,32 +1100,14 @@ event VoteCast(uint256 indexed engagementId, address indexed voter, bool approve
 
 2. **Democratic Security**
 
-   ```solidity
-   // Governance-controlled verifier management
-   uint256 public constant ELECTION_DURATION = 7 days;
-   uint256 public constant MAX_TERM_LENGTH = 180 days; // 6 months
-
-   // Performance-based selection weighting
-   function calculateJurorWeight(address verifier) public view returns (uint256) {
-       VerifierState memory v = verifiers[verifier];
-       uint256 accuracyRate = v.totalVotes > 0 ? (v.accurateVotes * 10000) / v.totalVotes : 8000;
-       return v.powerTokenBalance * accuracyRate / 10000;
-   }
-   ```
+   - Verifier roster managed through `VerifierElection` and non-transferable `VerifierPowerToken1155` power; no staking or bonding.
+   - Panels are drawn uniformly or proportionally to verifier power (a community setting). There is no on-chain accuracy score: a wrong or minority vote only produces a `FraudReported` event that governance may act on (for example by banning a verifier).
 
 3. **Governance Security**
 
-   ```solidity
-   // Timelock delays for critical operations
-   uint256 public constant PROPOSAL_DELAY = 1 days;
-   uint256 public constant EXECUTION_DELAY = 2 days;
-
-   // Multi-signature requirements for emergency actions
-   modifier onlyMultisig() {
-       require(msg.sender == emergencyMultisig, "Unauthorized");
-       _;
-   }
-   ```
+   - The community Timelock enforces the execution delay (`getMinDelay()`); the Governor keeps no delay of its own.
+   - In `Governance-managed` communities the Timelock holds the AccessManager admin role and is the only owner of the treasury Safe.
+   - Emergency controls for the treasury are the guard pause (guardian or admin) and announce-then-execute admin operations on the Safe; see [Safe Treasury](./guides/Safe-Treasury.md).
 
 This architecture provides a robust foundation for democratic community governance while maintaining the flexibility to evolve with user needs and technological advances. The modular design ensures that individual components can be upgraded or replaced without disrupting the broader system, while the comprehensive security model protects against both technical and economic attacks.
 

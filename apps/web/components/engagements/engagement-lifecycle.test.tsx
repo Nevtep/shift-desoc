@@ -1,12 +1,22 @@
 import { HttpResponse, graphql } from "msw";
 import { screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { EngagementDetail } from "./engagement-detail";
 import { server } from "../../tests/unit/server";
 import { fixtures } from "../../tests/unit/mocks/fixtures";
+import { buildMockedHooks } from "../../tests/unit/mocks/wagmiMock";
 import { mockWagmiHooks, renderWithProviders } from "../../tests/unit/utils";
+
+vi.mock("wagmi", async () => {
+  const actual = await vi.importActual<typeof import("wagmi")>("wagmi");
+  return {
+    ...actual,
+    useAccount: () => buildMockedHooks().account,
+    useChainId: () => buildMockedHooks().chainId,
+    usePublicClient: () => undefined
+  };
+});
 
 vi.mock("../../hooks/useCommunityModules", async () => {
   const json = await import("../../abis/Engagements.json");
@@ -71,24 +81,6 @@ describe("EngagementDetail lifecycle evidence", () => {
     expect(await screen.findByText(/No SBT record indexed for this engagement/i)).toBeInTheDocument();
     expect(screen.queryByText(/SBT minted/i)).not.toBeInTheDocument();
   });
-
-  it("shows REVOKED with the revoker and tx evidence, and no revoke button", async () => {
-    mockWagmiHooks({ connected: true });
-    serve({
-      status: "REVOKED",
-      revokedBy: "0xGOVERNANCE0000000000000000000000000000",
-      lastEventName: "EngagementRevoked",
-      lastEventTxHash: "0xrevoketx",
-      lastEventBlock: "2000",
-      resolvedAt: "2024-04-03T00:00:00.000Z"
-    });
-    renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
-
-    expect(await screen.findByText("0xGOVERNANCE0000000000000000000000000000")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /0xrevoketx/i }).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: /revoke/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /governance/i })).toBeInTheDocument();
-  });
 });
 
 describe("EngagementDetail appeals", () => {
@@ -103,28 +95,15 @@ describe("EngagementDetail appeals", () => {
     txHash: "0xappealtx"
   };
 
-  it("lists appeals with reason and tx, and states that resolution is not available on-chain", async () => {
+  it("lists appeals with reason and tx, and explains that appeals stay pending until resolved", async () => {
     mockWagmiHooks({ connected: true, address: participant });
     serve(rejected, [pendingAppeal]);
     renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
 
     expect(await screen.findByText("The evidence was misread")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /0xappealtx/i }).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Appeal resolution is not available on-chain yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/An appeal stays pending until a fresh panel/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Submit appeal/i })).not.toBeInTheDocument();
-  });
-
-  it("offers 'Submit appeal' only to the participant of a REJECTED engagement without a pending appeal", async () => {
-    mockWagmiHooks({ connected: true, address: participant });
-    serve(rejected);
-    renderWithProviders(<EngagementDetail engagementId={fixtures.engagement.id} />);
-
-    const button = await screen.findByRole("button", { name: /Submit appeal/i });
-    expect(button).toBeDisabled();
-    await userEvent.type(screen.getByLabelText(/Appeal reason/i), "Please re-review");
-    expect(button).toBeEnabled();
-    await userEvent.click(button);
-    expect(await screen.findByText(/Appeal submitted/i)).toBeInTheDocument();
   });
 
   it("hides the appeal action from other wallets and for non-rejected engagements", async () => {

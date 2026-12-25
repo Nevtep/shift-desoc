@@ -1,0 +1,38 @@
+{
+  "abiValidationFailures": [],
+  "generatedAt": "1970-01-01T00:00:00.000Z",
+  "generatorVersion": "2",
+  "ignoredNonAdminAssignments": 20,
+  "overloadNames": {
+    "cohortRegistry": [],
+    "commerceDisputes": [],
+    "communityRegistry": [],
+    "credentialManager": [],
+    "engagements": [],
+    "housingManager": [
+      "totalSupply"
+    ],
+    "investmentCohortManager": [],
+    "marketplace": [],
+    "paramController": [],
+    "positionManager": [],
+    "positionSanctions": [],
+    "revenueRouter": [],
+    "sbtPermissions": [],
+    "storeCatalog": [],
+    "treasuryAdapter": [],
+    "treasuryGuard": [],
+    "valuableActionRegistry": [],
+    "valuableActionSBT": [
+      "safeTransferFrom"
+    ],
+    "verifierElection": [],
+    "verifierPowerToken": [],
+    "workOffers": []
+  },
+  "profileHash": "53d3aa0975cd92e4a6c58a9100850006a4b4124362ab01801db783ad67b9276c",
+  "profileId": "timelock-v1",
+  "signatureCount": 107,
+  "skippedTargets": [],
+  "targetCount": 21
+}

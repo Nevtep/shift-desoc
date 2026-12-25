@@ -4,23 +4,24 @@ pragma solidity ^0.8.24;
 /// @title IVerifierManager
 /// @notice Interface for VPT-based verifier management system
 interface IVerifierManager {
-    /// @notice Select M jurors from N available verifiers for an engagement using VPT eligibility
-    /// @param engagementId Engagement ID requiring verification
+    /// @notice Fix everything that decides a jury before its random number is requested: the eligible verifiers with
+    ///         their power, who is excluded, the size of the panel and the weighting
+    /// @param selectionId Key of the jury (engagement id, or a derived appeal key). It can be frozen once
     /// @param panelSize Total number of jurors to select (N)
-    /// @param seed Randomness seed for selection
-    /// @param useWeighting Whether to use VPT amounts as weights in selection
-    /// @param excluded Address that must never be selected (the engagement participant); address(0) excludes nobody
+    /// @param excluded Addresses that must never be selected (the participant; for an appeal, the original jurors too)
+    /// @return candidates Number of verifiers in the frozen list, excluded ones included
+    function freezeJury(uint256 selectionId, uint256 panelSize, address[] calldata excluded)
+        external
+        returns (uint256 candidates);
+
+    /// @notice Select the jurors of a frozen jury with its random number
+    /// @param selectionId Key the jury was frozen with
+    /// @param seed Random number
     /// @return selectedJurors Array of selected juror addresses
-    function selectJurors(
-        uint256 engagementId, 
-        uint256 panelSize,
-        uint256 seed,
-        bool useWeighting,
-        address excluded
-    ) external returns (address[] memory selectedJurors);
+    function drawJury(uint256 selectionId, uint256 seed) external returns (address[] memory selectedJurors);
 
     /// @notice Handle fraud detection by initiating governance ban process
-    /// @param engagementId Engagement ID where fraud was detected
+    /// @param engagementId Selection id of the jury where fraud was detected
     /// @param offenders Array of juror addresses that voted incorrectly
     /// @param evidenceCID IPFS hash with fraud evidence
     function reportFraud(

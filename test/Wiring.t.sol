@@ -18,6 +18,7 @@ import {Types} from "contracts/libs/Types.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {Roles} from "contracts/libs/Roles.sol";
+import {CohortWiring} from "test/mocks/CohortWiring.sol";
 
 contract ERC20Mock {
     string public name = "Mock";
@@ -60,7 +61,7 @@ contract ERC20Mock {
     }
 }
 
-contract WiringTest is Test {
+contract WiringTest is CohortWiring {
     ParamController paramController;
     CommunityRegistry communityRegistry;
     ValuableActionRegistry valuableActionRegistry;
@@ -83,7 +84,6 @@ contract WiringTest is Test {
     address positionHolder = address(0xAA);
     address investor = address(0xB0);
     address credentialApplicant = address(0xC0);
-    address requestWinner = address(0xE0);
     address treasury = address(0xF0);
 
     uint256 communityId;
@@ -103,7 +103,7 @@ contract WiringTest is Test {
         communityId = communityRegistry.registerCommunity("Comm", "Desc", "ipfs://meta", 0);
         communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "ipfs://meta-2", 0);
         accessManager = new AccessManager(governance);
-        membershipToken = new MembershipTokenERC20Votes("Membership", "MEM", 1, address(accessManager));
+        membershipToken = new MembershipTokenERC20Votes("Membership", "MEM", 1, address(accessManager), address(paramController));
         timelockController = new TimelockController(1 days, new address[](0), new address[](0), governance);
         governorContract = new ShiftGovernor(address(membershipToken), timelockController);
         valuableActionRegistry = new ValuableActionRegistry(
@@ -114,16 +114,20 @@ contract WiringTest is Test {
         );
         sbt = new ValuableActionSBT(address(accessManager), communityId);
         cohortRegistry = new CohortRegistry(address(accessManager), communityId);
-        router = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId);
-        positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
+        router = new RevenueRouter(
+            address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId, address(token)
+        );
+        positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), address(membershipToken), communityId);
         investmentManager = new InvestmentCohortManager(
             address(accessManager),
             address(cohortRegistry),
             address(valuableActionRegistry),
             address(sbt),
-            communityId
+            communityId,
+            address(communityRegistry),
+            address(token)
         );
-        requestHub = new RequestHub(address(communityRegistry), address(valuableActionRegistry));
+        requestHub = new RequestHub(address(communityRegistry), communityId);
         credentialManager = new CredentialManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
 
         communityRegistry.setModuleAddress(communityId, keccak256("governor"), governance);
@@ -162,18 +166,8 @@ contract WiringTest is Test {
             Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE
         );
 
-        bytes4[] memory cohortAdminSelectors = new bytes4[](2);
-        cohortAdminSelectors[0] = cohortRegistry.createCohort.selector;
-        cohortAdminSelectors[1] = cohortRegistry.setCohortActive.selector;
-        accessManager.setTargetFunctionRole(address(cohortRegistry), cohortAdminSelectors, accessManager.ADMIN_ROLE());
-
-        bytes4[] memory cohortRecorderSelectors = new bytes4[](1);
-        cohortRecorderSelectors[0] = cohortRegistry.addInvestment.selector;
-        accessManager.setTargetFunctionRole(address(cohortRegistry), cohortRecorderSelectors, Roles.COHORT_INVESTMENT_RECORDER_ROLE);
-
-        bytes4[] memory cohortRouterSelectors = new bytes4[](1);
-        cohortRouterSelectors[0] = cohortRegistry.markRecovered.selector;
-        accessManager.setTargetFunctionRole(address(cohortRegistry), cohortRouterSelectors, Roles.COHORT_REVENUE_ROUTER_ROLE);
+        _wireCohortRegistry(accessManager, cohortRegistry, address(investmentManager), address(router));
+        cohortRegistry.setParamController(address(paramController));
 
         // Allow governance to manage position and investment managers
         bytes4[] memory positionSelectors = new bytes4[](4);
@@ -183,16 +177,9 @@ contract WiringTest is Test {
         positionSelectors[3] = positionManager.closePosition.selector;
         accessManager.setTargetFunctionRole(address(positionManager), positionSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory investmentSelectors = new bytes4[](3);
-        investmentSelectors[0] = investmentManager.createCohort.selector;
-        investmentSelectors[1] = investmentManager.setCohortActive.selector;
-        investmentSelectors[2] = investmentManager.issueInvestment.selector;
+        bytes4[] memory investmentSelectors = new bytes4[](1);
+        investmentSelectors[0] = investmentManager.createRound.selector;
         accessManager.setTargetFunctionRole(address(investmentManager), investmentSelectors, accessManager.ADMIN_ROLE());
-
-        accessManager.grantRole(accessManager.ADMIN_ROLE(), address(investmentManager), 0);
-
-        accessManager.grantRole(Roles.COHORT_INVESTMENT_RECORDER_ROLE, address(investmentManager), 0);
-        accessManager.grantRole(Roles.COHORT_REVENUE_ROUTER_ROLE, address(router), 0);
 
         bytes4[] memory credentialSelectors = new bytes4[](3);
         credentialSelectors[0] = credentialManager.defineCourse.selector;
@@ -209,11 +196,10 @@ contract WiringTest is Test {
         accessManager.grantRole(Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, governance, 0);
 
         // Router roles
-        bytes4[] memory routerAdminSelectors = new bytes4[](4);
+        bytes4[] memory routerAdminSelectors = new bytes4[](3);
         routerAdminSelectors[0] = router.setCommunityTreasury.selector;
         routerAdminSelectors[1] = router.setSupportedToken.selector;
         routerAdminSelectors[2] = router.setParamController.selector;
-        routerAdminSelectors[3] = router.setCohortRegistry.selector;
         accessManager.setTargetFunctionRole(address(router), routerAdminSelectors, accessManager.ADMIN_ROLE());
 
         bytes4[] memory routerDistributorSelectors = new bytes4[](1);
@@ -254,20 +240,18 @@ contract WiringTest is Test {
         vm.stopPrank();
 
         // Revenue policy + router wiring
-        paramController.setRevenuePolicy(communityId, 1000, 0, 0, 0); // 10% treasury, spillover to positions
+        paramController.setRevenuePolicy(communityId, 5000, 9000); // 90% of what investors leave to work
         router.setCommunityTreasury(treasury);
         router.setSupportedToken(address(token), true);
         positionManager.setRevenueRouter(address(router));
 
         // Position type setup
         vm.prank(governance);
-        positionManager.definePositionType(ROLE_TYPE, 10, true);
+        positionManager.definePositionType(ROLE_TYPE, 10, true, 0);
 
         // Valuable action for RequestHub one-shot
         Types.ValuableAction memory action = Types.ValuableAction({
             membershipTokenReward: 1,
-            communityTokenReward: 0,
-            investorSBTReward: 0,
             category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
             roleTypeId: bytes32(0),
             positionPoints: 0,
@@ -276,23 +260,15 @@ contract WiringTest is Test {
             jurorsMin: 1,
             panelSize: 1,
             verifyWindow: 1 days,
-            verifierRewardWeight: 0,
-            slashVerifierBps: 0,
             cooldownPeriod: 1,
             maxConcurrent: 1,
-            revocable: true,
-            evidenceTypes: 1,
-            proposalThreshold: 0,
             proposer: governance,
             evidenceSpecCID: "cid",
-            titleTemplate: "title",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
+            titleTemplate: "title"
         });
 
         vm.startPrank(governance, governance);
-        valuableActionId = valuableActionRegistry.proposeValuableAction(action, PROPOSAL_REF);
+        valuableActionId = valuableActionRegistry.proposeValuableActionByAuthority(action, PROPOSAL_REF);
         valuableActionRegistry.activateFromGovernance(valuableActionId, PROPOSAL_REF);
         communityRegistry.grantCommunityRole(communityId, governance, communityRegistry.MODERATOR_ROLE());
         vm.stopPrank();
@@ -309,7 +285,7 @@ contract WiringTest is Test {
         token.mint(distributor, 1_000e18);
         vm.startPrank(distributor, distributor);
         token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
         vm.stopPrank();
 
         uint256 claimablePosition = router.getClaimablePosition(positionTokenId, address(token));
@@ -326,30 +302,38 @@ contract WiringTest is Test {
 
         token.mint(distributor, 1_000e18);
         vm.prank(distributor);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
 
         assertEq(router.getClaimablePosition(positionTokenId, address(token)), 0);
         assertGt(router.treasuryAccrual(address(token)), treasuryBeforeSecondRoute);
         assertFalse(router.positionRegistered(positionTokenId));
 
         // ---- Investment flow ----
+        InvestmentCohortManager.RoundTerms memory terms;
+        terms.shareBps = 1000;
+        terms.targetRoiBps = 15_000;
+        terms.targetAmount = 1_000;
+        terms.minAmount = 1_000;
+        terms.deadline = uint64(block.timestamp + 1 days);
+        terms.documentHash = bytes32("terms");
+        terms.trancheBps = new uint16[](1);
+        terms.trancheBps[0] = 10_000;
         vm.prank(governance);
-        uint256 cohortId = investmentManager.createCohort(
-            15000,
-            1,
-            bytes32("terms"),
-            0,
-            0,
-            true
-        );
+        uint256 cohortId = investmentManager.createRound(terms);
+        bytes32 termsHash = cohortRegistry.getCohort(cohortId).termsHash;
 
-        vm.prank(governance);
-        uint256 investmentTokenId = investmentManager.issueInvestment(investor, cohortId, 1_000, bytes("meta"));
+        token.mint(investor, 1_000);
+        vm.startPrank(investor);
+        token.approve(address(investmentManager), 1_000);
+        uint256 investmentTokenId = investmentManager.invest(cohortId, 1_000, termsHash, bytes("meta"));
+        vm.stopPrank();
+        investmentManager.closeRound(cohortId); // target reached: the single tranche goes to the treasury
+        assertEq(token.balanceOf(treasury), 1_000);
 
         token.mint(distributor, 1_000e18);
         vm.startPrank(distributor, distributor);
         token.approve(address(router), type(uint256).max);
-        router.routeRevenue(address(token), 1_000e18);
+        router.routeRevenue(address(token), 1_000e18, 0);
         vm.stopPrank();
 
         uint256 claimableInvestment = router.getClaimableInvestment(investmentTokenId, address(token));
@@ -358,26 +342,6 @@ contract WiringTest is Test {
         vm.prank(investor);
         router.claimInvestment(investmentTokenId, address(token), investor);
         assertEq(token.balanceOf(investor), claimableInvestment);
-
-        // ---- RequestHub one-shot ----
-        token.mint(governance, 100e18);
-        vm.prank(treasury);
-        token.approve(address(requestHub), type(uint256).max);
-
-        vm.startPrank(governance, governance);
-        uint256 requestId = requestHub.createRequest(communityId, "title", "cid", new string[](0));
-        requestHub.linkValuableAction(requestId, valuableActionId);
-        token.approve(address(requestHub), type(uint256).max);
-        requestHub.addBounty(requestId, address(token), 100e18);
-
-        requestHub.setApprovedWinner(requestId, requestWinner);
-        vm.stopPrank();
-
-        vm.prank(requestWinner);
-        requestHub.completeEngagement(requestId, bytes("meta"));
-        assertEq(token.balanceOf(requestWinner), 100e18);
-        assertEq(token.balanceOf(treasury), 0);
-        assertEq(token.balanceOf(address(requestHub)), 0);
 
         uint256 treasuryAfterRequest = router.treasuryAccrual(address(token));
 
@@ -423,14 +387,14 @@ contract WiringTest is Test {
 
         vm.prank(governance);
         vm.expectRevert();
-        positionManager.definePositionType(postHandoffRole, 5, true);
+        positionManager.definePositionType(postHandoffRole, 5, true, 0);
 
         vm.prank(distributor);
         vm.expectRevert();
-        positionManager.definePositionType(postHandoffRole, 5, true);
+        positionManager.definePositionType(postHandoffRole, 5, true, 0);
 
         vm.prank(timelockAdmin);
-        positionManager.definePositionType(postHandoffRole, 5, true);
+        positionManager.definePositionType(postHandoffRole, 5, true, 0);
     }
 
     function testScopedPrivilegedMutationUpdatesLocalState() public {

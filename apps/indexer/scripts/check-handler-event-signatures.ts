@@ -5,7 +5,17 @@ const root = process.cwd();
 const indexPath = path.join(root, "src", "index.ts");
 const abiDir = path.join(root, "abis");
 
-const source = fs.readFileSync(indexPath, "utf8");
+const collectSources = (dir: string): string[] =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return collectSources(full);
+    return entry.name.endsWith(".ts") ? [full] : [];
+  });
+// Handlers live in src/index.ts and in per-domain files (src/economy, ...).
+const source = [indexPath, ...collectSources(path.join(root, "src"))]
+  .filter((file, i, all) => all.indexOf(file) === i)
+  .map((file) => fs.readFileSync(file, "utf8"))
+  .join("\n");
 const matches = Array.from(source.matchAll(/ponder\.on\("([A-Za-z0-9_]+):([A-Za-z0-9_]+)"/g));
 
 const byContract = new Map<string, Set<string>>();

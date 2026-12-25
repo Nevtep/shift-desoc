@@ -667,31 +667,24 @@ function castVoteMulti(
 struct ValuableAction {
     // Economic Parameters
     uint32 membershipTokenReward;   // MembershipToken amount minted on completion
-    uint32 communityTokenReward;    // CommunityToken amount earned for period salary calculation
-    uint32 investorSBTReward;      // InvestorSBT minting for investment-type actions
 
     // Verification Parameters
     uint32 jurorsMin;              // M (minimum approvals needed)
     uint32 panelSize;              // N (total jurors selected)
     uint32 verifyWindow;           // Time limit for jury decision
-    uint32 verifierRewardWeight;   // Points earned by accurate verifiers
-    uint32 slashVerifierBps;       // Penalty for inaccurate verification
 
     // Quality Control
     uint32 cooldownPeriod;         // Minimum time between engagements of this type
     uint32 maxConcurrent;          // Maximum active engagements per person
     bool revocable;                // Can community governance revoke this SBT
-    uint32 evidenceTypes;          // Bitmask of required evidence formats
 
     // Governance Requirements
-    uint256 proposalThreshold;     // Governance tokens needed to propose new Valuable Actions
     address proposer;              // Who proposed this Valuable Action
     bool requiresGovernanceApproval; // Whether this action needs community vote to activate
 
-    // Metadata & Automation
+    // Metadata
     string evidenceSpecCID;        // IPFS: detailed evidence requirements
     string titleTemplate;          // Template for engagement titles
-    bytes32[] automationRules;     // Integration with external systems (GitHub, etc)
 
     // Time-Based Parameters
     uint64 activationDelay;        // Governance approval → active period

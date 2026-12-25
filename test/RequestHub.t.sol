@@ -9,83 +9,19 @@ import "contracts/libs/Errors.sol";
 import "contracts/libs/Types.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-contract MockERC20 {
-    string public name = "Mock Token";
-    string public symbol = "MOCK";
-    uint8 public decimals = 18;
-    uint256 public totalSupply;
-    mapping(address => uint256) public balanceOf;
-    mapping(address => mapping(address => uint256)) public allowance;
-
-    event Transfer(address indexed from, address indexed to, uint256 amount);
-    event Approval(address indexed owner, address indexed spender, uint256 amount);
-
-    function mint(address to, uint256 amount) external {
-        totalSupply += amount;
-        balanceOf[to] += amount;
-        emit Transfer(address(0), to, amount);
-    }
-
-    function approve(address spender, uint256 amount) external returns (bool) {
-        allowance[msg.sender][spender] = amount;
-        emit Approval(msg.sender, spender, amount);
-        return true;
-    }
-
-    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
-        allowance[from][msg.sender] -= amount;
-        balanceOf[from] -= amount;
-        balanceOf[to] += amount;
-        emit Transfer(from, to, amount);
-        return true;
-    }
-}
-
-contract ValuableActionRegistryMock {
-    mapping(uint256 => Types.ValuableAction) public actions;
-    mapping(uint256 => bool) public active;
-    uint256 public nextTokenId = 1;
-
-    function setAction(uint256 id, Types.ValuableAction memory action, bool isActive_) external {
-        actions[id] = action;
-        active[id] = isActive_;
-    }
-
-    function getValuableAction(uint256 id) external view returns (Types.ValuableAction memory action) {
-        return actions[id];
-    }
-
-    function isValuableActionActive(uint256 id) external view returns (bool) {
-        return active[id];
-    }
-
-    function issueEngagement(
-        address,
-        Types.EngagementSubtype,
-        bytes32,
-        bytes calldata
-    ) external returns (uint256 tokenId) {
-        tokenId = nextTokenId++;
-    }
-}
-
 contract RequestHubTest is Test {
     RequestHub requestHub;
     CommunityRegistry communityRegistry;
-    ValuableActionRegistryMock valuableActionRegistry;
-    MockERC20 token;
     
     // Test accounts
     address admin = makeAddr("admin");
     address user1 = makeAddr("user1");
     address user2 = makeAddr("user2");
     address moderator = makeAddr("moderator");
-    address treasuryVault = makeAddr("vault");
     
     // Test data
     uint256 communityId;
     uint256 secondaryCommunityId;
-    uint256 constant ACTION_ID = 1;
     string constant TITLE = "Test Request";
     string constant CID = "QmTestContentHash";
     string[] tags = ["development", "urgent"];
@@ -121,11 +57,7 @@ contract RequestHubTest is Test {
         ParamController paramController = new ParamController(admin);
         communityRegistry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(communityRegistry));
-        valuableActionRegistry = new ValuableActionRegistryMock();
-        token = new MockERC20();
 
-        requestHub = new RequestHub(address(communityRegistry), address(valuableActionRegistry));
-        
         // Create test community
         communityId = communityRegistry.registerCommunity(
             "Test Community",
@@ -141,37 +73,10 @@ contract RequestHubTest is Test {
             0
         );
 
-        communityRegistry.setModuleAddress(communityId, keccak256("treasuryVault"), treasuryVault);
 
-        // Configure a default valuable action for completion tests
-        Types.ValuableAction memory action = Types.ValuableAction({
-            membershipTokenReward: 1,
-            communityTokenReward: 0,
-            investorSBTReward: 0,
-            category: Types.ActionCategory.ENGAGEMENT_ONE_SHOT,
-            roleTypeId: bytes32(0),
-            positionPoints: 0,
-            verifierPolicy: Types.VerifierPolicy.NONE,
-            metadataSchemaId: bytes32(0),
-            jurorsMin: 1,
-            panelSize: 1,
-            verifyWindow: 1,
-            verifierRewardWeight: 0,
-            slashVerifierBps: 0,
-            cooldownPeriod: 1,
-            maxConcurrent: 1,
-            revocable: false,
-            evidenceTypes: 0,
-            proposalThreshold: 0,
-            proposer: admin,
-            evidenceSpecCID: "",
-            titleTemplate: "",
-            automationRules: new bytes32[](0),
-            activationDelay: 0,
-            deprecationWarning: 0
-        });
-        valuableActionRegistry.setAction(ACTION_ID, action, true);
-        
+        requestHub = new RequestHub(address(communityRegistry), communityId);
+        communityRegistry.setModuleAddress(communityId, keccak256("requestHub"), address(requestHub));
+
         // Grant moderator role
         communityRegistry.grantCommunityRole(communityId, moderator, communityRegistry.MODERATOR_ROLE());
         
@@ -206,11 +111,6 @@ contract RequestHubTest is Test {
         assertEq(request.tags[0], "development");
         assertEq(request.tags[1], "urgent");
         assertEq(request.commentCount, 0);
-        assertEq(request.bountyToken, address(0));
-        assertEq(request.bountyAmount, 0);
-        assertEq(request.linkedValuableAction, 0);
-        assertEq(request.consumed, false);
-        assertEq(request.winner, address(0));
         
         vm.stopPrank();
     }
@@ -218,14 +118,18 @@ contract RequestHubTest is Test {
     function testCreateRequestInvalidCommunity() public {
         vm.startPrank(user1);
         
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Community mismatch"));
         requestHub.createRequest(999, TITLE, CID, tags);
         
         vm.stopPrank();
     }
 
-    function testCreateRequestDifferentCommunityRevertsAfterBinding() public {
+    function testCreateRequestForAnotherCommunityReverts() public {
         vm.startPrank(user1);
+
+        // Before the first request of the hub
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Community mismatch"));
+        requestHub.createRequest(secondaryCommunityId, "Wrong community request", CID, tags);
 
         requestHub.createRequest(communityId, TITLE, CID, tags);
         vm.warp(block.timestamp + 61);
@@ -474,293 +378,6 @@ contract RequestHubTest is Test {
     }
     
     /*//////////////////////////////////////////////////////////////
-                           BOUNTY TESTS
-    //////////////////////////////////////////////////////////////*/
-    
-    function testAddBounty() public {
-        vm.prank(user1);
-        uint256 requestId = requestHub.createRequest(communityId, TITLE, CID, tags);
-        
-        vm.startPrank(user2);
-        token.mint(user2, 1_000 ether);
-        token.approve(address(requestHub), type(uint256).max);
-        
-        vm.expectEmit(true, true, false, true);
-        emit RequestHub.BountyAdded(requestId, communityId, address(token), 1_000, user2);
-        
-        requestHub.addBounty(requestId, address(token), 1_000);
-        
-        RequestHub.Request memory request = requestHub.getRequest(requestId);
-        assertEq(request.bountyAmount, 1_000);
-        assertEq(request.bountyToken, address(token));
-        assertEq(token.balanceOf(treasuryVault), 1_000);
-        assertEq(token.balanceOf(address(requestHub)), 0);
-        
-        vm.stopPrank();
-    }
-    
-    function testAddBountyZeroAmount() public {
-        vm.prank(user1);
-        uint256 requestId = requestHub.createRequest(communityId, TITLE, CID, tags);
-        
-        vm.startPrank(user2);
-        
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Bounty amount must be positive"));
-        requestHub.addBounty(requestId, address(0xBEEF), 0);
-        
-        vm.stopPrank();
-    }
-    
-    function testAddBountyNonexistentRequest() public {
-        vm.startPrank(user1);
-        
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Request does not exist"));
-        requestHub.addBounty(999, address(0xBEEF), 1000);
-        
-        vm.stopPrank();
-    }
-
-    function testAddBountyAfterWinnerApprovedReverts() public {
-        vm.prank(user1);
-        uint256 requestId = requestHub.createRequest(communityId, TITLE, CID, tags);
-
-        vm.startPrank(user1);
-        token.mint(user1, 2_000 ether);
-        token.approve(address(requestHub), type(uint256).max);
-        requestHub.addBounty(requestId, address(token), 1_000);
-        vm.stopPrank();
-
-        vm.prank(moderator);
-        requestHub.setApprovedWinner(requestId, user2);
-
-        vm.prank(user1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Winner already approved"));
-        requestHub.addBounty(requestId, address(token), 500);
-    }
-
-    function testAddBountyTopUpTransfersDelta() public {
-        vm.prank(user1);
-        uint256 requestId = requestHub.createRequest(communityId, TITLE, CID, tags);
-
-        vm.startPrank(user1);
-        token.mint(user1, 2_000 ether);
-        token.approve(address(requestHub), type(uint256).max);
-        requestHub.addBounty(requestId, address(token), 1_000);
-        requestHub.addBounty(requestId, address(token), 1_600);
-        vm.stopPrank();
-
-        RequestHub.Request memory request = requestHub.getRequest(requestId);
-        assertEq(request.bountyAmount, 1_600);
-        assertEq(token.balanceOf(treasuryVault), 1_600);
-        assertEq(token.balanceOf(address(requestHub)), 0);
-    }
-
-    /*//////////////////////////////////////////////////////////////
-                       WINNER & COMPLETION TESTS
-    //////////////////////////////////////////////////////////////*/
-
-    function _createLinkedRequest() internal returns (uint256 requestId) {
-        vm.prank(user1);
-        requestId = requestHub.createRequest(communityId, TITLE, CID, tags);
-        vm.prank(user1);
-        requestHub.linkValuableAction(requestId, ACTION_ID);
-    }
-
-    function testSetApprovedWinnerAuthorized() public {
-        uint256 requestId = _createLinkedRequest();
-
-        vm.prank(moderator);
-        vm.expectEmit(true, true, true, false);
-        emit RequestHub.ApprovedWinnerSet(requestId, user2, moderator);
-        requestHub.setApprovedWinner(requestId, user2);
-
-        assertEq(requestHub.approvedWinner(requestId), user2);
-    }
-
-    function testSetApprovedWinnerUnauthorized() public {
-        uint256 requestId = _createLinkedRequest();
-
-        vm.prank(user2);
-        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user2));
-        requestHub.setApprovedWinner(requestId, user2);
-    }
-
-    function testSetApprovedWinnerCannotClearOrReset() public {
-        uint256 requestId = _createLinkedRequest();
-
-        vm.prank(moderator);
-        requestHub.setApprovedWinner(requestId, user2);
-
-        vm.prank(moderator);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Winner already approved"));
-        requestHub.setApprovedWinner(requestId, user1);
-    }
-
-    function testCompleteEngagementHappyPath() public {
-        uint256 requestId = _createLinkedRequest();
-
-        vm.startPrank(user1);
-        token.mint(user1, 1_000 ether);
-        token.approve(address(requestHub), type(uint256).max);
-        requestHub.addBounty(requestId, address(token), 500);
-        vm.stopPrank();
-
-        vm.prank(moderator);
-        requestHub.setApprovedWinner(requestId, user2);
-
-        vm.prank(treasuryVault);
-        token.approve(address(requestHub), type(uint256).max);
-
-        vm.startPrank(user2);
-        vm.expectEmit(true, true, true, true);
-        emit RequestHub.BountyReady(requestId, communityId, user2, address(token), 500);
-        vm.expectEmit(true, true, false, true);
-        emit RequestHub.OneShotEngagementCompleted(requestId, user2, address(token), 500, 1);
-        uint256 tokenId = requestHub.completeEngagement(requestId, bytes("evidence"));
-        vm.stopPrank();
-
-        assertEq(tokenId, 1);
-        RequestHub.Request memory request = requestHub.getRequest(requestId);
-        assertTrue(request.consumed);
-        assertEq(request.winner, user2);
-        assertEq(token.balanceOf(treasuryVault), 0);
-        assertEq(token.balanceOf(user2), 500);
-        assertEq(token.balanceOf(address(requestHub)), 0);
-    }
-
-    function testCompleteEngagementBountyTransferAtomicity() public {
-        uint256 requestId = _createLinkedRequest();
-
-        vm.startPrank(user1);
-        token.mint(user1, 1_000 ether);
-        token.approve(address(requestHub), type(uint256).max);
-        requestHub.addBounty(requestId, address(token), 500);
-        vm.stopPrank();
-
-        vm.prank(moderator);
-        requestHub.setApprovedWinner(requestId, user2);
-
-        vm.prank(user2);
-        vm.expectRevert();
-        requestHub.completeEngagement(requestId, bytes("evidence"));
-
-        RequestHub.Request memory request = requestHub.getRequest(requestId);
-        assertFalse(request.consumed);
-        assertEq(request.winner, address(0));
-        assertEq(token.balanceOf(treasuryVault), 500);
-        assertEq(token.balanceOf(user2), 0);
-    }
-
-    function testCompleteEngagementRequiresApproval() public {
-        uint256 requestId = _createLinkedRequest();
-
-        vm.prank(user2);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Winner not approved"));
-        requestHub.completeEngagement(requestId, bytes("evidence"));
-    }
-
-    function testCompleteEngagementWrongCaller() public {
-        uint256 requestId = _createLinkedRequest();
-
-        vm.prank(moderator);
-        requestHub.setApprovedWinner(requestId, user2);
-
-        vm.prank(user1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user1));
-        requestHub.completeEngagement(requestId, bytes("evidence"));
-    }
-
-    function testCompleteEngagementCannotRepeat() public {
-        uint256 requestId = _createLinkedRequest();
-        vm.prank(moderator);
-        requestHub.setApprovedWinner(requestId, user2);
-        vm.prank(user2);
-        requestHub.completeEngagement(requestId, bytes("evidence"));
-
-        vm.prank(user2);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Request already consumed"));
-        requestHub.completeEngagement(requestId, bytes("evidence"));
-    }
-
-    function testCompleteEngagementRequiresOneShotCategory() public {
-        // Configure action as non-one-shot before linking to fail fast at link time
-        Types.ValuableAction memory action = valuableActionRegistry.getValuableAction(ACTION_ID);
-        action.category = Types.ActionCategory.CREDENTIAL;
-        valuableActionRegistry.setAction(ACTION_ID, action, true);
-
-        vm.prank(user1);
-        uint256 requestId = requestHub.createRequest(communityId, TITLE, CID, tags);
-
-        vm.prank(user1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Not a one-shot action"));
-        requestHub.linkValuableAction(requestId, ACTION_ID);
-    }
-
-    function testCompleteEngagementRequiresActiveAction() public {
-        // Deactivate action before linking to ensure link fails
-        Types.ValuableAction memory action = valuableActionRegistry.getValuableAction(ACTION_ID);
-        valuableActionRegistry.setAction(ACTION_ID, action, false);
-
-        vm.prank(user1);
-        uint256 requestId = requestHub.createRequest(communityId, TITLE, CID, tags);
-
-        vm.prank(user1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidValuableAction.selector, ACTION_ID));
-        requestHub.linkValuableAction(requestId, ACTION_ID);
-    }
-    
-    /*//////////////////////////////////////////////////////////////
-                        ACTION TYPE LINKING TESTS
-    //////////////////////////////////////////////////////////////*/
-    
-    function testLinkValuableActionAsAuthor() public {
-        vm.prank(user1);
-        uint256 requestId = requestHub.createRequest(communityId, TITLE, CID, tags);
-
-        // Configure action 123 as active one-shot to allow linking
-        Types.ValuableAction memory action = valuableActionRegistry.getValuableAction(ACTION_ID);
-        valuableActionRegistry.setAction(123, action, true);
-
-        vm.startPrank(user1);
-        vm.expectEmit(true, true, true, false);
-        emit RequestHub.ValuableActionLinking(requestId, 123, user1);
-        requestHub.linkValuableAction(requestId, 123);
-        vm.stopPrank();
-
-        RequestHub.Request memory request = requestHub.getRequest(requestId);
-        assertEq(request.linkedValuableAction, 123);
-    }
-    
-    function testLinkValuableActionAsCommunityAdmin() public {
-        vm.prank(user1);
-        uint256 requestId = requestHub.createRequest(communityId, TITLE, CID, tags);
-        
-        // Configure action 456 as active one-shot to allow linking
-        Types.ValuableAction memory action = valuableActionRegistry.getValuableAction(ACTION_ID);
-        valuableActionRegistry.setAction(456, action, true);
-
-        // Admin can link ValuableAction even if not author
-        vm.startPrank(admin);
-        requestHub.linkValuableAction(requestId, 456);
-        vm.stopPrank();
-
-        RequestHub.Request memory request = requestHub.getRequest(requestId);
-        assertEq(request.linkedValuableAction, 456);
-    }
-    
-    function testLinkValuableActionUnauthorized() public {
-        vm.prank(user1);
-        uint256 requestId = requestHub.createRequest(communityId, TITLE, CID, tags);
-        
-        vm.startPrank(user2);
-        
-        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user2));
-        requestHub.linkValuableAction(requestId, 123);
-        
-        vm.stopPrank();
-    }
-    
-    /*//////////////////////////////////////////////////////////////
                            RATE LIMITING TESTS
     //////////////////////////////////////////////////////////////*/
     
@@ -871,5 +488,97 @@ contract RequestHubTest is Test {
     function testGetNonexistentComment() public {
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Comment does not exist"));
         requestHub.getComment(999);
+    }
+}
+
+/// @dev SHI-351: the hub is deployed with the id the registry will assign next, like every module of a community. The
+///      registration comes later, and the registry lists the hub in the same transaction (wizard) or a later one (scripts).
+contract RequestHubDeploymentTest is Test {
+    bytes32 internal constant HUB_KEY = keccak256("requestHub");
+
+    CommunityRegistry internal registry;
+    RequestHub internal hub;
+    address internal deployer = makeAddr("deployer");
+    address internal stranger = makeAddr("stranger");
+    uint256 internal otherId;
+    uint256 internal ownId;
+    string[] internal tags;
+
+    function setUp() public {
+        ParamController params = new ParamController(address(this));
+        registry = new CommunityRegistry(address(params));
+        params.setCommunityRegistry(address(registry));
+        vm.prank(stranger);
+        otherId = registry.registerCommunity("Other", "", "ipfs://other", 0);
+        ownId = registry.nextCommunityId();
+        hub = new RequestHub(address(registry), ownId);
+    }
+
+    function _register(address creator) internal returns (uint256 id) {
+        vm.prank(creator);
+        id = registry.registerCommunity("New", "", "ipfs://new", 0);
+    }
+
+    function _list(address creator, uint256 id, address requestHub) internal {
+        vm.prank(creator);
+        registry.setModuleAddress(id, HUB_KEY, requestHub);
+    }
+
+    function _expectRefused(uint256 id, string memory reason) internal {
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, reason));
+        hub.createRequest(id, "title", "cid", tags);
+    }
+
+    function testAStrangerCannotUseOrMoveTheHubWhileItIsDeployed() public {
+        // Deployed, not registered
+        assertEq(hub.communityId(), ownId);
+        _expectRefused(otherId, "Community mismatch");
+        _expectRefused(ownId, "Community does not exist");
+
+        // Registered, not listed yet
+        assertEq(_register(deployer), ownId);
+        _expectRefused(otherId, "Community mismatch");
+        _expectRefused(ownId, "RequestHub not registered for community");
+
+        // A stranger who lists it in a community of their own gains nothing
+        _list(stranger, otherId, address(hub));
+        _expectRefused(otherId, "Community mismatch");
+        _expectRefused(ownId, "RequestHub not registered for community");
+        assertEq(hub.nextRequestId(), 1, "nothing was created");
+
+        // Listed by its community: it opens
+        _list(deployer, ownId, address(hub));
+        vm.prank(stranger);
+        assertEq(hub.createRequest(ownId, "title", "cid", tags), 1);
+        assertEq(hub.communityId(), ownId);
+        _expectRefused(otherId, "Community mismatch");
+    }
+
+    /// @dev Anyone can register the id first. The deploy stops then: the hub keeps its id and never serves the community
+    ///      the deployer gets.
+    function testTakingTheIdDoesNotChangeTheCommunityOfTheHub() public {
+        assertEq(_register(stranger), ownId);
+        uint256 deployedId = _register(deployer);
+        _list(deployer, deployedId, address(hub));
+
+        assertEq(hub.communityId(), ownId);
+        _expectRefused(deployedId, "Community mismatch");
+        _expectRefused(ownId, "RequestHub not registered for community");
+    }
+
+    function testAReplacedHubTakesNoNewRequestsButKeepsItsDiscussions() public {
+        _register(deployer);
+        _list(deployer, ownId, address(hub));
+        vm.prank(deployer);
+        uint256 requestId = hub.createRequest(ownId, "title", "cid", tags);
+
+        _list(deployer, ownId, address(new RequestHub(address(registry), ownId)));
+
+        _expectRefused(ownId, "RequestHub not registered for community");
+        vm.prank(stranger);
+        assertEq(hub.postComment(requestId, 0, "comment"), 1);
+        vm.prank(deployer);
+        hub.setRequestStatus(requestId, RequestHub.Status.ARCHIVED);
     }
 }

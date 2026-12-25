@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 const COMMUNITY_ID = 1;
 
@@ -10,6 +11,7 @@ const MEMBERSHIP_TOKEN = "0xFf60937906c537685Ad21a67a2A4E8Dbf7A0F9cb";
 const TIMELOCK_CONTROLLER = "0xF140d690BadDf50C3a1006AD587298Eed61ADCfA";
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("🏛️ Governance-Based ValuableAction Creation - Base Sepolia");
   console.log("============================================================");
 
@@ -86,8 +88,6 @@ async function main() {
             evidenceSpecCID: "QmTestEvidenceSpec123...", // Evidence spec CID
             titleTemplate: "Complete Development Task", // Title template
             automationRules: [], // No automation rules
-            activationDelay: 0, // No delay
-            deprecationWarning: 2592000, // 30 days warning
           },
           governanceProposalId,
         ],

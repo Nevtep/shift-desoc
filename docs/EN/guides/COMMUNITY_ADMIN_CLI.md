@@ -7,7 +7,6 @@
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
 - [Commands Reference](#commands-reference)
-- [Usage Examples](#usage-examples)
 - [Multi-Tenant Architecture](#multi-tenant-architecture)
 - [Common Workflows](#common-workflows)
 - [Troubleshooting](#troubleshooting)
@@ -51,14 +50,15 @@ HARDHAT_NETWORK=base_sepolia pnpm verify:addresses
 
 ### 3. Governance Authority
 
-**IMPORTANT**: To set parameters, the deployer must be:
-- **ParamController governance address** (for `set-params` commands), OR
+**IMPORTANT**: The wallet or contract that sends the transaction must be:
+- **The community's timelock** (for `set-params` commands). Once the community has a timelock, ParamController accepts changes only from it, so use a governance proposal. Before that, only the ParamController `systemAdmin` can set them, if it is also an admin of the community, OR
 - **CommunityRegistry DEFAULT_ADMIN_ROLE holder** (for `grant-role` commands)
 
 Verify with:
 ```bash
-# Check ParamController governance
-cast call <PARAM_CONTROLLER_ADDRESS> "governance()(address)" --rpc-url <RPC_URL>
+# Who can set the parameters of the community: its timelock, or the system admin while this returns the zero address
+cast call <COMMUNITY_REGISTRY_ADDRESS> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
+cast call <PARAM_CONTROLLER_ADDRESS> "systemAdmin()(address)" --rpc-url <RPC_URL>
 ```
 
 ---
@@ -206,42 +206,31 @@ pnpm admin:set-params governance <communityId> <debateWindow> <voteWindow> <exec
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 2 86400 259200 86400
 ```
 
-#### 3b. Eligibility Parameters
+#### 3b. Eligibility Parameters (removed)
 
-```bash
-pnpm admin:set-params eligibility <communityId> <minSeniority> <minSBTs> <proposalThresholdWei>
-```
-
-**Arguments:**
-- `minSeniority` - Minimum account age in seconds (0 = no restriction)
-- `minSBTs` - Minimum ValuableActionSBT count required (0 = no restriction)
-- `proposalThresholdWei` - Minimum MembershipTokens to create proposal (in wei)
-
-**Example:**
-```bash
-# No age/SBT restrictions, 100 tokens to propose
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params eligibility 2 0 0 100000000000000000000
-```
+> **Removed (SHI-283):** `minSeniority` and `minSBTs` no longer exist in `ParamController`: nothing ever enforced them and submission is open by design, so `setEligibilityParams` was removed (`contracts/modules/ParamController.sol` has only `setGovernanceParams` for this group). Do not use `pnpm admin:set-params eligibility`. The proposal threshold is a Governor setting changed through a proposal (`ShiftGovernor.setProposalThreshold`), not a ParamController value.
 
 #### 3c. Revenue Policy
 
 ```bash
-pnpm admin:set-params revenue <communityId> <workersBps> <treasuryBps> <investorsBps> <spilloverTarget>
+cast send <paramController> "setRevenuePolicy(uint256,uint16,uint16)" <communityId> <investorShareCapBps> <workShareBps>
 ```
 
-**Arguments:**
-- `workersBps` - Workers share in basis points (2500 = 25%)
-- `treasuryBps` - Treasury share in basis points (2500 = 25%)
-- `investorsBps` - Investors share in basis points (5000 = 50%)
-- `spilloverTarget` - Where excess goes: `0` = workers, `1` = treasury
+Or with the CLI: `pnpm admin:set-params revenue <communityId> <investorShareCapBps> <workShareBps>` (`scripts/manage-communities.ts`). The real function is `ParamController.setRevenuePolicy(communityId, investorShareCapBps, workShareBps)` (`contracts/modules/ParamController.sol:381`). It is a restricted write: after the timelock is registered it goes through a governance proposal.
 
-**Constraint:** Must sum to 10000 (100%)
+**Arguments:**
+- `investorShareCapBps` - Most of each sale that investor cohorts may take together, per sale (general cohorts plus that offer's project cohorts). Default 5000 = 50%. Lowering it never touches existing cohorts; it only limits new rounds.
+- `workShareBps` - What investors do not take is split between the workers' position pool (this share) and the treasury (the rest). Default 5000 = 50/50. With no active positions the work part goes to the treasury.
+
+Investors are paid first, and only from sales in the investment currency. **Constraint:** each value `<= 10000` (reverts `Bps > 100%`).
 
 **Example:**
 ```bash
-# 40% workers, 30% treasury, 30% investors, spillover to workers
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 4000 3000 3000 0
+# Investors may take up to 30% of a sale; the rest is split 60% positions / 40% treasury
+cast send <paramController> "setRevenuePolicy(uint256,uint16,uint16)" 2 3000 6000
 ```
+
+The investor objection window for a new store currency is a separate setting: `setCurrencyObjectionWindow(communityId, seconds)`, 1 to 30 days, default 7 days.
 
 #### 3d. Verifier Parameters (VPT System)
 
@@ -250,16 +239,16 @@ pnpm admin:set-params verifier <communityId> <panelSize> <minApprovals> <maxPane
 ```
 
 **Arguments:**
-- `panelSize` - Number of verifiers selected per claim (3-9 recommended)
-- `minApprovals` - M-of-N minimum approvals needed (e.g., 3 of 5)
-- `maxPanels` - Maximum concurrent verification panels
+- `panelSize` - Stored as `VERIFIER_PANEL_SIZE` but **not consumed by any contract** (panel size comes from each action's `panelSize`)
+- `minApprovals` - Stored as `VERIFIER_MIN` but **not consumed** (quorum comes from the action's `jurorsMin`)
+- `maxPanels` - `MAX_PANELS_PER_EPOCH`: per-epoch cap on verification credits per juror (read by `Engagements`)
 - `useWeighting` - Use VPT amounts as weights: `true` | `false`
 - `maxWeight` - Maximum weight per verifier
-- `cooldown` - Fraud cooldown period in seconds
+- `cooldown` - Stored as `COOLDOWN_AFTER_FRAUD` but **not consumed** by any contract
 
 **Example:**
 ```bash
-# 5 verifiers, need 3 approvals, max 20 panels, weighted, 1 day cooldown
+# panelSize and minApprovals are stored but unused; maxPanels is the per-epoch credit cap
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier 2 5 3 20 true 1000 86400
 ```
 
@@ -302,56 +291,15 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:timelock renounce admin
 
 ## Multi-Tenant Architecture
 
-### What Does NOT Need Per-Community Deployment
+### Shared Contracts
 
-The following contracts are **shared across all communities** (keyed by `communityId`):
+`CommunityRegistry` and `ParamController` keep the data of many communities, keyed by `communityId`.
 
-✅ CommunityRegistry  
-✅ ParamController  
-✅ ShiftGovernor (shared, but each community gets its own governance instance via ID)  
-✅ CountingMultiChoice  
-✅ RequestHub  
-✅ DraftsManager  
-✅ ValuableActionRegistry  
-✅ VerifierPowerToken1155 (ERC1155 with communityId as tokenId)  
-✅ VerifierElection  
-✅ VerifierManager  
-✅ Engagements  
-✅ ValuableActionSBT  
-✅ RevenueRouter  
-✅ TreasuryAdapter  
-✅ Marketplace  
-✅ HousingManager  
-✅ ProjectFactory  
+### Contracts of Each Community
 
-### What DOES Need Per-Community Deployment
+Every other contract belongs to one community: the AccessManager, the Governor and its timelock, the tokens, and the verification, economic, commerce and coordination modules. Most of them fix their `communityId` in the constructor.
 
-❗ **CommunityToken** - Each community gets its own 1:1 USDC-backed stablecoin
-
-**Deployment steps for CommunityToken:**
-
-```solidity
-// Example: Deploy CommunityToken for community ID 2
-const CommunityToken = await ethers.getContractFactory("CommunityToken");
-const communityToken = await CommunityToken.deploy(
-  "0x036CbD53842c5426634e7929541eC2318f3dCF7e", // USDC Base Sepolia
-  2,                                              // communityId
-  "Pioneers Community Token",                     // name
-  "PCT",                                          // symbol
-  treasuryAddress,                                // treasury
-  ethers.parseEther("1000000"),                  // maxSupply
-  paramControllerAddress                          // paramController
-);
-
-// Then set in CommunityRegistry
-await registry.setModuleAddress(
-  2,
-  ethers.keccak256(ethers.toUtf8Bytes("communityToken")),
-  await communityToken.getAddress()
-);
-```
-
-**Note:** The current admin CLI assumes CommunityToken exists in deployments/<network>.json. You must deploy it manually first, then update the JSON or extend the CLI.
+The Manager deploy wizard and the full community deploy script create and connect them. The admin CLI does not: `admin:create` only registers a community.
 
 ---
 
@@ -369,17 +317,17 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:create \
 
 # Output shows: Community ID 2
 
-# Step 2: Deploy CommunityToken for this community (manual script or deployment)
+# Step 2: Deploy the contracts of this community (deploy wizard or full deploy script)
 # [See Multi-Tenant Architecture section above]
 
 # Step 3: Set governance parameters
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 2 86400 259200 86400
 
-# Step 4: Set eligibility rules
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params eligibility 2 0 0 100000000000000000000
+# Step 4: (eligibility rules were removed; nothing to set)
 
 # Step 5: Set revenue policy
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 4000 3000 3000 0
+# Revenue policy: investor cap and work share, see 3c
+HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 5000 5000
 
 # Step 6: Set verifier parameters
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier 2 5 3 20 true 1000 86400
@@ -403,8 +351,8 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:timelock renounce admin
 # Adjust governance timing for faster decisions
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 1 43200 172800 43200
 
-# Update revenue split to favor workers more
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 1 5000 2500 2500 0
+# Update revenue split to favor workers more (investor cap 50%, work share 70%)
+HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 1 5000 7000
 
 # Increase verifier panel size for better security
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier 1 7 5 20 true 1000 86400
@@ -441,18 +389,15 @@ cp deployments/latest.json deployments/base_sepolia.json
 
 ### Error: "NotAuthorized" when setting parameters
 
-**Cause:** Deployer is not ParamController governance address
+**Cause:** The community has a timelock, and only the timelock can set its parameters
 
 **Fix:**
 ```bash
-# Check current governance
-cast call <PARAM_CONTROLLER> "governance()(address)" --rpc-url <RPC_URL>
-
-# Update governance (requires current governance to sign)
-cast send <PARAM_CONTROLLER> "updateGovernance(address)" <NEW_GOV> \
-  --private-key $PRIVATE_KEY \
-  --rpc-url <RPC_URL>
+# The address that can set the parameters
+cast call <COMMUNITY_REGISTRY> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
 ```
+
+Create a governance proposal that calls the ParamController. That authority cannot be moved to another address.
 
 ### Error: "Missing address for X"
 
@@ -465,15 +410,14 @@ cast send <PARAM_CONTROLLER> "updateGovernance(address)" <NEW_GOV> \
 export TIMELOCK_ADDRESS=0x...
 ```
 
-### Error: "Revenue split must sum to 10000 bps"
+### Error: "Bps > 100%"
 
-**Cause:** Revenue parameters don't add up to 100%
+**Cause:** A revenue policy value is above 10000 bps
 
 **Fix:**
 ```bash
-# Ensure workers + treasury + investors = 10000
-# Example: 40% + 30% + 30% = 100%
-pnpm admin:set-params revenue 2 4000 3000 3000 0
+# Ensure investorShareCapBps <= 10000 and workShareBps <= 10000 (100%)
+# Revenue policy: see 3c
 ```
 
 ### Error: "Insufficient funds for gas"
@@ -577,9 +521,9 @@ HARDHAT_NETWORK=base_sepolia pnpm admin
 
 ### Related Documentation
 
-- [Architecture Overview](./EN/Architecture.md)
-- [Whitepaper](./EN/Whitepaper.md)
-- [Contract Documentation](./EN/contracts/)
+- [Architecture Overview](../Architecture.md)
+- [Whitepaper](../Whitepaper.md)
+- [Contract Documentation](../contracts/)
 - [Deployment Guide](../README.md)
 
 ### Common Scripts

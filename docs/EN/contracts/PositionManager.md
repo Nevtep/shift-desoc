@@ -6,8 +6,8 @@ The PositionManager contract manages position definitions, applications, assignm
 
 The PositionManager serves as the **position lifecycle coordinator** that:
 
-- Allows governance/moderators to define position types with point values
-- Enables community members to apply for positions
+- Lets governance (through the AccessManager) define position types with point values
+- Lets any wallet apply for a position, and lets applicants withdraw while pending; governance approves or rejects
 - Coordinates position assignments with revenue participation registration
 - Manages position closure with three possible outcomes (SUCCESS, NEUTRAL, NEGATIVE)
 - Mints ROLE Engagement SBTs for successfully completed positions
@@ -23,7 +23,6 @@ Position types define available roles within a community:
 ```solidity
 struct PositionType {
     bytes32 roleTypeId;     // Unique identifier for this role type
-    uint256 communityId;    // Community scope
     uint32 points;          // Contribution points (affects revenue share)
     bool active;            // Whether new applications accepted
 }
@@ -32,7 +31,8 @@ struct PositionType {
 **Key Properties**:
 - Points determine relative weight in revenue distribution
 - Role type IDs are unique identifiers (hash of role name)
-- Governance or moderators control activation status
+- Community scope is the contract's immutable `communityId`
+- Governance controls activation status by calling `definePositionType` again with the same id (it overwrites)
 
 ### Position Application
 
@@ -42,12 +42,13 @@ Applications track the assignment workflow:
 struct PositionApplication {
     address applicant;          // Person requesting position
     bytes32 roleTypeId;         // Which position type
-    uint256 communityId;        // Community scope
     bytes evidence;             // Supporting documentation
-    uint8 status;               // 1=pending, 2=approved
+    uint8 status;               // 1=pending, 2=approved, 3=rejected, 4=withdrawn
     uint256 positionTokenId;    // POSITION SBT (after approval)
 }
 ```
+
+Position approval is separate from credential approval: a credential course verifier has no power over positions, and positions have no pending-application de-duplication (a wallet can hold several pending applications).
 
 ### Close Outcomes
 
@@ -71,33 +72,21 @@ enum CloseOutcome {
 
 ### Position Type Management
 
-#### `definePositionType(bytes32 roleTypeId, uint256 communityId, uint32 points, bool active)`
+#### `definePositionType(bytes32 roleTypeId, uint32 points, bool active, uint256 membershipGrant)`
 
-**Purpose**: Create a new position type for the community.
+**Purpose**: Create (or overwrite) a position type for the community.
 
-**Access**: Governance or moderators only.
+**Access**: Restricted (AccessManager `ADMIN`, i.e. governance).
 
-```solidity
-function definePositionType(
-    bytes32 roleTypeId, 
-    uint256 communityId, 
-    uint32 points, 
-    bool active
-) external onlyGovOrModerator {
-    if (roleTypeId == bytes32(0)) revert Errors.InvalidInput("Missing roleTypeId");
-    if (communityId == 0) revert Errors.InvalidInput("Invalid communityId");
-    if (points == 0) revert Errors.InvalidInput("Points cannot be zero");
+**Validations**: `roleTypeId` is not empty; `points` is not zero. Emits `PositionTypeDefined(roleTypeId, communityId, points, active)`.
 
-    positionTypes[roleTypeId] = PositionType({
-        roleTypeId: roleTypeId,
-        communityId: communityId,
-        points: points,
-        active: active
-    });
+**Membership grant**: `membershipGrant` is how many MembershipTokens the holder receives when a position of this type is assigned (`0` = none), in units with 18 decimals: `10e18` is 10 tokens, the same as an action with a reward of `10`. The points set the position's share of revenue; the grant sets its voting weight. The two are independent. Redefining a type replaces the grant.
 
-    emit PositionTypeDefined(roleTypeId, communityId, points, active);
-}
-```
+**On assignment**: `approveApplication` and `appoint` mint the grant to the holder through the MembershipToken. A mint the token refuses (holdings cap, supply cap) never blocks the assignment: the position is still issued and the event `PositionMembershipSkipped` records it. A successful mint emits `PositionMembershipGranted`. Closing a position takes nothing back. The PositionManager holds `MEMBERSHIP_TOKEN_MINTER_ROLE` for this.
+
+### Holder cap
+
+`setPositionTypeCap(roleTypeId, cap)` (restricted, AccessManager `ADMIN`) limits how many open positions of a type may exist; `0` means no limit, and lowering it closes none. While a type is full, `applyForPosition`, `approveApplication` and `appoint` revert with `Position type full`. Applications filed before it filled stay pending: they can be approved once a position closes, rejected or withdrawn.
 
 ### Application Flow
 
@@ -107,70 +96,29 @@ function definePositionType(
 
 **Returns**: `appId` - Application identifier
 
-```solidity
-function applyForPosition(bytes32 roleTypeId, bytes calldata evidence) 
-    external returns (uint256 appId) 
-{
-    PositionType memory positionType = positionTypes[roleTypeId];
-    if (positionType.roleTypeId == bytes32(0)) 
-        revert Errors.InvalidInput("Unknown roleTypeId");
-    if (!positionType.active) 
-        revert Errors.InvalidInput("Position type inactive");
-
-    appId = nextAppId++;
-    applications[appId] = PositionApplication({
-        applicant: msg.sender,
-        roleTypeId: roleTypeId,
-        communityId: positionType.communityId,
-        evidence: evidence,
-        status: STATUS_PENDING,
-        positionTokenId: 0
-    });
-
-    emit PositionApplied(appId, msg.sender, roleTypeId, positionType.communityId);
-}
-```
+**Access**: Open to any wallet. The position type must exist, be active and not be full (see `setPositionTypeCap`). Emits `PositionApplied(appId, applicant, roleTypeId, communityId)`.
 
 #### `approveApplication(uint256 appId, bytes calldata metadata)`
 
-**Purpose**: Approve application, mint POSITION SBT, and register for revenue.
+**Purpose**: Approve application, mint the POSITION SBT, and register it with the RevenueRouter.
 
 **Returns**: `positionTokenId` - Minted POSITION SBT token ID
 
-**Access**: Governance or moderators only.
+**Access**: Restricted (AccessManager `ADMIN`, i.e. governance). Not available to credential course verifiers.
 
-```solidity
-function approveApplication(uint256 appId, bytes calldata metadata)
-    external onlyGovOrModerator returns (uint256 positionTokenId)
-{
-    PositionApplication storage application = applications[appId];
-    if (application.status != STATUS_PENDING) 
-        revert Errors.InvalidInput("Application not pending");
-    
-    PositionType memory positionType = positionTypes[application.roleTypeId];
-    if (!positionType.active) 
-        revert Errors.InvalidInput("Position type inactive");
+**Process**: the application must be pending and its position type must exist, be active and not be full; `valuableActionRegistry.issuePosition(applicant, roleTypeId, points, metadata)` mints the token; `revenueRouter.registerPosition(positionTokenId)` is called (the RevenueRouter must be set or the call reverts); status becomes approved; emits `PositionAssigned`.
 
-    // Issue POSITION SBT via ValuableActionRegistry
-    positionTokenId = valuableActionRegistry.issuePosition(
-        positionType.communityId,
-        application.applicant,
-        application.roleTypeId,
-        positionType.points,
-        metadata
-    );
+#### `rejectApplication(uint256 appId, bytes calldata reason)`
 
-    // Register with RevenueRouter for revenue participation
-    if (address(revenueRouter) == address(0)) 
-        revert Errors.InvalidInput("RevenueRouter not set");
-    revenueRouter.registerPosition(positionTokenId);
+**Purpose**: Reject a pending application (status 3). Emits `PositionRejected(appId, applicant, roleTypeId, reason)`.
 
-    application.status = STATUS_APPROVED;
-    application.positionTokenId = positionTokenId;
+**Access**: Restricted, same gate as `approveApplication` (`ADMIN`).
 
-    emit PositionAssigned(appId, application.applicant, positionTokenId);
-}
-```
+#### `withdrawApplication(uint256 appId)`
+
+**Purpose**: The applicant withdraws their own pending application (status 4). Emits `PositionWithdrawn(appId, applicant, roleTypeId)`.
+
+**Access**: Applicant only, only while pending.
 
 ### Position Closure
 
@@ -180,48 +128,9 @@ function approveApplication(uint256 appId, bytes calldata metadata)
 
 **Returns**: `roleTokenId` - Minted ROLE SBT token ID (only for SUCCESS outcome)
 
-**Access**: Governance or moderators only.
+**Access**: Restricted (AccessManager `ADMIN`, i.e. governance).
 
-```solidity
-function closePosition(
-    uint256 positionTokenId, 
-    CloseOutcome outcome, 
-    bytes calldata evidenceOrMetadata
-) external onlyGovOrModerator returns (uint256 roleTokenId) {
-    
-    // Validate position token
-    IValuableActionSBT.TokenData memory data = valuableActionSBT.getTokenData(positionTokenId);
-    if (data.kind != IValuableActionSBT.TokenKind.POSITION) 
-        revert Errors.InvalidInput("Not a position token");
-    if (data.endedAt != 0) 
-        revert Errors.InvalidInput("Position already closed");
-
-    address holder = IERC721(address(valuableActionSBT)).ownerOf(positionTokenId);
-    uint64 endedAt = uint64(block.timestamp);
-
-    // Close the position token
-    valuableActionRegistry.closePositionToken(data.communityId, positionTokenId, uint8(outcome));
-
-    // Unregister from revenue participation
-    revenueRouter.unregisterPosition(positionTokenId);
-
-    // Only SUCCESS mints a ROLE Engagement SBT
-    if (outcome == CloseOutcome.SUCCESS) {
-        roleTokenId = valuableActionRegistry.issueRoleFromPosition(
-            data.communityId,
-            holder,
-            data.roleTypeId,
-            data.points,
-            data.issuedAt,
-            endedAt,
-            uint8(outcome),
-            evidenceOrMetadata
-        );
-    }
-
-    emit PositionClosed(positionTokenId, holder, outcome, endedAt, roleTokenId);
-}
-```
+**Process**: the token must be a POSITION token that is not yet closed; the registry closes it (`closePositionToken`); `revenueRouter.unregisterPosition(positionTokenId)` ends revenue participation (the RevenueRouter must be set); only on `SUCCESS` does the registry issue a ROLE SBT (`issueRoleFromPosition`). Emits `PositionClosed`.
 
 ## 🛡️ Security Features
 
@@ -229,12 +138,15 @@ function closePosition(
 
 | Function | Access |
 |----------|--------|
-| `definePositionType` | Governance or moderators |
-| `applyForPosition` | Any community member |
-| `approveApplication` | Governance or moderators |
-| `closePosition` | Governance or moderators |
-| `setModerator` | Governance only |
-| `setRevenueRouter` | Governance only |
+| `definePositionType` | AccessManager `ADMIN` (governance) |
+| `applyForPosition` | Any wallet |
+| `approveApplication` | AccessManager `ADMIN` |
+| `rejectApplication` | AccessManager `ADMIN` |
+| `withdrawApplication` | The applicant, while pending |
+| `closePosition` | AccessManager `ADMIN` |
+| `setRevenueRouter` | AccessManager `ADMIN` |
+
+There is no moderator list and no `updateGovernance` here; authority comes from the AccessManager. A position exists only after governance calls `approveApplication`.
 
 ### Position Lifecycle Integrity
 
@@ -266,16 +178,17 @@ function closePosition(
 
 - Registers positions for revenue participation
 - Unregisters positions on closure
-- Distributes worker minimum pool to active positions by points
+- Accounts revenue to active positions pro rata to their points (pull-based claims; see RevenueRouter)
 
 ## 📊 Events
 
 ```solidity
 event PositionTypeDefined(
     bytes32 indexed roleTypeId, 
-    uint256 indexed communityId, 
+    uint256 indexed communityId,
     uint32 points, 
-    bool active
+    bool active,
+    uint256 membershipGrant
 );
 
 event PositionApplied(
@@ -300,6 +213,8 @@ event PositionClosed(
 );
 
 event RevenueRouterUpdated(address indexed router);
+event PositionRejected(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId, bytes reason);
+event PositionWithdrawn(uint256 indexed appId, address indexed applicant, bytes32 indexed roleTypeId);
 ```
 
 ## 📈 Economic Model
@@ -307,9 +222,11 @@ event RevenueRouterUpdated(address indexed router);
 ### Revenue Participation
 
 While a position is active:
-1. Position holder receives share of worker minimum pool
-2. Share calculated by `position.points / totalActivePositionPoints`
-3. Distribution happens through RevenueRouter waterfall
+1. The position's points are registered in the RevenueRouter
+2. Revenue allocated to positions is shared pro rata, `position.points / totalActivePositionPoints`
+3. Holders claim their accounted amount from the RevenueRouter (pull-based accounting, not automatic push distribution)
+
+Amounts depend on the community's revenue; nothing here guarantees any payout.
 
 ### Points System
 
@@ -322,7 +239,7 @@ While a position is active:
 ```
 Active Position:
   - POSITION SBT (non-transferable credential)
-  - Revenue participation (ongoing income)
+  - Revenue participation (pro rata to points, claimed from the RevenueRouter)
   - Community responsibilities
 
 After SUCCESS Closure:
@@ -335,9 +252,7 @@ After SUCCESS Closure:
 
 ### Admin Functions
 
-- `setModerator(address account, bool status)` — Grant/revoke moderator role
-- `updateGovernance(address newGovernance)` — Transfer governance control
-- `setRevenueRouter(address router)` — Configure revenue integration
+- `setRevenueRouter(address router)` — Configure revenue integration (restricted, reverts on zero address)
 
 ### Querying
 

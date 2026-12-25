@@ -2,335 +2,113 @@
 
 ## 🎯 Purpose & Role
 
-The **ValuableActionSBT** (formerly WorkerSBT) contract manages worker reputation through non-transferable NFTs that permanently record work contributions and achievements. It implements a WorkerPoints system with time-based decay to encourage ongoing participation while providing soulbound credentials that enhance governance rights and community standing.
+The **ValuableActionSBT** is the community's single typed, soulbound ERC-721 record of contributions. One instance serves one community (`communityId` is an immutable set at deployment). It stores five kinds of tokens in one contract: `WORK`, `ROLE`, `CREDENTIAL`, `POSITION` and `INVESTMENT`. It is a record, not a points ledger: there is no WorkerPoints balance, no time-based decay and no achievement system in this contract.
+
+Tokens are never minted directly by users. ValuableActionRegistry is the issuing gateway: Engagements, CredentialManager, PositionManager and the investment modules call the registry, and the registry calls the SBT.
 
 ## 🏗️ Core Architecture
 
-### Soulbound Token Implementation
-
-**Non-Transferable NFTs**: ValuableActionSBTs are permanently bound to the worker's address.
+### Token Data
 
 ```solidity
-contract ValuableActionSBT is ERC721URIStorage, AccessControl {
-    // Soulbound: all transfer functions revert
-    function _update(address to, uint256 tokenId, address auth) internal override returns (address) {
-        if (to != address(0) && _ownerOf(tokenId) != address(0)) {
-            revert Soulbound(); // Prevent transfers
-        }
-        return super._update(to, tokenId, auth);
-    }
+enum TokenKind { WORK, ROLE, CREDENTIAL, POSITION, INVESTMENT }
 
-    function approve(address, uint256) public pure override {
-        revert Soulbound();
-    }
-
-    function setApprovalForAll(address, bool) public pure override {
-        revert Soulbound();
-    }
+struct TokenData {
+    TokenKind kind;
+    uint256 communityId;
+    bytes32 actionTypeId;   // WORK/CREDENTIAL: the action or credential type; ROLE: 0
+    bytes32 roleTypeId;     // ROLE/POSITION: the role or position type
+    uint256 cohortId;       // INVESTMENT: the cohort
+    uint32 points;          // POSITION/ROLE: points used for revenue routing and history
+    uint128 weight;         // INVESTMENT: weight used for the cohort revenue share
+    uint64 issuedAt;
+    uint64 endedAt;         // 0 while active; set on close/revocation
+    uint64 expiry;          // reserved, always 0 today
+    uint8 closeOutcome;     // positions/roles: 0 success, 1 neutral, 2 negative
+    address verifier;       // set only on ROLE tokens minted from a closed position (the minting caller)
 }
 ```
 
-### WorkerPoints System
-
-**Key Mappings**:
-
-```solidity
-mapping(address => uint256) public workerPoints;              // Current points balance
-mapping(address => uint256) public lifetimeWorkerPoints;      // Historical total earned
-mapping(address => uint256) public lastWorkerPointsUpdate;    // Last activity timestamp
-mapping(address => mapping(uint256 => bool)) public achievements; // Achievement unlocks
-```
-
-**Decay Parameters**:
-
-```solidity
-uint256 public constant DECAY_PERIOD = 7 days;               // Weekly decay cycle
-uint256 public constant DEFAULT_DECAY_RATE = 950;            // 95% retention per period
-uint256 public workerPointsDecayRate = DEFAULT_DECAY_RATE;   // Governance adjustable
-```
-
-## ⚙️ Key Functions & Logic
-
-### Minting and Point Award
-
-```solidity
-function mintAndAwardPoints(address worker, uint256 points, string calldata metadataURI)
-    external onlyRole(MANAGER_ROLE) {
-    uint256 tokenId = workerToTokenId[worker];
-
-    // Mint new SBT if worker doesn't have one
-    if (tokenId == 0) {
-        tokenId = nextTokenId++;
-        _safeMint(worker, tokenId);
-        _setTokenURI(tokenId, metadataURI);
-        workerToTokenId[worker] = tokenId;
-        tokenIdToWorker[tokenId] = worker;
-    }
-
-    // Award points (applies decay first, then adds new points)
-    _awardWorkerPoints(worker, points);
-}
-```
-
-**Process**:
-
-1. **Check existing SBT**: One SBT per worker maximum
-2. **Mint if needed**: Create new soulbound token with metadata
-3. **Apply decay**: Update existing points with time decay
-4. **Add new points**: Update current and lifetime totals
-5. **Check achievements**: Automatically unlock milestones
-
-**Integration**: Called by Engagements contract after successful work verification.
-
-### Time-Based Decay System
-
-```solidity
-function getCurrentWorkerPoints(address worker) public view returns (uint256) {
-    uint256 lastUpdate = lastWorkerPointsUpdate[worker];
-    if (lastUpdate == 0) return 0;
-
-    uint256 timePassed = block.timestamp - lastUpdate;
-    if (timePassed < DECAY_PERIOD) return workerPoints[worker];
-
-    // Calculate exponential decay over periods
-    uint256 decayPeriods = timePassed / DECAY_PERIOD;
-    uint256 currentPoints = workerPoints[worker];
-
-    for (uint256 i = 0; i < decayPeriods && currentPoints > 0; i++) {
-        currentPoints = (currentPoints * workerPointsDecayRate) / 1000;
-    }
-
-    return currentPoints;
-}
-```
-
-**Decay Mechanics**:
-
-- **Weekly periods**: Points decay every 7 days of inactivity
-- **95% retention**: Default 5% loss per period (governance adjustable)
-- **Exponential compound**: Multiple periods multiply the effect
-- **Prevents camping**: Only active workers maintain high points
-
-### Achievement System
-
-```solidity
-struct Achievement {
-    string name;
-    string description;
-    uint256 workerPointsRequired;  // Lifetime points threshold
-    string metadataURI;            // IPFS badge metadata
-    bool active;                   // Can be earned
-}
-
-function checkAchievements(address worker) external {
-    uint256 currentPoints = getCurrentWorkerPoints(worker);
-
-    for (uint256 i = 1; i < nextAchievementId; i++) {
-        Achievement storage achievement = achievementDefinitions[i];
-        if (!achievements[worker][i] &&
-            currentPoints >= achievement.workerPointsRequired &&
-            achievement.active) {
-
-            achievements[worker][i] = true;
-            achievementCount[worker]++;
-            emit AchievementUnlocked(worker, i, achievement.name);
-        }
-    }
-}
-```
-
-**Default Achievements** (initialized in constructor):
-
-1. **"First Steps"** (1 point) - Welcome to the community
-2. **"Getting Started"** (10 points) - Regular participation
-3. **"Community Member"** (100 points) - Established contributor
-4. **"Dedicated Worker"** (500 points) - Significant contributions
-5. **"Expert Contributor"** (1000 points) - Community expertise
-
-### Access Control & Roles
-
-```solidity
-bytes32 public constant MANAGER_ROLE = keccak256("MANAGER_ROLE");      // Engagements contract
-bytes32 public constant GOVERNANCE_ROLE = keccak256("GOVERNANCE_ROLE"); // Community governance
-
-constructor(address initialOwner, address manager, address governance) {
-    _grantRole(DEFAULT_ADMIN_ROLE, initialOwner);
-    _grantRole(MANAGER_ROLE, manager);           // Engagements can mint SBTs
-    _grantRole(GOVERNANCE_ROLE, governance);     // Community can revoke SBTs
-}
-```
-
-**Integration Points**:
-
-- **Engagements Contract**: Can mint SBTs and award WorkerPoints after verification
-- **Governance**: Can revoke SBTs, adjust decay rates, add achievements
-- **Other Contracts**: Can query WorkerPoints for enhanced permissions
-
-## 🛡️ Security Features
+`getTokenData(tokenId)` returns the struct; the raw metadata bytes passed at mint time are stored separately, and `tokenURI` can be updated with `updateTokenURI`.
 
 ### Soulbound Enforcement
 
 ```solidity
-// Override _update to prevent transfers
 function _update(address to, uint256 tokenId, address auth) internal override returns (address) {
-    if (to != address(0) && _ownerOf(tokenId) != address(0)) {
-        revert Soulbound(); // Prevent transfers between accounts
-    }
+    address from = _ownerOf(tokenId);
+    if (from != address(0) && to != address(0)) revert Soulbound(); // only mint and burn paths are allowed
     return super._update(to, tokenId, auth);
 }
-
-// Prevent approvals (soulbound tokens cannot be approved)
-function approve(address, uint256) public pure override { revert Soulbound(); }
-function setApprovalForAll(address, bool) public pure override { revert Soulbound(); }
+// approve() and setApprovalForAll() always revert with Soulbound()
 ```
 
-### Governance Revocation
+## ⚙️ Key Functions & Logic
 
-```solidity
-function revokeSBT(address worker, string calldata reason) external onlyRole(GOVERNANCE_ROLE) {
-    uint256 tokenId = workerToTokenId[worker];
-    require(tokenId != 0, "Worker has no SBT");
+All state-changing functions are `restricted` through the community AccessManager. The role `VALUABLE_ACTION_SBT_MANAGER_ROLE` (see `apps/web/lib/deploy/access-matrix.json`) is granted to ValuableActionRegistry (minting and position closing), Engagements and CredentialManager (`setEndedAt` on revocation), PositionManager and InvestmentCohortManager.
 
-    // Reset worker data (except lifetime points for history)
-    delete workerToTokenId[worker];
-    delete tokenIdToWorker[tokenId];
-    delete workerPoints[worker];
-    delete lastWorkerPointsUpdate[worker];
+| Function | Purpose |
+|----------|---------|
+| `mintEngagement(to, subtype, actionTypeId, metadata)` | Mint a WORK, ROLE or CREDENTIAL token (kind mapped from the engagement subtype) |
+| `mintPosition(to, positionTypeId, points, metadata)` | Mint a POSITION token |
+| `mintRoleFromPosition(to, roleTypeId, points, issuedAt, endedAt, closeOutcome, metadata)` | Mint the ROLE record derived from a closed position |
+| `mintInvestment(to, cohortId, weight, metadata)` | Mint an INVESTMENT token (minted when the investment is made; uses a plain mint so a reverting contract investor cannot block it). A full refund of a failed round marks it ended (`setEndedAt`) |
+| `setEndedAt(tokenId, endedAt)` | Stamp the end time (credential revocation) |
+| `closePositionToken(tokenId, outcome)` | Close a POSITION token with an outcome |
+| `updateTokenURI(tokenId, newURI)` | Update the metadata URI |
 
-    _burn(tokenId); // Burn the soulbound token
-    emit TokenRevoked(worker, tokenId, reason);
-}
-```
+Every mint emits `TokenIssued(tokenId, kind, communityId, subject)`. Zero address recipients and empty type ids revert.
 
-### Input Validation
+## 🧩 Add-ons
 
-- **Zero address checks**: Prevent invalid addresses
-- **Points validation**: Ensure positive point awards
-- **Decay rate limits**: 50%-99% retention range (governance controlled)
-- **Achievement verification**: Proper threshold checks before unlocking
+A community can register its own contracts to be told when an SBT is issued or ended, without changing the protocol. The connector is `SBTAddons`, part of this contract because every SBT of the community is issued here.
 
-## � Frontend Integration
+| Function | Who | Purpose |
+|----------|-----|---------|
+| `addAddon(addon)` | AccessManager `ADMIN_ROLE` (the admin while staging, the timelock after the handoff) | Register a contract that declares `IShiftAddon` through ERC-165; at most `MAX_ADDONS` (4) |
+| `removeAddon(addon)` | Same | Stop telling it |
+| `addons()` | Anyone | List the registered add-ons |
 
-### Essential Getters
+An add-on implements `IShiftAddon`:
 
-```solidity
-// Worker SBT status
-function hasSBT(address worker) external view returns (bool)
-function getTokenId(address worker) external view returns (uint256)
-function getWorker(uint256 tokenId) external view returns (address)
+- `onTokenIssued(tokenId, subject)`: after an SBT of any kind was issued.
+- `onTokenEnded(tokenId, subject)`: an SBT without an end date gets one (credential revoked, position closed, investment fully refunded).
 
-// WorkerPoints and reputation
-function getCurrentWorkerPoints(address worker) public view returns (uint256)
-function getWorkerStats(address worker) external view returns (
-    bool hasToken, uint256 tokenId, uint256 currentPoints,
-    uint256 lifetimePoints, uint256 achievementsUnlocked
-)
+One action can give two notices: closing a position with a successful outcome ends the position and issues a role record that is already ended. An add-on that rewards issuance must check the kind and `endedAt`, or it pays for both. If an end date is ever cleared and set again, the SBT ends twice; no module does this today.
 
-// Achievement system
-function hasAchievement(address worker, uint256 achievementId) external view returns (bool)
-function checkAchievements(address worker) external // Anyone can trigger checks
-```
+The notice carries only the token id and its holder; the add-on reads the rest from `getTokenData`. It cannot tell from inside the notice which engagement the SBT came from (`Engagements.engagementSbtId` is written right after), nor tell a reviewer credit from ordinary work submitted for the same action. An add-on must check that the caller is the community's ValuableActionSBT.
 
-### Event Tracking
+**A failing add-on does not stop an SBT.** Each notice gets at most `ADDON_GAS` (200,000). If the add-on reverts, runs out of gas or no longer has code, the SBT is issued or ended anyway and `AddonCallFailed(addon, tokenId, notice)` is emitted; the notice is not sent again. The Manager lists the latest 50 failed notices in the community settings, and the indexer pages through all of them (`/communities/:communityId/addon-failures`), so the community can repair it with the add-on's own functions. A transaction sent without the gas the add-ons are entitled to reverts with `NotEnoughGasForAddons`, so a caller cannot make an add-on miss a notice by sending little gas.
 
-```solidity
-event WorkerPointsAwarded(address indexed worker, uint256 amount, uint256 newTotal);
-event AchievementUnlocked(address indexed worker, uint256 indexed achievementId, string name);
-event TokenRevoked(address indexed worker, uint256 indexed tokenId, string reason);
-event WorkerPointsDecayUpdated(uint256 oldDecayRate, uint256 newDecayRate);
-```
+The limit is one transaction that ends many SBTs: withdrawing from a failed round ends every investment the investor holds in it. With four add-ons that burn all their gas, 19 investments fit under the 2^24 gas cap of EIP-7825 and 20 do not. Nothing is lost: removing the failing add-ons lets the withdrawal pass.
 
-### Configuration Parameters
+During a notice only `getTokenData` is reliable: the module that issued or ended the SBT may not have finished updating its own records. An add-on cannot issue or end another SBT from inside a notice, because the gas it gets is not enough; it must do it in a separate transaction.
 
-```solidity
-// Time-based decay (governance adjustable)
-uint256 public constant DECAY_PERIOD = 7 days;           // Weekly decay cycle
-uint256 public workerPointsDecayRate = 950;              // 95% retention per period
+**An add-on has no permission in the core by being registered.** If it needs to call a core contract, governance grants it a role in the AccessManager like any other caller. Review its code before adding it: it runs inside the community's transactions.
 
-// System constraints
-uint256 public constant MAX_DECAY_RATE = 990;            // 99% max retention
-uint256 public constant MIN_DECAY_RATE = 500;            // 50% min retention
-```
+## 🛡️ Security Features
 
-## � Usage Examples
+- **Soulbound**: no transfers or approvals, ever.
+- **Single issuance gateway**: only the registry (through the AccessManager role) can mint tokens, and the registry's `issuancePaused` switch stops registry-gated issuance, including verified engagements.
+- **Revocation is closure**: revoking a credential sets `endedAt`; the token is kept as history and consumers read `endedAt` to know it no longer counts. Governance does not delete tokens.
+- **No power in the SBT**: membership of the community is the Community Member credential (CredentialManager), which carries no voting power by itself. Governance weight comes from MembershipToken, not from SBTs. An INVESTMENT SBT does not mint membership tokens by default.
 
-### SBT Minting (Engagements Integration)
+## 🔗 Integration Points
 
-```solidity
-// Engagements contract awards points after successful verification
-ValuableActionSBT(sbtContract).mintAndAwardPoints(
-    worker,
-    250,                        // WorkerPoints earned
-    "ipfs://QmEngagementEvidence..." // Engagement metadata URI
-);
-```
+- **ValuableActionRegistry**: sole issuer; see its doc for the issue functions.
+- **Engagements**: approved engagements and verification credits become WORK tokens (CREDENTIAL for a CREDENTIAL-category action) via the registry.
+- **CredentialManager**: CREDENTIAL tokens; revocation calls `setEndedAt`.
+- **PositionManager**: POSITION tokens and the ROLE record on successful closure.
+- **RevenueRouter**: reads POSITION token points and the community of the token for revenue accounting.
+- **Investment cohorts**: INVESTMENT tokens carry `cohortId` and `weight`.
 
-### Governance Parameter Updates
+## 📈 Reputation Reading
 
-```solidity
-// Community votes to adjust decay rate for more retention
-WorkerSBT(workerSBT).setWorkerPointsDecayRate(975); // 97.5% retention (was 95%)
+Cross-community reputation is readable today because every community's SBT is public on-chain: a wallet's tokens in each community can be read from the events and `getTokenData`.
 
-// Add new community-specific achievement
-WorkerSBT(workerSBT).addAchievement(
-    "Code Reviewer",
-    "Verified 50+ code contributions",
-    500,                        // 500 points required
-    "ipfs://QmCodeBadge..."    // Achievement badge metadata
-);
-```
+> **Cross-community profile:** the indexer and the Manager aggregate a wallet's SBT, WORK and verifier reputation across communities (`GET /wallets/:address/reputation`, `/profile/[address]`). It is a read model, not a protocol change.
 
-### Integration Queries
-
-```solidity
-// Check worker reputation for enhanced permissions
-uint256 points = workerSBT.getCurrentWorkerPoints(worker);
-bool canModerate = points >= 100; // Minimum threshold for moderation
-
-// Verify achievement for special privileges
-bool isExpert = workerSBT.hasAchievement(worker, EXPERT_CONTRIBUTOR_ID);
-if (isExpert) {
-    // Grant enhanced verification privileges
-}
-
-// Get comprehensive worker profile
-(bool hasToken, uint256 tokenId, uint256 currentPoints,
- uint256 lifetimePoints, uint256 achievements) = workerSBT.getWorkerStats(worker);
-```
-
-### SBT Revocation (Governance)
-
-```solidity
-// Community governance can revoke SBTs for violations
-WorkerSBT(workerSBT).revokeSBT(
-    violatingWorker,
-    "Repeated submission of false evidence"
-);
-```
-
-## � Economic Mechanics
-
-### Point Decay Model
-
-```
-Current Points = Previous Points × (Decay Rate / 1000) ^ (Weeks Passed)
-
-Example with 95% retention:
-- Week 1: 1000 points
-- Week 2: 950 points (5% decay)
-- Week 4: 902 points (cumulative decay)
-- Week 8: 815 points (exponential effect)
-```
-
-### Incentive Alignment
-
-- **Fresh Work**: New points counteract decay, rewarding activity
-- **Quality Focus**: ValuableAction weights determine point amounts
-- **Milestone Progress**: Achievements provide permanent recognition
-- **Community Trust**: Soulbound nature ensures authentic reputation
-
-**Production Ready**: WorkerSBT provides robust soulbound reputation tracking with time-based decay and achievement systems, ready for production deployment with comprehensive governance controls.
+> **Planned ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** cumulative engagement-worker reputation per community (WORK points) is specified but not implemented; today WORK tokens carry `points = 0`.
 
 ---
 
-_This documentation reflects the actual production-ready implementation of soulbound worker credentials with decay mechanics and achievement unlocking._
+ValuableActionSBT is a minimal, auditable ledger: typed, soulbound, closable and issued only through the registry.

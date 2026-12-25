@@ -10,8 +10,6 @@ RequestHub is the **decentralized discussion entry point** for community coordin
 - Request lifecycle management (OPEN_DEBATE → FROZEN → ARCHIVED)
 - Moderation system with role-based access control
 - Rate limiting and spam prevention mechanisms
-- Bounty system for incentivizing work
-- ValuableAction integration for work verification workflows
 
 ## 🏗️ Core Architecture
 
@@ -29,8 +27,6 @@ struct Request {
     uint64 lastActivity;      // Last comment time (activity tracking)
     string[] tags;            // Categorization for discovery
     uint256 commentCount;     // Discussion activity metrics
-    uint256 bountyAmount;     // Optional financial incentive
-    uint256 linkedValuableAction; // Work verification integration (0 if none)
 }
 
 /// Comment structure supporting threaded discussions
@@ -50,9 +46,14 @@ struct Comment {
 
 ```solidity
 mapping(uint256 => Request) public requests;              // All requests by ID
-mapping(uint256 => uint256[]) public communityRequests;   // Community → request IDs
+uint256[] internal localRequests;                         // Request IDs of this hub's community
 uint256 public nextRequestId = 1;                         // Auto-incrementing IDs
+uint256 public immutable communityId;                     // Community of this hub, set in the constructor
 ```
+
+Each RequestHub serves one community, the `communityId` of its constructor, and nobody can change it. `createRequest` for another community reverts with `Community mismatch`.
+
+The hub is deployed before its community is registered, with the id the registry will assign next. It stays closed until `CommunityRegistry` lists it as the `requestHub` of that community: before the registration a request reverts with `Community does not exist`, and between the registration and the listing with `RequestHub not registered for community`. A hub that was replaced in the registry takes no new requests; its existing discussions can still be commented on and moderated.
 
 **Comment Storage:**
 
@@ -65,26 +66,27 @@ uint256 public nextCommentId = 1;                         // Auto-incrementing I
 **Rate Limiting Storage:**
 
 ```solidity
-mapping(uint256 => mapping(address => uint256)) public userRequestCount;  // Community → user → count
-mapping(uint256 => mapping(address => uint256)) public userLastPostTime;  // Community → user → timestamp
+mapping(address => uint256) public userRequestCount;  // user → requests created today
+mapping(address => uint256) public userLastPostTime;  // user → timestamp of last request or comment
 ```
 
 ## ⚙️ Key Functions & Logic
 
 ### Request Management
 
-#### `createRequest(communityId, title, cid, tags) → requestId`
+#### `createRequest(_communityId, title, cid, tags) → requestId`
 
 Creates new community discussion with validation and rate limiting:
 
 ```solidity
 function createRequest(
-    uint256 communityId,
+    uint256 _communityId,
     string calldata title,
     string calldata cid,
     string[] calldata tags
 ) external returns (uint256 requestId) {
-    _bindOrRequireCommunity(communityId); // Binds hub to first community in single-community mode
+    _requireOwnCommunity(_communityId);   // Only this hub's community, once the registry lists this hub
+    // The daily counter resets when the user's last post is from a previous day
     _requireNotRateLimited(msg.sender);   // Anti-spam protection
 
     // Input validation
@@ -104,9 +106,10 @@ function createRequest(
     request.tags = tags;
 
     // Update community index and rate limiting
-    communityRequests[communityId].push(requestId);
+    localRequests.push(requestId);
     userRequestCount[msg.sender]++;
     userLastPostTime[msg.sender] = block.timestamp;
+    emit RequestCreated(requestId, communityId, msg.sender, title, cid, tags);
 }
 ```
 
@@ -128,7 +131,8 @@ function postComment(
         revert Errors.InvalidInput("Request is not open for comments");
     }
 
-    _requireNotRateLimited(request.communityId, msg.sender);
+    _requireNotRateLimited(msg.sender);
+    if (bytes(cid).length == 0) revert Errors.InvalidInput("Content CID cannot be empty");
 
     // Validate parent comment hierarchy
     if (parentCommentId != 0) {
@@ -151,7 +155,7 @@ function postComment(
     requestComments[requestId].push(commentId);
     request.lastActivity = uint64(block.timestamp);
     request.commentCount++;
-    userLastPostTime[request.communityId][msg.sender] = block.timestamp;
+    userLastPostTime[msg.sender] = block.timestamp;  // comments move the timestamp but never the daily counter
 }
 ```
 
@@ -160,38 +164,37 @@ function postComment(
 #### Role-Based Moderation
 
 ```solidity
-function _requireModerator(uint256 communityId, address user) internal view {
+function _requireModerator(address user) internal view {
     if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
-        !communityRegistry.communityAdmins(communityId, user) &&
-        !communityRegistry.hasRole(communityRegistry.DEFAULT_ADMIN_ROLE(), user)) {
+        !communityRegistry.communityAdmins(communityId, user)) {
         revert Errors.NotAuthorized(user);
     }
 }
 ```
 
+A moderator is a holder of `MODERATOR_ROLE` for the community or an admin of that community. There is no global-admin override.
+
 **Moderation Powers:**
 
-- `setRequestStatus(requestId, newStatus)` - Change request status (FROZEN to stop new comments)
+- `setRequestStatus(requestId, newStatus)` - Change request status (FROZEN to stop new comments). Any status can be set from any other; the contract does not enforce the OPEN_DEBATE → FROZEN → ARCHIVED order
 - `moderateComment(commentId, hide)` - Hide/unhide individual comments
-- All decisions appealable through governance process
+- Moderation decisions can be reversed by governance acting through the community admin/role setup
 
 ### Rate Limiting System
 
 #### Anti-Spam Protection
 
 ```solidity
-function _requireNotRateLimited(uint256 communityId, address user) internal view {
-    uint256 lastPost = userLastPostTime[communityId][user];
+function _requireNotRateLimited(address user) internal view {
+    uint256 lastPost = userLastPostTime[user];
 
-    // Skip rate limiting for first post (lastPost == 0)
+    // Skip rate limiting for the first post (lastPost == 0)
     if (lastPost == 0) return;
 
-    // Daily limit: max 10 posts per day
+    // Daily limit: max 10 requests per day
     uint256 dayStart = (block.timestamp / 1 days) * 1 days;
-    if (lastPost >= dayStart) {
-        if (userRequestCount[communityId][user] >= 10) {
-            revert Errors.InvalidInput("Rate limit exceeded");
-        }
+    if (lastPost >= dayStart && userRequestCount[user] >= 10) {
+        revert Errors.InvalidInput("Rate limit exceeded");
     }
 
     // Minimum time between posts: 1 minute
@@ -201,20 +204,22 @@ function _requireNotRateLimited(uint256 communityId, address user) internal view
 }
 ```
 
+The limits are per user, not per community: a RequestHub serves a single community, so the counters are keyed by user only. Only `createRequest` increments the daily counter (and resets it on a new day). Comments are subject to the 1-minute spacing and are blocked while the user is at the daily request limit, but they do not count towards the 10-per-day cap.
+
 ## 🛡️ Security Features
 
 ### Access Control Integration
 
-- **Community Validation:** All operations validate community membership via `CommunityRegistry`
+- **Community Validation:** every `createRequest` must name this hub's community, and `CommunityRegistry` must list this hub as its `requestHub`. There is no member-credential or token-holder gate on posting: any address can create requests and comments, limited only by the rate limits below
 - **Role-Based Moderation:** Moderator and admin roles defined by community governance
-- **Creator Privileges**: Request authors have special permissions for ValuableAction linking
 
 ### Rate Limiting & Spam Prevention
 
-- **Time-based throttling:** 60-second minimum between posts
-- **Daily limits:** Maximum 10 posts per user per community per day
+- **Time-based throttling:** 60-second minimum between any two posts (requests or comments) of one user
+- **Daily limits:** Maximum 10 requests per user per day (comments do not count towards the cap)
 - **First-post exception:** New users not penalized for lack of history
-- **Community-scoped:** Rate limits applied per community, not globally
+- **Per user on this hub:** the hub serves one community, so limits are keyed by user only
+- **Not pausable:** RequestHub has no pause switch; the fund-handling pause applies to the treasury and commerce modules
 
 ### Input Validation
 
@@ -231,18 +236,17 @@ if (parentCommentId != 0) {
     }
 }
 
-// Community validation
-try communityRegistry.getCommunity(communityId) returns (CommunityRegistry.Community memory) {
-    // Community exists
-} catch {
-    revert Errors.InvalidInput("Community does not exist");
+// Community validation (getCommunityModules reverts with "Community does not exist" before the registration)
+if (_communityId != communityId) revert Errors.InvalidInput("Community mismatch");
+if (communityRegistry.getCommunityModules(_communityId).requestHub != address(this)) {
+    revert Errors.InvalidInput("RequestHub not registered for community");
 }
 ```
 
 ### Moderation Safeguards
 
 - **Status Protection:** Frozen/archived requests prevent new comments
-- **Governance Appeals:** All moderation decisions can be overruled by community governance
+- **Governance oversight:** the community can change who holds the moderator role and the admin set through governance
 - **Audit Trail:** All status changes and comment moderation logged via events
 
 ## 🔗 Integration Points
@@ -254,7 +258,7 @@ try communityRegistry.getCommunity(communityId) returns (CommunityRegistry.Commu
 CommunityRegistry public immutable communityRegistry;
 
 // Role checking for moderation
-function _requireModerator(uint256 communityId, address user) internal view {
+function _requireModerator(address user) internal view {
     if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
         !communityRegistry.communityAdmins(communityId, user)) {
         revert Errors.NotAuthorized(user);
@@ -262,95 +266,40 @@ function _requireModerator(uint256 communityId, address user) internal view {
 }
 ```
 
-### ValuableAction Integration (Work Verification)
-
-```solidity
-// Link requests to work verification system
-function linkValuableAction(uint256 requestId, uint256 valuableActionId) external {
-    Request storage request = requests[requestId];
-    if (request.author == address(0)) revert Errors.InvalidInput("Request does not exist");
-
-    // Only request author or community admin can link ValuableActions
-    if (msg.sender != request.author) {
-        _requireCommunityAdmin(request.communityId, msg.sender);
-    }
-
-    request.linkedValuableAction = valuableActionId;
-    emit ValuableActionLinking(requestId, valuableActionId, msg.sender);
-}
-```
-
-### Bounty System Integration
-
-```solidity
-// Add financial incentives to requests
-function addBounty(uint256 requestId, uint256 amount) external {
-    Request storage request = requests[requestId];
-    if (request.author == address(0)) revert Errors.InvalidInput("Request does not exist");
-    if (amount == 0) revert Errors.InvalidInput("Bounty amount must be positive");
-
-    // TODO: Transfer tokens from sender to this contract
-    // For now, just update the bounty amount
-    request.bountyAmount += amount;
-
-    emit BountyAdded(requestId, amount, msg.sender);
-}
-```
-
 ### Event System for Off-chain Integration
 
 ```solidity
-// Core events for indexing and notifications
 event RequestCreated(uint256 indexed requestId, uint256 indexed communityId, address indexed author, string title, string cid, string[] tags);
 event CommentPosted(uint256 indexed requestId, uint256 indexed commentId, address indexed author, string cid, uint256 parentCommentId);
 event RequestStatusChanged(uint256 indexed requestId, Status indexed newStatus, address indexed moderator);
-event BountyAdded(uint256 indexed requestId, uint256 amount, address indexed funder);
-event ValuableActionLinking(uint256 indexed requestId, uint256 indexed valuableActionId, address indexed linker);
+event CommentModerated(uint256 indexed requestId, uint256 indexed commentId, address indexed moderator, bool hidden);
 ```
 
 ## 📊 Economic Model
 
-### Bounty System
-
-- **Direct Incentives:** Community members can add bounties to requests to incentivize solutions
-- **Token Agnostic:** Current implementation tracks amounts; token transfers to be implemented
-- **Cumulative Bounties:** Multiple contributors can add to the same request's bounty pool
-- **Governance Integration**: Bounty distribution linked to work verification through ValuableActions
-
 ### Rate Limiting Economics
 
 - **Free First Posts:** No barriers for new community members
-- **Quality Over Quantity:** Daily limits encourage thoughtful contributions
-- **Community Scoped:** Active participation in multiple communities allowed
-
-### Integration with Broader Token Economy
-
-```solidity
-// Future integration with CommunityToken for bounty payments
-// Current placeholder shows architecture for token integration
-function addBounty(uint256 requestId, uint256 amount) external {
-    // TODO: Transfer tokens from sender to this contract
-    // CommunityToken(communityToken).transferFrom(msg.sender, address(this), amount);
-    request.bountyAmount += amount;
-}
-```
+- **Quality Over Quantity:** Daily request limits encourage thoughtful contributions
+- **One hub per community:** participation in several communities uses one hub per community
 
 ## 🎛️ Configuration Examples
 
 ### Deployment Configuration
 
 ```solidity
-// Deploy with CommunityRegistry integration
-RequestHub requestHub = new RequestHub(address(communityRegistry));
+// Deploy with the id the registry will assign next
+RequestHub requestHub = new RequestHub(address(communityRegistry), communityId);
+// The hub opens when a community admin lists it (bootstrapCommunity does it in the transaction that registers the community)
+communityRegistry.setModuleAddress(communityId, keccak256("requestHub"), address(requestHub));
 ```
 
 ### Rate Limiting Parameters
 
 ```solidity
-// Current hardcoded limits (future: governance configurable)
-uint256 constant DAILY_POST_LIMIT = 10;           // Max posts per day per user per community
-uint256 constant MIN_POST_INTERVAL = 60;          // Minimum 60 seconds between posts
-uint256 constant RATE_LIMIT_WINDOW = 1 days;      // 24-hour rolling window
+// Hardcoded in _requireNotRateLimited (not configurable through ParamController)
+// 10 requests per user per UTC day (the counter resets on the user's first request of a new day)
+// 60 seconds minimum between any two posts of a user
 ```
 
 ### Moderation Workflow
@@ -363,8 +312,7 @@ communityRegistry.grantCommunityRole(communityId, moderatorAddress, MODERATOR_RO
 requestHub.setRequestStatus(spamRequestId, Status.FROZEN);     // Stop new comments
 requestHub.moderateComment(inappropriateCommentId, true);     // Hide comment
 
-// 3. Community can appeal via governance
-// Governance proposal can override moderation decisions
+// 3. Governance can change who holds the moderator role (grant/revoke through the community admin set)
 ```
 
 ## 🚀 Advanced Features
@@ -373,11 +321,9 @@ requestHub.moderateComment(inappropriateCommentId, true);     // Hide comment
 
 ```solidity
 // Efficient tag-based filtering for content discovery
-function getRequestsByTag(uint256 communityId, string calldata tag) external view returns (uint256[] memory) {
-    uint256[] memory allRequests = communityRequests[communityId];
-    // Filter requests by tag (gas-intensive, recommend off-chain indexing)
-    // Returns array of matching request IDs
-}
+function getRequestsByTag(uint256 communityId, string calldata tag) external view returns (uint256[] memory)
+function getRequestsByTag(string calldata tag) external view returns (uint256[] memory)  // this hub's community
+// Filters on-chain (gas-intensive, off-chain indexing recommended). Returns matching request IDs.
 ```
 
 ### Activity Tracking
@@ -402,52 +348,11 @@ struct Comment {
 }
 ```
 
-### Future Enhancements
+### Not implemented
 
-#### Governance Integration
+These ideas are not built and have no tracked issue yet: automatic draft/proposal escalation from a request, consensus-signaling polls, reputation-weighted moderation, stake-to-post, and cross-community request sharing. Do not rely on them.
 
-- **Draft Escalation:** Integration with DraftsManager for proposal development
-- **Consensus Signaling:** Community sentiment polling before formal votes
-- **Automatic Escalation:** Time-based or engagement-based proposal triggers
-
-#### Enhanced Moderation
-
-```solidity
-// Future moderation enhancements
-struct ModerationAction {
-    address moderator;
-    uint256 timestamp;
-    string reason;
-    bool appealable;
-}
-
-// Community reputation influence on moderation immunity
-// SBT-weighted moderation consensus requirements
-```
-
-#### Economic Enhancements
-
-```solidity
-// Future bounty system improvements
-struct BountyDistribution {
-    address[] recipients;      // Multiple solution contributors
-    uint256[] amounts;         // Proportional distribution
-    uint256 releaseTime;       // Time-locked release
-}
-
-// Integration with work verification for automatic bounty release
-// Stake-to-post mechanism for high-quality discussions
-```
-
-#### Cross-Community Features
-
-```solidity
-// Future cross-community request sharing
-function shareRequest(uint256 requestId, uint256 targetCommunityId) external;
-
-// Alliance-based request visibility
-// Federated discussion across community networks
-```
+Paid one-shot work from a request is planned and tracked in SHI-337.
 
 ## 📈 Usage Patterns
 
@@ -455,22 +360,18 @@ function shareRequest(uint256 requestId, uint256 targetCommunityId) external;
 
 1. **Request Creation:** Community member identifies need/opportunity
 2. **Discussion Phase:** Open debate and solution development
-3. **Escalation:** High-engagement requests become formal proposals
-4. **Work Assignment**: Requests linked to ValuableActions for verification
-5. **Resolution:** Bounty distribution and request archival
+3. **Escalation:** Members take well-supported requests to DraftsManager and ShiftGovernor by hand (there is no automatic escalation)
+4. **Resolution:** a moderator archives the request
 
 ### Moderation Workflows
 
 1. **Proactive Moderation:** Moderators freeze problematic requests
 2. **Reactive Moderation:** Comment-level content management
-3. **Community Appeals:** Governance review of moderation decisions
+3. **Governance review:** the community can change moderators and admins through governance
 4. **Policy Evolution:** Community-driven moderation guideline updates
 
 ### Integration Workflows
 
-1. **Request → Engagements**: Link requests to work verification via ValuableActions
-2. **Discussion → Proposals:** RequestHub feeds into DraftsManager for formal governance
-3. **Bounties → Payment:** Integration with CommunityToken for incentive distribution
-4. **Activity → Reputation:** Discussion participation influences SBT scoring
+1. **Discussion → Proposals:** discussion happens here; drafts and proposals are created in DraftsManager and ShiftGovernor (no automatic escalation)
 
-This RequestHub implementation provides the foundational discussion layer for decentralized community coordination, enabling structured community needs identification, collaborative solution development, and seamless escalation to formal governance processes.
+This RequestHub implementation provides the foundational discussion layer for decentralized community coordination, enabling structured community needs identification, collaborative solution development, with a manual path to formal governance processes.

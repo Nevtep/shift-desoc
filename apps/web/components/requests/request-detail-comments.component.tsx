@@ -1,9 +1,11 @@
 import { useMemo, type FormEvent, type ReactElement } from "react";
 
+import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
 import { CommentContent } from "./comment-content.component";
 import { buildCommentTree, commentTreeKey, formatDate } from "./helpers";
 import { RoleChip } from "./role-chip.component";
 import type { CommentView } from "./types";
+import { Button } from "../ui/button";
 
 export type RequestDetailCommentsProps = {
   comments: CommentView[];
@@ -54,6 +56,7 @@ export function RequestDetailComments({
   hasMore,
   unsupportedNetworkMessage
 }: RequestDetailCommentsProps) {
+  const t = getDraftsRequestsI18n().requestDetail;
   const commentTree = useMemo(() => buildCommentTree(comments), [comments]);
 
   const renderCommentTree = (parentKey: string, depth = 0): ReactElement | null => {
@@ -73,21 +76,21 @@ export function RequestDetailComments({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{comment.author}</span>
-                  {isAuthor ? <RoleChip label="Author" tone="blue" /> : null}
-                  {isModeratorAuthor ? <RoleChip label="Moderator" tone="purple" /> : null}
-                  {isSelf && !isModeratorAuthor ? <RoleChip label="You" tone="slate" /> : null}
+                  {isAuthor ? <RoleChip label={t.roleAuthor} tone="blue" /> : null}
+                  {isModeratorAuthor ? <RoleChip label={t.roleModerator} tone="purple" /> : null}
+                  {isSelf && !isModeratorAuthor ? <RoleChip label={t.roleYou} tone="slate" /> : null}
                   {comment.status === "pending" ? (
-                    <span className="text-xs text-amber-600">Pending…</span>
+                    <span className="text-xs text-amber-600">{t.pending}</span>
                   ) : null}
                   {comment.status === "failed" ? (
-                    <span className="text-xs text-destructive">Failed</span>
+                    <span className="text-xs text-destructive">{t.failed}</span>
                   ) : null}
-                  {isHidden ? <span className="text-xs text-amber-700">Hidden</span> : null}
+                  {isHidden ? <span className="text-xs text-amber-700">{t.hidden}</span> : null}
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span>{formatDate(comment.createdAt)}</span>
                   <button className="underline" onClick={() => onReplyChange(String(comment.id))}>
-                    Reply
+                    {t.reply}
                   </button>
                   {isModerator ? (
                     <button
@@ -95,14 +98,14 @@ export function RequestDetailComments({
                       disabled={Boolean(moderatingCommentId) || isWriting}
                       onClick={() => void onModerate(comment.id, !isHidden)}
                     >
-                      {isHidden ? "Unhide" : "Hide"}
+                      {isHidden ? t.unhide : t.hide}
                     </button>
                   ) : null}
                 </div>
               </div>
               {isHidden && !isModerator ? (
                 <div className="mt-2 rounded border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                  Comment hidden by a moderator.
+                  {t.hiddenByModerator}
                 </div>
               ) : (
                 <CommentContent cid={comment.cid} />
@@ -118,27 +121,27 @@ export function RequestDetailComments({
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-medium">Comments</h2>
-        {!isConnected ? <span className="text-xs text-muted-foreground">Connect a wallet to comment.</span> : null}
+        <h2 className="text-lg font-medium">{t.commentsTitle}</h2>
+        {!isConnected ? <span className="text-xs text-muted-foreground">{t.connectToComment}</span> : null}
       </div>
       {!isModerator && hasHiddenComments ? (
         <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Some comments are hidden by moderators.
+          {t.someHidden}
         </div>
       ) : null}
 
       <form onSubmit={onSubmit} className="space-y-2">
         {replyTo ? (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>Replying to comment #{replyTo}</span>
+            <span>{t.replyingTo(replyTo)}</span>
             <button type="button" className="underline" onClick={() => onReplyChange(null)}>
-              Cancel reply
+              {t.cancelReply}
             </button>
           </div>
         ) : null}
         {!isRequestOpen ? (
           <p className="text-xs text-muted-foreground">
-            Comments are closed while this request is {requestStatus?.toLowerCase?.() ?? "unavailable"}.
+            {t.commentsClosed(requestStatus?.toLowerCase?.() ?? t.statusUnavailable)}
           </p>
         ) : null}
         <textarea
@@ -147,16 +150,16 @@ export function RequestDetailComments({
           onChange={(e) => onCommentBodyChange(e.target.value)}
           disabled={commentDisabled}
           className="min-h-[140px] w-full rounded border border-border bg-background px-3 py-2 text-sm"
-          placeholder="Share context, feedback, or links to evidence"
+          placeholder={t.commentPlaceholder}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="submit"
-            disabled={commentDisabled}
-            className="btn-primary"
-          >
-            {isSubmitting ? "Posting…" : "Post comment"}
-          </button>
+          <Button
+ type="submit"
+ disabled={commentDisabled}
+
+ >
+            {isSubmitting ? t.posting : t.postComment}
+          </Button>
           {commentError ? <span className="text-xs text-destructive">{commentError}</span> : null}
           {commentDisabled && unsupportedNetworkMessage ? (
             <span className="text-xs text-destructive">{unsupportedNetworkMessage}</span>
@@ -166,19 +169,19 @@ export function RequestDetailComments({
 
       {comments.length ? (
         <div className="space-y-2 text-sm">
-          {renderCommentTree("root") ?? <p className="text-sm text-muted-foreground">No threaded comments.</p>}
+          {renderCommentTree("root") ?? <p className="text-sm text-muted-foreground">{t.noThreadedComments}</p>}
           <div className="flex items-center gap-3">
             {hasMore ? (
               <button className="text-xs underline" onClick={() => void onLoadMore()}>
-                Load more comments
+                {t.loadMoreComments}
               </button>
             ) : (
-              <span className="text-xs text-muted-foreground">End of thread.</span>
+              <span className="text-xs text-muted-foreground">{t.endOfThread}</span>
             )}
           </div>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No comments yet.</p>
+        <p className="text-sm text-muted-foreground">{t.noComments}</p>
       )}
     </section>
   );

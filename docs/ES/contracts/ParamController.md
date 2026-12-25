@@ -2,433 +2,157 @@
 
 ## 🎯 Propósito y Función
 
-El contrato ParamController sirve como el **sistema de gestión de configuración dinámica** para las comunidades Shift DeSoc, habilitando ajuste controlado por gobernanza de parámetros de tiempo, reglas de elegibilidad y divisiones económicas sin requerir actualizaciones de contrato. Actúa como un almacén de parámetros centralizado que otros contratos consultan para valores de configuración en tiempo real.
+`ParamController` es el **almacén de parámetros por comunidad** compartido por todas las comunidades de Shift. Guarda parámetros tipados indexados por `communityId` (más un calendario de comisiones) para que otros módulos lean valores de política sin redesplegar. Es infraestructura de política compartida entre varias comunidades: los módulos deben leer su política desde aquí en lugar de mantener una configuración paralela propia.
+
+**No** ejecuta la gobernanza. No tiene flujo de propuesta/ejecución, ni cola de actualizaciones pendientes, ni reinicio de emergencia: el acceso de escritura es el timelock de la comunidad (o, solo durante el bootstrap, la autoridad de despliegue) y nada más.
 
 ## 🏗️ Arquitectura Central
 
-### Estructura de Categorías de Parámetros
+### Almacenamiento
 
 ```solidity
-struct GovernanceParams {
-    uint256 debateWindow;        // Tiempo para discusión de propuesta (segundos)
-    uint256 voteWindow;          // Tiempo para período de votación (segundos)
-    uint256 executionDelay;      // Retraso de timelock antes de ejecución (segundos)
-    uint256 proposalThreshold;   // Tokens necesarios para crear propuestas
-    uint256 quorumRequired;      // Participación mínima para votos válidos
-}
+mapping(uint256 => mapping(bytes32 => uint256)) public uintParams;           // communityId => clave => valor
+mapping(uint256 => mapping(bytes32 => bool))    public boolParams;
+mapping(uint256 => mapping(bytes32 => address[])) public addressArrayParams;
+mapping(uint256 => FeePeriod[]) internal _periods;                           // periodos de comisión programados
 
-struct EligibilityParams {
-    uint256 minSeniority;        // Edad mínima de cuenta para participación
-    uint256 minSBTs;             // Conteo mínimo de WorkerSBT para votar
-    uint256 minTokenBalance;     // Balance mínimo de MembershipToken
-    uint256 cooldownPeriod;      // Tiempo entre envíos de propuestas
-}
+struct FeePeriod { uint64 start; uint64 end; uint32 bps; }
 
-struct EconomicParams {
-    uint256[3] revenueSplit;     // [trabajadores%, tesorería%, inversionistas%]
-    uint256 feeOnWithdraw;       // Porcentaje de tarifa de salida (puntos base)
-    uint256 inflationRate;       // Tasa de inflación de tokens (puntos base)
-    uint256 burnRate;            // Tasa de quema de tokens por período (puntos base)
+ICommunityRegistry public communityRegistry;   // se conecta una sola vez tras el despliegue
+address public immutable systemAdmin;          // autoridad de bootstrap de esta unidad de despliegue
+bool public registrySet;
+```
+
+Las claves de parámetros son constantes `keccak256("NOMBRE_CLAVE")` declaradas en el contrato. Las lecturas devuelven `0` / `false` / un arreglo vacío cuando una clave no está definida.
+
+### Claves conocidas
+
+| Grupo | Claves |
+| --- | --- |
+| Ventanas de gobernanza (solo almacenadas) | `DEBATE_WINDOW`, `VOTE_WINDOW`, `EXECUTION_DELAY` |
+| Tope de tenencia (SHI-285) | `MAX_VOTING_SHARE_BPS`, `CAP_MIN_MEMBERS` |
+| Política de ingresos | `INVESTOR_SHARE_CAP_BPS` (máximo de cada venta comprometido con cohortes de inversores), `WORK_SHARE_BPS` (parte de posiciones en lo que no toman los inversores; la tesorería toma el resto), `CURRENCY_OBJECTION_WINDOW` (ventana de objeción de inversores para una nueva moneda del Marketplace) |
+| Económicos | `FEE_ON_WITHDRAW`, `BACKING_ASSETS` (arreglo de direcciones). Ambas están almacenadas, **sin consumir**: solo las devuelve `CommunityRegistry.getEconomicParameters` |
+| Cohortes | `MAX_INVESTOR_COHORTS_ACTIVE` |
+| Verificadores | `VERIFIER_PANEL_SIZE` (almacenada, **sin consumir**: el tamaño del panel viene del `panelSize` de cada acción), `VERIFIER_MIN` (almacenada, **sin consumir**: el quórum viene del `jurorsMin` de la acción), `MAX_PANELS_PER_EPOCH` (tope de créditos por época, leído por `Engagements`), `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER` (leídas por `VerifierManager`), `COOLDOWN_AFTER_FRAUD` (almacenada, **sin consumir**) |
+| Acciones valiosas | `VALUABLE_ACTION_PENDING_CAP`, `VALUABLE_ACTION_PENDING_EXPIRY` (0 o sin definir usa los valores por defecto del registro) |
+| Ofertas de trabajo | `WORK_OFFER_REVIEW_PERIOD` (segundos para ir al árbitro tras la decisión definitiva del jurado; 0 o sin definir significa 7 días) |
+
+Otros módulos también leen sus propias claves mediante los getters genéricos `getUint256` / `getBool` (por ejemplo la ventana de cancelación de vivienda, los límites de elección de verificadores y los ajustes del guard de tesorería); esas claves las define el módulo que las consume.
+
+### Las ventanas de gobernanza no son ajustes del Governor
+
+`DEBATE_WINDOW`, `VOTE_WINDOW` y `EXECUTION_DELAY` se almacenan y se devuelven con `getGovernanceParams`, pero **nada las aplica**. `ShiftGovernor` no lee ParamController: su retraso de votación, periodo de votación, umbral de propuesta y quórum son valores de OpenZeppelin `GovernorSettings`/`Quorum` que se cambian con los setters del propio Governor mediante una propuesta aprobada (ver [ShiftGovernor](./ShiftGovernor.md)), y el único retraso de ejecución es el `getMinDelay()` del timelock de la comunidad. Los tres están en segundos. En el despliegue, `DEBATE_WINDOW` y `VOTE_WINDOW` se copian del Governor (86400 y 432000), para que el resumen de la comunidad muestre los valores reales; un cambio posterior en el Governor no los actualiza.
+
+### Campos eliminados
+
+Los antiguos parámetros de elegibilidad `minSeniority` y `minSBTs` se almacenaban y ningún módulo los aplicaba; su eliminación se registra como SHI-283 (veracidad de parámetros). El contrato no declara una estructura de elegibilidad ni `checkEligibility`, y ParamController no guarda umbral de propuesta ni quórum.
+
+## ⚙️ Funciones y Lógica Clave
+
+### Acceso de escritura
+
+```solidity
+modifier onlyAuthorized(uint256 communityId) {
+    // el registro debe estar conectado
+    // timelock definido  -> msg.sender debe ser el timelock de la comunidad
+    // timelock sin definir (bootstrap) -> msg.sender debe ser systemAdmin Y admin de la comunidad
 }
 ```
 
-### Gestión de Configuración
+- Una vez que `CommunityRegistry` tiene un timelock para la comunidad, solo ese timelock puede escribir. Un cambio requiere entonces una propuesta de gobernanza aprobada y ejecutada por el timelock: no hay una segunda capa de propuesta/ejecución dentro de ParamController.
+- Antes de que exista el timelock, solo `systemAdmin` (la autoridad de bootstrap), y solo mientras también sea admin de la comunidad, puede escribir. Es la fase Admin-managed del ciclo de vida de autoridad por etapas.
+- `setCommunityRegistry` se puede llamar una sola vez, por `systemAdmin`.
+
+### Setters y getters genéricos
 
 ```solidity
-mapping(uint256 => GovernanceParams) public communityGovernance;
-mapping(uint256 => EligibilityParams) public communityEligibility;
-mapping(uint256 => EconomicParams) public communityEconomics;
+function setUint256(uint256 communityId, bytes32 key, uint256 value) external onlyAuthorized(communityId)
+function setBool(uint256 communityId, bytes32 key, bool value) external onlyAuthorized(communityId)
+function setAddressArray(uint256 communityId, bytes32 key, address[] calldata value) external onlyAuthorized(communityId)
 
-struct ParameterUpdate {
-    uint256 communityId;
-    bytes32 parameterKey;        // Hash Keccak256 del nombre del parámetro
-    uint256 newValue;
-    uint256 effectiveTime;       // Cuándo el cambio se vuelve activo
-    address proposer;
-    bool executed;
-}
-
-mapping(uint256 => ParameterUpdate) public pendingUpdates;
+function getUint256(uint256 communityId, bytes32 key) external view returns (uint256)
+function getBool(uint256 communityId, bytes32 key) external view returns (bool)
+function getAddressArray(uint256 communityId, bytes32 key) external view returns (address[] memory)
 ```
 
-**Filosofía de Diseño**: Separar la configuración de la lógica central permite a las comunidades evolucionar sus modelos de gobernanza con el tiempo mientras mantienen la seguridad del contrato y la seguridad de actualizaciones.
+Eventos: `UintParamSet`, `BoolParamSet`, `AddressArrayParamSet`, `FeeScheduled`, `CommunityRegistrySet`.
 
-## ⚙️ Funciones Clave y Lógica
+### Setters y getters tipados
 
-### Actualizaciones de Parámetros vía Gobernanza
+| Setter | Getter | Validación |
+| --- | --- | --- |
+| `setVerifierParams(communityId, panelSize, min, maxPanelsPerEpoch, useVPTWeighting, maxWeightPerVerifier, cooldownAfterFraud)` | `getVerifierParams` | tamaño de panel distinto de cero; `min <= panelSize` |
+| `setGovernanceParams(communityId, debateWindow, voteWindow, executionDelay)` | `getGovernanceParams` | ninguna (solo almacenado, ver arriba) |
+| `setHoldingCapParams(communityId, maxShareBps, minMembers)` | `getHoldingCapParams` | porcentaje entre 2500 y 4999 bps; `minMembers >= 1`; `minMembers * maxShareBps >= 10000` (se rechaza un tope que ninguna distribución de tenedores podría cumplir) |
+| `setRevenuePolicy(communityId, investorShareCapBps, workShareBps)` | `getRevenuePolicy` | cada uno <= 10000. Bajar el tope nunca afecta a las cohortes existentes |
+| `setCurrencyObjectionWindow(communityId, window)` | `getUint256(CURRENCY_OBJECTION_WINDOW)` | de 1 a 30 días |
+| `setCohortParams(communityId, maxActiveCohorts)` | `getCohortParams` | máximo de cohortes > 0 |
+| `scheduleFeeChange(communityId, FeePeriod)` | `currentFeeBps(communityId)` | `start < end`; `bps <= 10000`; el calendario solo se almacena: ningún contrato lee `currentFeeBps` (las comisiones de retiro usan `FEE_ON_WITHDRAW`) |
+
+`setUint256` aplica los mismos límites del tope de tenencia a `MAX_VOTING_SHARE_BPS` y `CAP_MIN_MEMBERS` (el valor `0` restablece el valor por defecto de seguridad del token). También mantiene `WORK_OFFER_REVIEW_PERIOD` entre 1 y 30 días (el valor `0` restablece el valor por defecto de WorkOffers). Solo se validan en rango los parámetros que algún módulo consume realmente; las ventanas de gobernanza no.
+
+### Política de tope de tenencia (SHI-285)
+
+`MembershipTokenERC20Votes` lee `MAX_VOTING_SHARE_BPS` y `CAP_MIN_MEMBERS` en cada emisión y transferencia. Valores por defecto escritos en el bootstrap y usados como valores de seguridad cuando una clave no está definida: **3333 bps (33,33%)** una vez que al menos **4** miembros tienen tokens. El tope limita tenencias únicamente; los votos delegados no tienen tope. Ver [MembershipTokenERC20Votes](./MembershipTokenERC20Votes.md).
+
+### Ayudantes de bootstrap (solo registro)
 
 ```solidity
-function proposeParameterUpdate(
-    uint256 communityId,
-    string calldata parameterName,
-    uint256 newValue,
-    uint256 delaySeconds
-) external returns (uint256 updateId) {
-    // Validar que el proponente tenga suficiente poder de gobernanza
-    require(_hasProposalAuthority(msg.sender, communityId), "Autoridad insuficiente");
-
-    bytes32 paramKey = keccak256(abi.encodePacked(parameterName));
-    updateId = ++lastUpdateId;
-
-    pendingUpdates[updateId] = ParameterUpdate({
-        communityId: communityId,
-        parameterKey: paramKey,
-        newValue: newValue,
-        effectiveTime: block.timestamp + delaySeconds,
-        proposer: msg.sender,
-        executed: false
-    });
-
-    emit ParameterUpdateProposed(updateId, communityId, parameterName, newValue, delaySeconds);
-}
+function initializeDefaultParameters(uint256 communityId, address deployerAdmin) external onlyCommunityRegistry
+function bootstrapConfigureFromRegistry(uint256 communityId, address deployerAdmin, BootstrapConfig calldata config) external onlyCommunityRegistry
 ```
 
-### Ejecución de Cambios de Parámetros
+Ambos requieren que el timelock de la comunidad no esté definido y que `deployerAdmin` sea admin de la comunidad.
 
-```solidity
-function executeParameterUpdate(uint256 updateId) external {
-    ParameterUpdate storage update = pendingUpdates[updateId];
-    require(!update.executed, "Actualización ya ejecutada");
-    require(block.timestamp >= update.effectiveTime, "Período de retraso no completado");
-
-    // Aplicar cambio según la categoría de parámetro
-    if (update.parameterKey == keccak256("debateWindow")) {
-        communityGovernance[update.communityId].debateWindow = update.newValue;
-    } else if (update.parameterKey == keccak256("voteWindow")) {
-        communityGovernance[update.communityId].voteWindow = update.newValue;
-    } else if (update.parameterKey == keccak256("executionDelay")) {
-        communityGovernance[update.communityId].executionDelay = update.newValue;
-    } else if (update.parameterKey == keccak256("proposalThreshold")) {
-        communityGovernance[update.communityId].proposalThreshold = update.newValue;
-    } else if (update.parameterKey == keccak256("quorumRequired")) {
-        communityGovernance[update.communityId].quorumRequired = update.newValue;
-    }
-    // ... más parámetros económicos y de elegibilidad
-
-    update.executed = true;
-
-    emit ParameterUpdateExecuted(updateId, update.communityId, update.newValue);
-}
-```
-
-### Consulta de Parámetros en Tiempo Real
-
-```solidity
-function getGovernanceParam(uint256 communityId, string calldata paramName)
-    external view returns (uint256) {
-
-    bytes32 paramKey = keccak256(abi.encodePacked(paramName));
-    GovernanceParams storage params = communityGovernance[communityId];
-
-    if (paramKey == keccak256("debateWindow")) return params.debateWindow;
-    if (paramKey == keccak256("voteWindow")) return params.voteWindow;
-    if (paramKey == keccak256("executionDelay")) return params.executionDelay;
-    if (paramKey == keccak256("proposalThreshold")) return params.proposalThreshold;
-    if (paramKey == keccak256("quorumRequired")) return params.quorumRequired;
-
-    revert("Parámetro no encontrado");
-}
-```
+- `initializeDefaultParameters` escribe: ventanas de gobernanza de 7 días / 3 días / 2 días (solo almacenadas), política de ingresos (tope de inversores 50%, parte de trabajo 50%), una ventana de objeción de monedas de 7 días, los valores por defecto del tope de tenencia (3333 bps, 4 miembros) y una lista `BACKING_ASSETS` vacía.
+- `bootstrapConfigureFromRegistry` es la vía determinista de una sola llamada que usa `CommunityRegistry.bootstrapCommunity`. Reaplica las validaciones de verificadores e ingresos, escribe el paquete completo (verificadores, ventanas de gobernanza, tope de inversores y parte de trabajo de la configuración del despliegue), la ventana de objeción de monedas de 7 días y los valores por defecto del tope de tenencia, y emite los mismos eventos `UintParamSet`/`BoolParamSet` que las escrituras individuales.
 
 ## 🛡️ Características de Seguridad
 
-### Control de Acceso
+- **Sin anulación global**: no hay rol de emergencia ni `emergencyParameterReset`. Una autoridad de reinicio permanente sería un superadministrador fijo junto al timelock, lo que contradice el ciclo de vida de autoridad por etapas.
+- **Escrituras controladas por el timelock** una vez conectada la gobernanza; la autoridad de bootstrap es temporal y termina cuando se registra el timelock.
+- **Delimitado por comunidad**: cada valor está indexado por `communityId`; una comunidad no puede escribir los parámetros de otra.
+- **Validación** en los setters tipados indicados arriba, incluida la protección contra "tope insatisfacible" que evita bloquear emisiones y transferencias.
+
+## 🔗 Puntos de Integración
+
+Los consumidores leen mediante `getUint256`/`getBool` o los getters tipados:
+
+- `MembershipTokenERC20Votes`: claves del tope de tenencia.
+- `RevenueRouter`: `getRevenuePolicy` (parte de trabajo).
+- `CohortRegistry`: `getRevenuePolicy` (tope de inversores) y `getCohortParams` (límite de cohortes activas).
+- `Marketplace`: `CURRENCY_OBJECTION_WINDOW`.
+- `CommunityRegistry`: vistas de paso `getGovernanceParameters` y `getEconomicParameters`.
+- `VerifierManager`: `USE_VPT_WEIGHTING` y `MAX_WEIGHT_PER_VERIFIER`; `Engagements`: `MAX_PANELS_PER_EPOCH`; `VerifierElection`: las claves `ELECTION_*`. `VERIFIER_PANEL_SIZE`, `VERIFIER_MIN` y `COOLDOWN_AFTER_FRAUD` se almacenan pero ningún contrato las lee.
+- `ValuableActionRegistry`: tope y expiración de pendientes.
+- `WorkOffers`: `WORK_OFFER_REVIEW_PERIOD`, leída al publicar una oferta. Ver [WorkOffers](./WorkOffers.md).
+- `HousingManager`, `TreasuryPolicyGuard`, `MembershipInvites`: sus claves específicas.
+
+## 🎛️ Ejemplos de Configuración
+
+### Política de ingresos
 
 ```solidity
-bytes32 public constant PARAM_ADMIN_ROLE = keccak256("PARAM_ADMIN_ROLE");
-bytes32 public constant COMMUNITY_MANAGER_ROLE = keccak256("COMMUNITY_MANAGER_ROLE");
-
-modifier onlyAuthorized(uint256 communityId) {
-    require(
-        hasRole(PARAM_ADMIN_ROLE, msg.sender) ||
-        communityRegistry.hasRole(communityId, msg.sender, COMMUNITY_MANAGER_ROLE) ||
-        _isGovernanceContract(msg.sender),
-        "No autorizado para cambios de parámetros"
-    );
-    _;
-}
+// Las cohortes de inversores pueden tomar como máximo el 30% de una venta; el resto se reparte 60% posiciones / 40% tesorería
+paramController.setRevenuePolicy(communityId, 3000, 6000);
 ```
 
-### Validación de Parámetros
+Los inversores cobran primero, solo en la moneda de inversión, hasta la participación de cada cohorte; el tope limita el total por venta (cohortes generales más las cohortes del proyecto de la oferta). `WORK_SHARE_BPS` reparte el resto entre posiciones y tesorería, y sin posiciones activas la parte de trabajo va a la tesorería. Ver [RevenueRouter](./RevenueRouter.md).
+
+### Tope de tenencia
 
 ```solidity
-function _validateParameterUpdate(
-    bytes32 parameterKey,
-    uint256 newValue,
-    uint256 communityId
-) internal view {
-
-    // Validar rangos de parámetros de gobernanza
-    if (parameterKey == keccak256("debateWindow")) {
-        require(newValue >= 1 hours && newValue <= 30 days, "Ventana de debate fuera de rango");
-    } else if (parameterKey == keccak256("voteWindow")) {
-        require(newValue >= 1 hours && newValue <= 14 days, "Ventana de voto fuera de rango");
-    } else if (parameterKey == keccak256("executionDelay")) {
-        require(newValue >= 0 && newValue <= 7 days, "Retraso de ejecución fuera de rango");
-    } else if (parameterKey == keccak256("proposalThreshold")) {
-        uint256 totalSupply = membershipToken.totalSupply();
-        require(newValue <= totalSupply / 10, "Umbral de propuesta demasiado alto"); // Máx 10%
-    } else if (parameterKey == keccak256("quorumRequired")) {
-        require(newValue >= 1000 && newValue <= 6000, "Quórum debe estar entre 10% y 60%"); // Puntos base
-    }
-
-    // Validar parámetros económicos
-    else if (parameterKey == keccak256("feeOnWithdraw")) {
-        require(newValue <= 1000, "Tarifa de retiro no puede exceder 10%"); // 1000 puntos base = 10%
-    } else if (parameterKey == keccak256("inflationRate")) {
-        require(newValue <= 2000, "Tasa de inflación no puede exceder 20% anual");
-    }
-
-    // Validar división de ingresos suma a 100%
-    else if (_isRevenueSplitParameter(parameterKey)) {
-        _validateRevenueSplitTotal(communityId);
-    }
-}
+// Una wallet puede tener como máximo 30% del suministro una vez que 4+ miembros tienen tokens
+paramController.setHoldingCapParams(communityId, 3000, 4);
 ```
 
-### Protección de Timelock
+Estas llamadas las ejecuta el timelock de la comunidad tras una propuesta de gobernanza (o la autoridad de bootstrap antes de que exista el timelock).
 
-```solidity
-function _calculateMinDelay(bytes32 parameterKey) internal pure returns (uint256) {
-    // Parámetros críticos requieren retrasos más largos
-    if (parameterKey == keccak256("proposalThreshold") ||
-        parameterKey == keccak256("quorumRequired")) {
-        return 7 days; // Cambios críticos de gobernanza
-    } else if (_isEconomicParameter(parameterKey)) {
-        return 3 days; // Cambios económicos
-    } else {
-        return 1 days; // Cambios operacionales
-    }
-}
-```
+## 🚀 Planificado
 
-## 📊 Integración de Sistemas
-
-### Con ShiftGovernor
-
-```solidity
-// ShiftGovernor consulta parámetros de tiempo dinámicamente
-function votingDelay() public view override returns (uint256) {
-    return paramController.getGovernanceParam(communityId, "debateWindow");
-}
-
-function votingPeriod() public view override returns (uint256) {
-    return paramController.getGovernanceParam(communityId, "voteWindow");
-}
-
-function proposalThreshold() public view override returns (uint256) {
-    return paramController.getGovernanceParam(communityId, "proposalThreshold");
-}
-```
-
-### Con CommunityRegistry
-
-```solidity
-// CommunityRegistry almacena referencia a parámetros específicos de la comunidad
-function setCommunityParamController(uint256 communityId, address paramControllerAddr)
-    external onlyCommunityAdmin(communityId) {
-
-    communities[communityId].paramController = paramControllerAddr;
-    emit CommunityParamControllerSet(communityId, paramControllerAddr);
-}
-```
-
-### Con RevenueRouter
-
-```solidity
-// RevenueRouter usa división de ingresos dinámicos
-function getRevenueSplit(uint256 communityId) external view returns (uint256[3] memory) {
-    return paramController.getEconomicParams(communityId).revenueSplit;
-}
-
-// Actualizar división cuando los parámetros cambien
-function updateRevenueSplitFromParams(uint256 communityId) external {
-    uint256[3] memory newSplit = paramController.getRevenueSplit(communityId);
-    _setRevenueSplit(communityId, newSplit);
-}
-```
-
-## 🎯 Casos de Uso Prácticos
-
-### Ajuste de Participación de Gobernanza
-
-```solidity
-// La comunidad decide reducir el umbral de propuesta para aumentar participación
-proposeParameterUpdate(
-    communityId,
-    "proposalThreshold",
-    500e18,           // Reducir de 1000 a 500 tokens
-    3 days            // Retraso de 3 días para cambio de gobernanza
-);
-
-// También ajustar el quórum requerido
-proposeParameterUpdate(
-    communityId,
-    "quorumRequired",
-    1500,             // Reducir a 15% (1500 puntos base)
-    3 days
-);
-```
-
-### Optimización de Tiempos de Votación
-
-```solidity
-// Comunidad ágil quiere votación más rápida
-proposeParameterUpdate(communityId, "debateWindow", 1 days, 1 days);    // Debate de 1 día
-proposeParameterUpdate(communityId, "voteWindow", 3 days, 1 days);      // Voto de 3 días
-
-// Comunidad conservadora quiere más deliberación
-proposeParameterUpdate(communityId, "debateWindow", 7 days, 1 days);    // Debate de 1 semana
-proposeParameterUpdate(communityId, "voteWindow", 10 days, 1 days);     // Voto de 10 días
-```
-
-### Rebalance Económico
-
-```solidity
-// Ajustar división de ingresos después de que los inversionistas alcancen objetivos ROI
-function rebalanceRevenueSplit(uint256 communityId) external {
-    // Aumentar participación de trabajadores del 60% al 75%
-    proposeParameterUpdate(communityId, "workersShare", 7500, 3 days);
-
-    // Aumentar participación de tesorería del 20% al 25%
-    proposeParameterUpdate(communityId, "treasuryShare", 2500, 3 days);
-
-    // Reducir participación de inversionistas del 20% al 0%
-    proposeParameterUpdate(communityId, "investorsShare", 0, 3 days);
-}
-```
-
-## 📈 Características Avanzadas
-
-### Programación de Parámetros
-
-```solidity
-struct ScheduledUpdate {
-    uint256 communityId;
-    bytes32 parameterKey;
-    uint256[] values;            // Valores escalonados
-    uint256[] timestamps;        // Tiempos de activación
-    uint256 currentIndex;        // Índice actual en la secuencia
-}
-
-mapping(uint256 => ScheduledUpdate) public scheduledUpdates;
-
-function scheduleParameterSequence(
-    uint256 communityId,
-    string calldata parameterName,
-    uint256[] calldata values,
-    uint256[] calldata intervals
-) external onlyAuthorized(communityId) {
-    // Permitir cambios programados (ej: reducir gradualmente el quórum)
-}
-```
-
-### Análisis de Impacto de Parámetros
-
-```solidity
-function analyzeParameterImpact(
-    uint256 communityId,
-    string calldata parameterName,
-    uint256 proposedValue
-) external view returns (
-    uint256 currentParticipation,
-    uint256 projectedParticipation,
-    uint256 governanceHealthScore
-) {
-    // Proyectar el impacto de los cambios de parámetros en las métricas de gobernanza
-}
-```
-
-### Configuración de Parámetros de Emergencia
-
-```solidity
-mapping(uint256 => bool) public emergencyMode;
-
-function activateEmergencyParameters(uint256 communityId)
-    external onlyRole(EMERGENCY_ROLE) {
-
-    emergencyMode[communityId] = true;
-
-    // Aplicar configuración de emergencia
-    communityGovernance[communityId].voteWindow = 6 hours;      // Votación rápida
-    communityGovernance[communityId].proposalThreshold = 100e18; // Umbral bajo
-    communityGovernance[communityId].quorumRequired = 500;       // 5% quórum
-
-    emit EmergencyParametersActivated(communityId, block.timestamp);
-}
-```
-
-## 🔍 Integración Frontend
-
-### Getters Esenciales para UI
-
-```solidity
-// Obtener configuración completa de la comunidad
-function getCommunityConfig(uint256 communityId) external view returns (
-    GovernanceParams memory governance,
-    EligibilityParams memory eligibility,
-    EconomicParams memory economics
-)
-
-// Verificar actualizaciones pendientes
-function getPendingUpdates(uint256 communityId) external view returns (ParameterUpdate[] memory)
-
-// Comparar configuraciones
-function compareWithDefaults(uint256 communityId) external view returns (
-    string[] memory differences,
-    uint256[] memory currentValues,
-    uint256[] memory defaultValues
-)
-```
-
-### Eventos para Monitoreo
-
-```solidity
-event ParameterUpdateProposed(uint256 indexed updateId, uint256 indexed communityId, string parameterName, uint256 newValue, uint256 delay);
-event ParameterUpdateExecuted(uint256 indexed updateId, uint256 indexed communityId, uint256 newValue);
-event EmergencyParametersActivated(uint256 indexed communityId, uint256 timestamp);
-event ParameterValidationFailed(uint256 indexed communityId, string parameterName, uint256 proposedValue, string reason);
-```
-
-## 🎛️ Configuraciones por Defecto
-
-### Comunidad de Desarrollo Ágil
-
-```solidity
-GovernanceParams memory agileDev = GovernanceParams({
-    debateWindow: 1 days,        // Debate rápido
-    voteWindow: 3 days,          // Votación corta
-    executionDelay: 1 days,      // Ejecución rápida
-    proposalThreshold: 100e18,   // Barrera baja para propuestas
-    quorumRequired: 1000         // 10% quórum
-});
-```
-
-### Comunidad Conservadora
-
-```solidity
-GovernanceParams memory conservative = GovernanceParams({
-    debateWindow: 7 days,        // Debate extendido
-    voteWindow: 14 days,         // Votación larga
-    executionDelay: 3 days,      // Retraso de seguridad
-    proposalThreshold: 1000e18,  // Barrera alta para propuestas
-    quorumRequired: 2500         // 25% quórum
-});
-```
-
-### Parámetros Económicos Balanceados
-
-```solidity
-EconomicParams memory balanced = EconomicParams({
-    revenueSplit: [6000, 2500, 1500],  // 60% trabajadores, 25% tesorería, 15% inversionistas
-    feeOnWithdraw: 200,                // 2% tarifa de salida
-    inflationRate: 500,                // 5% inflación anual
-    burnRate: 100                      // 1% tasa de quema
-});
-```
-
-**Listo para Producción**: ParamController proporciona gestión de configuración robusta y segura que permite a las comunidades evolucionar sus parámetros de gobernanza y económicos de manera controlada, manteniendo la integridad del sistema mientras habilita flexibilidad operacional.
+> **Planificado ([SHI-308](https://linear.app/phantom-cortex/issue/SHI-308)):** las plantillas y transiciones de parámetros (por ejemplo preajustes con nombre que una comunidad puede copiar, o cambios graduales programados de un parámetro en el tiempo) y la comparación de parámetros entre comunidades no están implementadas. Hoy solo el calendario de comisiones (`scheduleFeeChange`) depende del tiempo.
 
 ---
 
-_Esta documentación refleja la implementación de producción para gestión de parámetros dinámicos con características de seguridad y validación robustas, habilitando evolución de gobernanza comunitaria._
+ParamController guarda los valores de política de la comunidad en un solo lugar, indexados por comunidad, y solo los cambia mediante el timelock de la comunidad una vez conectada la gobernanza.

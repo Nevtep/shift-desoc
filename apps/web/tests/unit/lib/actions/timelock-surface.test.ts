@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { buildPermissionMatrix } from "../../../../lib/actions/permission-matrix";
+import { ACCESS_MATRIX } from "../../../../lib/deploy/access-matrix";
+import { ACCESS_MATRIX_SOURCE_FILE, accessMatrixAssignments, buildPermissionMatrix } from "../../../../lib/actions/permission-matrix";
 import { deriveStaticHandoffEvidence, deriveTimelockSurface } from "../../../../lib/actions/timelock-surface";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -13,7 +14,7 @@ const ROOT = path.resolve(__dirname, "../../../../../../");
 describe("timelock-surface", () => {
   it("derives ADMIN_ROLE-only contracts when handoff is verified", async () => {
     const source = await readFile(path.join(ROOT, "apps/web/lib/deploy/factory-step-executor.ts"), "utf8");
-    const matrix = buildPermissionMatrix(source, "apps/web/lib/deploy/factory-step-executor.ts");
+    const matrix = buildPermissionMatrix(accessMatrixAssignments(ACCESS_MATRIX.entries), ACCESS_MATRIX_SOURCE_FILE);
     const evidence = deriveStaticHandoffEvidence(source);
     const surface = deriveTimelockSurface(matrix.entries, evidence.handoffVerified);
 
@@ -22,7 +23,8 @@ describe("timelock-surface", () => {
     expect(surface.contracts.find((entry) => entry.targetKey === "treasuryAdapter")?.signatures).toContain(
       "setCapBps(address,uint16)"
     );
-    expect(surface.contracts.some((entry) => entry.targetKey === "valuableActionSBT")).toBe(false);
+    // Issuing and ending SBTs belongs to the modules; governance only chooses the add-ons
+    expect(surface.contracts.find((entry) => entry.targetKey === "valuableActionSBT")?.signatures).toEqual(["addAddon(address)", "removeAddon(address)"]);
   });
 
   it("returns empty surface when handoff verification fails", () => {

@@ -3,22 +3,27 @@
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useChainId, useSwitchChain } from "wagmi";
-import type { CommunityDeploymentConfig } from "../../lib/deploy/config";
+import {
+  bpsToPercent,
+  isValidRevenuePolicy,
+  mintsNoVotingPower,
+  percentToBps,
+  resolveRevenuePolicy,
+  validateFounderSetup,
+  type CommunityDeploymentConfig
+} from "../../lib/deploy/config";
+import { parseFounderWallets } from "../../lib/deploy/initialization";
 import type { PreflightAssessment } from "../../lib/deploy/types";
+import { getChainName, getDefaultChainId, getNativeSymbol } from "../../lib/chains/registry";
 import { getStableTokenOptions } from "../../lib/deploy/stable-tokens";
 import { getI18n } from "../../lib/i18n";
+import { getWizardPrereqsI18n } from "../../lib/deploy/i18n-wizard-prereqs";
+import { getChromeI18n } from "../../lib/i18n-chrome";
 
 function weiToEth(wei: bigint): string {
   const eth = Number(wei) / 1e18;
   return eth >= 1 ? eth.toFixed(2) : eth.toFixed(4);
 }
-
-const CHAIN_NAMES: Record<number, string> = {
-  84532: "Base Sepolia",
-  8453: "Base",
-  11155111: "Ethereum Sepolia",
-  1: "Ethereum"
-};
 
 const KNOWN_TEST_ADDRESSES = [
   "0xabc1230000000000000000000000000000000000",
@@ -61,6 +66,45 @@ type Props = {
   onExit?: () => void;
 };
 
+/** Percentage input that keeps what the user typed and stores basis points (NaN while it is not a valid one). */
+function PercentField({
+  id,
+  label,
+  help,
+  invalidText,
+  bps,
+  onBps
+}: {
+  id: string;
+  label: string;
+  help: string;
+  invalidText: string;
+  bps: number;
+  onBps: (bps: number) => void;
+}) {
+  const [text, setText] = useState(() => (Number.isNaN(bps) ? "" : bpsToPercent(bps)));
+  const invalid = Number.isNaN(percentToBps(text));
+  return (
+    <label className="block space-y-2">
+      <span className="text-sm font-medium">{label}</span>
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        className="w-full rounded-xl border border-border bg-background px-4 py-3 text-sm focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          onBps(percentToBps(e.target.value));
+        }}
+        aria-label={label}
+      />
+      <span className="block text-xs text-muted-foreground">{help}</span>
+      {invalid ? <span className="block text-xs text-destructive">{invalidText}</span> : null}
+    </label>
+  );
+}
+
 function updateField(
   value: CommunityDeploymentConfig,
   onChange: (next: CommunityDeploymentConfig) => void,
@@ -84,11 +128,13 @@ export function DeployConfigSteps({
   onExit
 }: Props) {
   const t = getI18n().deployConfig;
+  const cs = getChromeI18n().deployConfigSteps;
   const CONFIG_STEPS = [
     { key: "name", title: t.stepNameTitle, description: t.stepNameDesc },
     { key: "description", title: t.stepDescriptionTitle, description: t.stepDescriptionDesc },
     { key: "currency", title: t.stepCurrencyTitle, description: t.stepCurrencyDesc },
     { key: "authority", title: t.stepAuthorityTitle, description: t.stepAuthorityDesc },
+    { key: "founders", title: t.stepFoundersTitle, description: t.stepFoundersDesc },
     { key: "ready", title: t.stepReadyTitle, description: t.stepReadyDesc }
   ] as const;
   const [stepIndex, setStepIndex] = useState(0);
@@ -97,7 +143,7 @@ export function DeployConfigSteps({
   // Network the wallet is on (from preflight); falls back to the app chain before the first preflight.
   const chainId = preflight?.chainId ?? configChainId;
   const { switchChain, isPending: isSwitchingChain, error: switchChainError } = useSwitchChain();
-  const tokenOptions = getStableTokenOptions(chainId);
+  const tokenOptions = getStableTokenOptions();
   const currentStep = CONFIG_STEPS[stepIndex];
   const isFirstStep = stepIndex === 0;
   const isLastStep = stepIndex === CONFIG_STEPS.length - 1;
@@ -105,7 +151,7 @@ export function DeployConfigSteps({
   const walletAddr = connectedAddress ?? preflight?.connectedAddress;
   const likelyMock = isLikelyMockAddress(walletAddr);
 
-  // A single currency is the only choice: keep it selected, following chain changes.
+  // A single currency is the only choice: keep it selected.
   const onlyTokenAddress = tokenOptions.length === 1 ? tokenOptions[0].address : null;
   useEffect(() => {
     if (onlyTokenAddress && value.treasuryStableToken !== onlyTokenAddress) {
@@ -126,17 +172,40 @@ export function DeployConfigSteps({
     }
   }, [runPreflight]);
 
+  const founderErrors = validateFounderSetup(value);
+  const prereqs = getWizardPrereqsI18n();
+  const arbitrator = (value.commerceArbitrator ?? "").trim();
+  const arbitratorInvalid = Boolean(arbitrator) && (!/^0x[a-fA-F0-9]{40}$/.test(arbitrator) || /^0x0{40}$/.test(arbitrator));
+  const investmentArbitrator = (value.investmentArbitrator ?? "").trim();
+  const workOffersArbitrator = (value.workOffersArbitrator ?? "").trim();
+  const workOffersArbitratorInvalid =
+    Boolean(workOffersArbitrator) && (!/^0x[a-fA-F0-9]{40}$/.test(workOffersArbitrator) || /^0x0{40}$/.test(workOffersArbitrator));
+  const investmentArbitratorInvalid =
+    Boolean(investmentArbitrator) && (!/^0x[a-fA-F0-9]{40}$/.test(investmentArbitrator) || /^0x0{40}$/.test(investmentArbitrator));
   const canGoNext = (() => {
     if (stepIndex === 0) return value.communityName.trim().length > 0;
     if (stepIndex === 1) return value.communityDescription.trim().length > 0;
-    if (stepIndex === 2) return value.treasuryStableToken.trim().length > 0;
-    if (stepIndex === 3) return Boolean(value.authorityMode);
+    if (stepIndex === 2) return value.treasuryStableToken.trim().length > 0 && isValidRevenuePolicy(value);
+    if (stepIndex === 3) return Boolean(value.authorityMode) && !arbitratorInvalid && !investmentArbitratorInvalid && !workOffersArbitratorInvalid;
+    if (stepIndex === 4) return founderErrors.length === 0;
     return false;
   })();
   const preflightPassed = !preflight || preflight.blockingReasons.length === 0;
   const blockedByInsufficientFunds =
     preflight?.blockingReasons.some((r) => r.toLowerCase().includes("insufficient")) ?? false;
+  const zeroPower = mintsNoVotingPower(value);
+  const [zeroPowerAcknowledged, setZeroPowerAcknowledged] = useState(false);
+  const zeroPowerWarning = zeroPower ? (
+    <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+      <p>{prereqs.zeroPowerWarning}</p>
+      <label className="flex items-center gap-2 font-medium">
+        <input type="checkbox" checked={zeroPowerAcknowledged} onChange={(e) => setZeroPowerAcknowledged(e.target.checked)} />
+        <span>{prereqs.zeroPowerAck}</span>
+      </label>
+    </div>
+  ) : null;
   const canCreate =
+    (!zeroPower || zeroPowerAcknowledged) &&
     validationErrors.length === 0 &&
     value.treasuryStableToken.trim().length > 0 &&
     Boolean(value.authorityMode) &&
@@ -243,6 +312,24 @@ export function DeployConfigSteps({
                 </button>
               ))}
             </div>
+            <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+              <PercentField
+                id="investor-share-cap"
+                label={prereqs.investorShareCapLabel}
+                help={prereqs.investorShareCapHelp}
+                invalidText={prereqs.percentInvalid}
+                bps={resolveRevenuePolicy(value).investorShareCapBps}
+                onBps={(bps) => onChange({ ...value, investorShareCapBps: bps })}
+              />
+              <PercentField
+                id="work-share"
+                label={prereqs.workShareLabel}
+                help={prereqs.workShareHelp}
+                invalidText={prereqs.percentInvalid}
+                bps={resolveRevenuePolicy(value).workShareBps}
+                onBps={(bps) => onChange({ ...value, workShareBps: bps })}
+              />
+            </div>
           </div>
         )}
 
@@ -274,6 +361,93 @@ export function DeployConfigSteps({
           </div>
         )}
 
+        {currentStep.key === "authority" && (
+          <div className="space-y-2">
+            <label className="block space-y-2">
+              <span className="text-sm font-medium">{prereqs.arbitratorLabel}</span>
+              <input
+                id="commerce-arbitrator"
+                type="text"
+                className="w-full rounded-xl border border-border bg-background px-4 py-3 font-mono text-xs focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                value={value.commerceArbitrator ?? ""}
+                onChange={(e) => updateField(value, onChange, "commerceArbitrator", e.target.value)}
+                placeholder="0x…"
+                aria-label={prereqs.arbitratorLabel}
+              />
+            </label>
+            <p className="text-xs text-muted-foreground">{prereqs.arbitratorHelp}</p>
+            {arbitratorInvalid ? <p className="text-xs text-destructive">{prereqs.arbitratorInvalid}</p> : null}
+            <label className="block space-y-2">
+              <span className="text-sm font-medium">{prereqs.investmentArbitratorLabel}</span>
+              <input
+                id="investment-arbitrator"
+                type="text"
+                className="w-full rounded-xl border border-border bg-background px-4 py-3 font-mono text-xs focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                value={value.investmentArbitrator ?? ""}
+                onChange={(e) => updateField(value, onChange, "investmentArbitrator", e.target.value)}
+                placeholder="0x…"
+                aria-label={prereqs.investmentArbitratorLabel}
+              />
+            </label>
+            <p className="text-xs text-muted-foreground">{prereqs.investmentArbitratorHelp}</p>
+            {investmentArbitratorInvalid ? <p className="text-xs text-destructive">{prereqs.arbitratorInvalid}</p> : null}
+            <label className="block space-y-2">
+              <span className="text-sm font-medium">{prereqs.workOffersArbitratorLabel}</span>
+              <input
+                id="work-offers-arbitrator"
+                type="text"
+                className="w-full rounded-xl border border-border bg-background px-4 py-3 font-mono text-xs focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                value={value.workOffersArbitrator ?? ""}
+                onChange={(e) => updateField(value, onChange, "workOffersArbitrator", e.target.value)}
+                placeholder="0x…"
+                aria-label={prereqs.workOffersArbitratorLabel}
+              />
+            </label>
+            <p className="text-xs text-muted-foreground">{prereqs.workOffersArbitratorHelp}</p>
+            {workOffersArbitratorInvalid ? <p className="text-xs text-destructive">{prereqs.arbitratorInvalid}</p> : null}
+          </div>
+        )}
+
+        {currentStep.key === "founders" && (
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">{t.foundersHelp}</p>
+            <label className="block space-y-2">
+              <span className="text-sm font-medium">{t.labelFounderWallets}</span>
+              <textarea
+                id="founder-wallets"
+                className="min-h-20 w-full rounded-xl border border-border bg-background px-4 py-3 font-mono text-xs focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                value={value.founderWalletsCsv ?? ""}
+                onChange={(e) => updateField(value, onChange, "founderWalletsCsv", e.target.value)}
+                placeholder={t.placeholderFounderWallets}
+                aria-label={t.labelFounderWallets}
+              />
+            </label>
+            <label className="block space-y-2">
+              <span className="text-sm font-medium">{t.labelInitialAmount}</span>
+              <input
+                id="initial-token-amount"
+                type="text"
+                inputMode="numeric"
+                className="w-full rounded-xl border border-border bg-background px-4 py-3 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                value={value.initialTokenAmount ?? ""}
+                onChange={(e) => updateField(value, onChange, "initialTokenAmount", e.target.value)}
+                placeholder="100"
+                aria-label={t.labelInitialAmount}
+              />
+            </label>
+            {founderErrors.length > 0 ? (
+              <p className="text-xs text-destructive">
+                {value.authorityMode === "governance_managed" &&
+                !(value.founderWalletsCsv ?? "").trim() &&
+                !(value.initialTokenAmount ?? "").trim()
+                  ? t.foundersRequiredGovernance
+                  : t.foundersInvalid}
+              </p>
+            ) : null}
+            {zeroPowerWarning}
+          </div>
+        )}
+
         {currentStep.key === "ready" && (
           <div className="space-y-4 rounded-xl border border-border bg-muted/20 p-4">
             <p className="text-sm">
@@ -284,6 +458,14 @@ export function DeployConfigSteps({
                   ? t.authorityGovernanceManaged
                   : "—"}
             </p>
+            {(value.initialTokenAmount ?? "").trim() ? (
+              <p className="text-sm">
+                {t.foundersSummary
+                  .replace("{count}", String(parseFounderWallets(value.founderWalletsCsv).addresses.length))
+                  .replace("{amount}", (value.initialTokenAmount ?? "").trim())}
+              </p>
+            ) : null}
+            {zeroPowerWarning}
             {!preflight && !isRefreshing ? (
               <p className="text-sm text-muted-foreground">{t.checking}</p>
             ) : (
@@ -328,13 +510,13 @@ export function DeployConfigSteps({
                       <p>
                         {t.network}:{" "}
                         <span className={preflight.supportedNetwork ? "text-primary" : "text-destructive"}>
-                          {CHAIN_NAMES[chainId] ?? `Chain ${chainId}`}
+                          {getChainName(chainId)}
                           {preflight.supportedNetwork ? ` (${t.supported})` : ` (${t.unsupported})`}
                         </span>
                       </p>
                       <p>
-                        {t.balance}: {weiToEth(preflight.funding.currentBalanceWei)} ETH {t.network.toLowerCase()}{" "}
-                        {CHAIN_NAMES[chainId] ?? `chain ${chainId}`}
+                        {t.balance}: {weiToEth(preflight.funding.currentBalanceWei)} {getNativeSymbol(chainId)} {t.network.toLowerCase()}{" "}
+                        {getChainName(chainId)}
                         {preflight.funding.isSufficient ? (
                           <span className="ml-1 text-primary">({t.sufficient})</span>
                         ) : (
@@ -342,7 +524,7 @@ export function DeployConfigSteps({
                         )}
                       </p>
                       <p className="text-muted-foreground">
-                        {t.required}: ~{weiToEth(preflight.funding.requiredWei)} ETH gas
+                        {t.required}: ~{weiToEth(preflight.funding.requiredWei)} {getNativeSymbol(chainId)} gas
                       </p>
                     </div>
                     {preflight.blockingReasons.length > 0 ? (
@@ -352,14 +534,14 @@ export function DeployConfigSteps({
                             <button
                               type="button"
                               disabled={isSwitchingChain}
-                              onClick={() => switchChain({ chainId: 84532 })}
+                              onClick={() => switchChain({ chainId: getDefaultChainId() })}
                               className="cursor-pointer rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
                             >
-                              Cambiar la wallet a Base Sepolia
+                              {cs.switchWalletTo(getChainName(getDefaultChainId()))}
                             </button>
                             {switchChainError ? (
                               <p className="text-xs text-destructive">
-                                No se pudo cambiar de red. Cambiala desde tu wallet.
+                                {cs.switchNetworkFailed}
                               </p>
                             ) : null}
                           </div>
@@ -372,14 +554,14 @@ export function DeployConfigSteps({
                         {blockedByInsufficientFunds && onDesignModeChange ? (
                           <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3">
                             <p className="mb-2 text-xs text-amber-800">
-                              Sin saldo para gas? Activa el modo diseño para ver el flujo completo sin ejecutar transacciones.
+                              {cs.designModeHint}
                             </p>
                             <button
                               type="button"
                               onClick={() => onDesignModeChange(!designMode)}
                               className="cursor-pointer rounded-lg bg-amber-200 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-300"
                             >
-                              {designMode ? "Desactivar modo diseño" : "Continuar en modo diseño"}
+                              {designMode ? cs.designModeOff : cs.designModeOn}
                             </button>
                           </div>
                         ) : null}

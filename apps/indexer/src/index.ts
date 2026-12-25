@@ -1,9 +1,13 @@
-import { and, count, desc, eq, graphql, max } from "@ponder/core";
+import { and, count, desc, eq, graphql, max, or, sql } from "@ponder/core";
 import {
   engagements,
   engagementAppeals,
+  appealJurors,
+  verifierReputation,
   engagementSbts,
   valuableActions,
+  verifiers,
+  verifierEvents,
   comments,
   communities,
   draftReviews,
@@ -12,20 +16,34 @@ import {
   emitterMappingActive,
   emitterMappingWindows,
   jurorAssignments,
+  verifierElections,
+  electionCandidates,
+  electionVotes,
+  jurorSelections,
+  fraudReports,
   proposalVotes,
   proposals,
   requests,
   unmappedEmitterAlerts,
 } from "../ponder.schema";
 
+import { indexerNetwork } from "./discovery/indexer-network.js";
 import { projectCommunityRegistered } from "./communities/projection";
 import { projectTokenIssued } from "./engagements/sbt-projection";
+import { parsePersonFilters } from "./engagements/person-filter";
 import { correlateEngagementSbts } from "./engagements/sbt-correlation";
+import { projectJuryAssigned, projectJurySubjectResolved, readJuryRequests, type JuryKind } from "./engagements/jury-requests";
 import {
+  buildAppealResponse,
+  projectAppealJurors,
+  projectAppealPanelDrawn,
+  projectAppealVote,
+} from "./engagements/appeal-panel";
+import {
+  buildAppealProjectionId,
   projectAppealResolved,
   projectAppealSubmitted,
   projectEngagementResolved,
-  projectEngagementRevoked,
   projectEngagementSubmitted,
 } from "./engagements/projection";
 import {
@@ -33,18 +51,49 @@ import {
   fetchChainHeadBlock,
   fetchIndexedBlock,
 } from "./engagements/readiness";
-import { keccak256, toBytes, type Address } from "viem";
-import { ponder } from "@/generated";
+import { buildSetUpdatesResponse } from "./verifiers/elections";
+import {
+  buildElectionsResponse,
+  projectCandidateApplied,
+  projectElectionCreated,
+  projectElectionFinalized,
+  projectElectionVoteCast,
+} from "./verifiers/election-lifecycle";
+import { serialize } from "./economy/api-utils";
+import { buildFraudReportsResponse, projectFraudReport, projectJurorSelection } from "./verifiers/fraud";
+import {
+  projectVerifierGranted,
+  projectVerifierPowerAdjusted,
+  projectVerifierRevoked,
+  projectVerifierSetUpdated,
+  projectVerifierUnbanned,
+  projectVerifiersBanned,
+} from "./verifiers/projection";
+import { buildRosterResponse } from "./verifiers/roster";
+import { decodeSelectionId } from "./verifiers/selection-id";
+import {
+  buildReputationId,
+  projectVerifierPanel,
+  recordAppealNoVotes,
+  scorePanel,
+  toReputation,
+} from "./verifiers/reputation";
+import { decodeAbiParameters, keccak256, parseAbi, parseAbiParameters, type Address, type Hex } from "viem";
+import { ponder } from "./ponder";
 import { contractModuleKeyAllowlists } from "./discovery/module-key-allowlists";
-import { applyModuleAddressUpdate } from "./discovery/mapping-windows";
+import { applyRegistration, checkPendingOfEmitter } from "./discovery/registration";
 import { normalizeModuleKey } from "./discovery/module-keys";
 import { resolveCommunityFromEmitter } from "./discovery/resolve-community-from-emitter";
-import { writeUnmappedEmitterTelemetry } from "./discovery/unmapped-emitter-telemetry";
+import { getEventMeta, resolveOrAlert } from "./discovery/resolve-or-alert";
 import {
+  deriveLegacyStatus,
   reduceValuableActionLifecycle,
   toValuableActionProjectionId,
   type ValuableActionProjectionState,
 } from "./valuable-actions/projection";
+import { isContractRefusal } from "./rpc/contract-refusal";
+import { checkSameLength } from "./store/event-rows";
+import { findRow } from "./store/find-row";
 
 // --- API ROUTES (Hono via Ponder) -------------------------------------------------
 
@@ -74,6 +123,16 @@ ponder.get("/communities", async (c) => {
     .offset(offset);
 
   return c.json({ items: rows, nextOffset: offset + rows.length });
+});
+
+// Single community (SHI-206): the Manager reads `creator` here instead of scanning CommunityRegistered logs.
+ponder.get("/communities/:communityId", async (c) => {
+  const id = Number(c.req.param("communityId"));
+  if (!Number.isInteger(id) || id <= 0) return c.json({ error: "invalid community id" }, 400);
+  const rows = await c.db.select().from(communities).where(eq(communities.id, id)).limit(1);
+  const row = rows[0];
+  if (!row) return c.json({ community: null }, 404);
+  return c.json({ community: row });
 });
 
 ponder.get("/requests", async (c) => {
@@ -203,22 +262,62 @@ ponder.get("/proposals/:id", async (c) => {
     )
     .orderBy(desc(proposalVotes.castAt));
 
-  return c.json({ proposal: proposal[0], votes });
+  return c.json(serialize({ proposal: proposal[0], votes }));
 });
 
 ponder.get("/engagements", async (c) => {
   const { limit, offset } = parsePagination(c.req.query("limit"), c.req.query("offset"));
   const communityId = toNumberOrNull(c.req.query("communityId"));
 
+  // Additive person filters (SHI-192): participant, juror (+ pendingReview), status. Without them the response is unchanged.
+  const person = parsePersonFilters({
+    participant: c.req.query("participant"),
+    juror: c.req.query("juror"),
+    pendingReview: c.req.query("pendingReview"),
+    status: c.req.query("status"),
+  });
+  if (!person.ok) return c.json({ error: person.error }, 400);
+
+  let assigned: Array<{ communityId: number; engagementId: number }> | undefined;
+  if (person.juror) {
+    const assignments = await c.db
+      .select()
+      .from(jurorAssignments)
+      .where(
+        combineAnd([
+          sql`lower(${jurorAssignments.juror}) = ${person.juror}`,
+          communityId ? eq(jurorAssignments.communityId, communityId) : undefined,
+          person.pendingReview ? sql`${jurorAssignments.decision} is null` : undefined,
+        ])
+      );
+    assigned = assignments.map((a) => ({ communityId: a.communityId, engagementId: a.engagementId }));
+    if (assigned.length === 0) return c.json({ items: [], nextOffset: offset });
+  }
+
   const rows = await c.db
     .select()
     .from(engagements)
-    .where(combineAnd([communityId ? eq(engagements.communityId, communityId) : undefined]))
+    .where(
+      combineAnd([
+        communityId ? eq(engagements.communityId, communityId) : undefined,
+        person.participant ? sql`lower(${engagements.participant}) = ${person.participant}` : undefined,
+        person.status ? eq(engagements.status, person.status) : undefined,
+        person.pendingReview ? eq(engagements.status, "PENDING") : undefined,
+        assigned
+          ? or(
+              ...assigned.map((a) =>
+                and(eq(engagements.communityId, a.communityId), eq(engagements.engagementId, a.engagementId))
+              )
+            )
+          : undefined,
+      ])
+    )
     .orderBy(desc(engagements.submittedAt))
     .limit(limit)
     .offset(offset);
 
-  return c.json({ items: rows, nextOffset: offset + rows.length });
+  const juryRequest = await readJuryRequests(c, rows.map((row) => row.id));
+  return c.json(serialize({ items: rows.map((row) => ({ ...row, juryRequest: juryRequest(row.id) })), nextOffset: offset + rows.length }));
 });
 
 ponder.get("/engagements/:id", async (c) => {
@@ -264,7 +363,28 @@ ponder.get("/engagements/:id", async (c) => {
     );
   const sbts = correlateEngagementSbts(engagementRow, sbtCandidates);
 
-  return c.json({ engagement: engagement[0], jurors, appeals, sbts });
+  // Additive (SHI-309): the panel and votes of this engagement's appeal (the contract allows one appeal).
+  const appealPanelRows = await Promise.all(
+    appeals.map((appeal) =>
+      c.db
+        .select()
+        .from(appealJurors)
+        .where(and(eq(appealJurors.communityId, appeal.communityId), eq(appealJurors.appealId, appeal.appealId)))
+    )
+  );
+
+  // Block numbers and juror weights are bigint columns: plain c.json() cannot encode them.
+  const juryRequest = await readJuryRequests(c, [engagementRow.id]);
+  return c.json(
+    serialize({
+      engagement: engagement[0],
+      jurors,
+      appeals: appeals.map((appeal) => ({ ...appeal, juryRequest: juryRequest(engagementRow.id, appeal.appealId) })),
+      sbts,
+      appealJurors: appealPanelRows.flat(),
+      juryRequest: juryRequest(engagementRow.id),
+    })
+  );
 });
 
 ponder.get("/communities/:communityId/valuable-actions", async (c) => {
@@ -282,11 +402,11 @@ ponder.get("/communities/:communityId/valuable-actions", async (c) => {
     .limit(limit)
     .offset(offset);
 
-  return c.json({
+  return c.json(serialize({
     communityId,
     items: rows,
     nextOffset: offset + rows.length,
-  });
+  }));
 });
 
 ponder.get("/communities/:communityId/valuable-actions/:actionId", async (c) => {
@@ -300,7 +420,7 @@ ponder.get("/communities/:communityId/valuable-actions/:actionId", async (c) => 
   const rows = await c.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
   if (rows.length === 0) return c.json({ error: "not found" }, 404);
 
-  return c.json({ communityId, actionId, item: rows[0] });
+  return c.json(serialize({ communityId, actionId, item: rows[0] }));
 });
 
 ponder.get("/communities/:communityId/valuable-actions/readiness", async (c) => {
@@ -349,11 +469,7 @@ ponder.get("/communities/:communityId/engagements/readiness", async (c) => {
     return c.json({ error: "invalid community id" }, 400);
   }
 
-  const network = process.env.PONDER_NETWORK === "base" ? "base" : "base_sepolia";
-  const rpcUrl =
-    network === "base"
-      ? (process.env.RPC_BASE ?? "https://mainnet.base.org")
-      : (process.env.RPC_BASE_SEPOLIA ?? "https://sepolia.base.org");
+  const { key: network, rpcUrl } = indexerNetwork();
 
   const [engagementActivity, jurorActivity, indexedBlock, chainHeadBlock] = await Promise.all([
     c.db
@@ -376,6 +492,153 @@ ponder.get("/communities/:communityId/engagements/readiness", async (c) => {
   const latestActivityAt = stamps.length ? new Date(Math.max(...stamps.map((d) => d.getTime()))) : null;
 
   return c.json(deriveEngagementReadiness({ indexedBlock, chainHeadBlock, latestActivityAt }));
+});
+
+ponder.get("/communities/:communityId/verifiers", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) {
+    return c.json({ error: "invalid community id" }, 400);
+  }
+  const [rows, reputationRows] = await Promise.all([
+    c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId)),
+    c.db.select().from(verifierReputation).where(eq(verifierReputation.communityId, communityId)),
+  ]);
+  const byVerifier = new Map<string, typeof verifierReputation.$inferSelect>(reputationRows.map((r) => [r.verifier, r]));
+  const roster = buildRosterResponse(communityId, rows);
+  return c.json({ ...roster, items: roster.items.map((item) => ({ ...item, reputation: toReputation(byVerifier.get(item.verifier.toLowerCase())) })) });
+});
+
+ponder.get("/communities/:communityId/elections", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) return c.json({ error: "invalid community id" }, 400);
+  const [elections, candidates, votes] = await Promise.all([
+    c.db.select().from(verifierElections).where(eq(verifierElections.communityId, communityId)),
+    c.db.select().from(electionCandidates).where(eq(electionCandidates.communityId, communityId)),
+    c.db.select({ electionId: electionVotes.electionId }).from(electionVotes).where(eq(electionVotes.communityId, communityId)),
+  ]);
+  return c.json(serialize(buildElectionsResponse(communityId, elections, candidates, votes, BigInt(Math.floor(Date.now() / 1000)))));
+});
+
+ponder.get("/communities/:communityId/verifier-set-updates", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) return c.json({ error: "invalid community id" }, 400);
+  const rows = await c.db
+    .select()
+    .from(verifierEvents)
+    .where(and(eq(verifierEvents.communityId, communityId), eq(verifierEvents.kind, "SET_UPDATED")));
+  return c.json(serialize(buildSetUpdatesResponse(communityId, rows)));
+});
+
+ponder.get("/communities/:communityId/verifiers/readiness", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) {
+    return c.json({ error: "invalid community id" }, 400);
+  }
+
+  const { key: network, rpcUrl } = indexerNetwork();
+
+  const [activity, indexedBlock, chainHeadBlock] = await Promise.all([
+    c.db
+      .select({ occurredAt: max(verifierEvents.occurredAt) })
+      .from(verifierEvents)
+      .where(eq(verifierEvents.communityId, communityId)),
+    fetchIndexedBlock(new URL("/status", c.req.url).toString(), network),
+    fetchChainHeadBlock(rpcUrl),
+  ]);
+
+  const latestActivityAt = activity[0]?.occurredAt instanceof Date ? activity[0].occurredAt : null;
+  return c.json(deriveEngagementReadiness({ indexedBlock, chainHeadBlock, latestActivityAt }));
+});
+
+ponder.get("/communities/:communityId/fraud-reports", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  if (!Number.isFinite(communityId) || communityId <= 0) return c.json({ error: "invalid community id" }, 400);
+  const engagementParam = c.req.query("engagementId");
+  const engagementId = engagementParam === undefined ? null : Number(engagementParam);
+  if (engagementId !== null && (!Number.isInteger(engagementId) || engagementId < 0)) return c.json({ error: "invalid engagement id" }, 400);
+  const conditions = [eq(fraudReports.communityId, communityId)];
+  if (engagementId !== null) conditions.push(eq(fraudReports.engagementId, engagementId));
+  const [reports, roster] = await Promise.all([
+    c.db.select().from(fraudReports).where(and(...conditions)),
+    c.db.select().from(verifiers).where(eq(verifiers.communityId, communityId)),
+  ]);
+  return c.json(serialize(buildFraudReportsResponse(communityId, reports, roster)));
+});
+
+ponder.get("/communities/:communityId/engagements/:engagementId/jury", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  const engagementId = Number(c.req.param("engagementId"));
+  if (!Number.isInteger(communityId) || communityId <= 0 || !Number.isInteger(engagementId) || engagementId < 0) {
+    return c.json({ error: "invalid identifiers" }, 400);
+  }
+  const engagementKey = buildEngagementId(communityId, engagementId);
+  const [juryRequest, selection, jurors] = await Promise.all([
+    readJuryRequests(c, [engagementKey]),
+    c.db.select().from(jurorSelections).where(eq(jurorSelections.id, `${communityId}:${engagementId}`)).limit(1),
+    c.db
+      .select()
+      .from(jurorAssignments)
+      .where(and(eq(jurorAssignments.communityId, communityId), eq(jurorAssignments.engagementId, engagementId)))
+      .orderBy(desc(jurorAssignments.weight)),
+  ]);
+  return c.json(serialize({ communityId, engagementId, selection: selection[0] ?? null, jurors, juryRequest: juryRequest(engagementKey) }));
+});
+
+ponder.get("/communities/:communityId/appeals/:appealId", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  const appealId = Number(c.req.param("appealId"));
+  const isId = (id: number) => Number.isInteger(id) && id > 0 && id <= 2_147_483_647;
+  if (!isId(communityId) || !isId(appealId)) return c.json({ error: "invalid identifiers" }, 400);
+
+  const appealRows = await c.db
+    .select()
+    .from(engagementAppeals)
+    .where(eq(engagementAppeals.id, buildAppealProjectionId(communityId, appealId)))
+    .limit(1);
+  const appeal = appealRows[0];
+  if (!appeal) return c.json({ error: "not found" }, 404);
+  const jurors = await c.db
+    .select()
+    .from(appealJurors)
+    .where(and(eq(appealJurors.communityId, communityId), eq(appealJurors.appealId, appealId)));
+  const engagementKey = buildEngagementId(communityId, appeal.engagementId);
+  const juryRequest = (await readJuryRequests(c, [engagementKey]))(engagementKey, appealId);
+  return c.json(serialize({ ...buildAppealResponse(appeal, jurors), juryRequest }));
+});
+
+ponder.get("/communities/:communityId/verifiers/:address", async (c) => {
+  const communityId = Number(c.req.param("communityId"));
+  const address = c.req.param("address").toLowerCase();
+  if (!Number.isFinite(communityId) || communityId <= 0 || !/^0x[0-9a-f]{40}$/.test(address)) {
+    return c.json({ error: "invalid identifiers" }, 400);
+  }
+
+  const [rows, history, reputationRows] = await Promise.all([
+    c.db.select().from(verifiers).where(eq(verifiers.id, `${communityId}:${address}`)).limit(1),
+    c.db
+      .select()
+      .from(verifierEvents)
+      .where(and(eq(verifierEvents.communityId, communityId), eq(verifierEvents.verifier, address)))
+      .orderBy(desc(verifierEvents.blockNumber), desc(verifierEvents.logIndex))
+      .limit(200),
+    c.db.select().from(verifierReputation).where(eq(verifierReputation.id, buildReputationId(communityId, address))).limit(1),
+  ]);
+  if (rows.length === 0 && history.length === 0) return c.json({ error: "not found" }, 404);
+
+  const [item] = buildRosterResponse(communityId, rows).items;
+  // History amounts and block numbers are bigint columns: plain c.json() cannot encode them.
+  return c.json(serialize({ communityId, verifier: address, item: item ?? null, history, reputation: toReputation(reputationRows[0]) }));
+});
+
+// A verifier's accuracy in every community (SHI-302 S7).
+ponder.get("/verifiers/:address/reputation", async (c) => {
+  const address = c.req.param("address").toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(address)) return c.json({ error: "invalid address" }, 400);
+  const rows = await c.db.select().from(verifierReputation).where(eq(verifierReputation.verifier, address));
+  const communities = [...rows]
+    .sort((a, b) => a.communityId - b.communityId)
+    .map((row) => ({ communityId: row.communityId, ...toReputation(row) }));
+  return c.json({ address, communities });
 });
 
 ponder.get("/communities/:communityId/valuable-actions/:actionId/authority", async (c) => {
@@ -422,7 +685,7 @@ ponder.post("/communities/:communityId/valuable-actions/boundary-check", async (
 const requestStatuses = ["OPEN_DEBATE", "FROZEN", "ARCHIVED"] as const;
 const draftStatuses = ["DRAFTING", "REVIEW", "FINALIZED", "ESCALATED", "WON", "LOST"] as const;
 const reviewTypes = ["SUPPORT", "OPPOSE", "NEUTRAL", "REQUEST_CHANGES"] as const;
-const engagementStatuses = ["PENDING", "APPROVED", "REJECTED", "REVOKED"] as const;
+const engagementStatuses = ["PENDING", "APPROVED", "REJECTED"] as const;
 
 const toDate = (timestamp: bigint) => new Date(Number(timestamp) * 1000);
 const toNumberOrNull = (value: string | null | undefined) => {
@@ -472,10 +735,14 @@ const asValuableActionProjection = (current: any): ValuableActionProjectionState
     evidenceSpecCid: current.evidenceSpecCid,
     metadataSchemaId: current.metadataSchemaId,
     isActive: Boolean(current.isActive),
+    status: (current.status ?? deriveLegacyStatus(current)) as ValuableActionProjectionState["status"],
+    proposer: current.proposer ?? null,
     createdAtBlock: BigInt(current.createdAtBlock),
     updatedAtBlock: BigInt(current.updatedAtBlock),
     activatedAtBlock: current.activatedAtBlock ? BigInt(current.activatedAtBlock) : null,
     deactivatedAtBlock: current.deactivatedAtBlock ? BigInt(current.deactivatedAtBlock) : null,
+    cancelledAtBlock: current.cancelledAtBlock ? BigInt(current.cancelledAtBlock) : null,
+    rejectedAtBlock: current.rejectedAtBlock ? BigInt(current.rejectedAtBlock) : null,
     lastEventTxHash: String(current.lastEventTxHash),
     lastEventName: String(current.lastEventName),
   };
@@ -506,10 +773,14 @@ async function upsertValuableActionProjection({
       evidenceSpecCid: next.evidenceSpecCid,
       metadataSchemaId: next.metadataSchemaId,
       isActive: next.isActive,
+      status: next.status,
+      proposer: next.proposer,
       createdAtBlock: next.createdAtBlock,
       updatedAtBlock: next.updatedAtBlock,
       activatedAtBlock: next.activatedAtBlock,
       deactivatedAtBlock: next.deactivatedAtBlock,
+      cancelledAtBlock: next.cancelledAtBlock,
+      rejectedAtBlock: next.rejectedAtBlock,
       lastEventTxHash: next.lastEventTxHash,
       lastEventName: next.lastEventName,
       createdAt: now,
@@ -520,89 +791,18 @@ async function upsertValuableActionProjection({
       evidenceSpecCid: next.evidenceSpecCid,
       metadataSchemaId: next.metadataSchemaId,
       isActive: next.isActive,
+      status: next.status,
       updatedAtBlock: next.updatedAtBlock,
       activatedAtBlock: next.activatedAtBlock,
       deactivatedAtBlock: next.deactivatedAtBlock,
+      cancelledAtBlock: next.cancelledAtBlock,
+      rejectedAtBlock: next.rejectedAtBlock,
       lastEventTxHash: next.lastEventTxHash,
       lastEventName: next.lastEventName,
       updatedAt: now,
     });
 }
 
-const getEventMeta = (event: any) => ({
-  emitterAddress: String(event?.log?.address ?? "").toLowerCase(),
-  blockNumber: BigInt(event?.block?.number ?? 0n),
-  logIndex: Number(event?.log?.logIndex ?? 0),
-  txHash: String(event?.transaction?.hash ?? ""),
-  timestamp: toDate(BigInt(event.block.timestamp)),
-  eventName: String(event?.name ?? "unknown"),
-});
-
-const resolveOrAlert = async (
-  context: any,
-  event: any,
-  contractName: keyof typeof contractModuleKeyAllowlists
-) => {
-  const meta = getEventMeta(event);
-  const expectedModuleKeys = contractModuleKeyAllowlists[contractName];
-  const resolved = await resolveCommunityFromEmitter({
-    db: context.db,
-    emitterAddress: meta.emitterAddress,
-    blockNumber: meta.blockNumber,
-    expectedModuleKeys,
-  });
-
-  if (resolved) {
-    return resolved;
-  }
-
-  // Recovery path for events that emit communityId directly.
-  // This seeds mapping windows on first-seen module emitters and avoids deterministic drops.
-  const communityIdFromEvent = Number(event?.args?.communityId);
-  if (
-    Number.isFinite(communityIdFromEvent) &&
-    communityIdFromEvent > 0 &&
-    expectedModuleKeys &&
-    expectedModuleKeys.length === 1
-  ) {
-    const moduleKey = String(expectedModuleKeys[0]);
-    await applyModuleAddressUpdate(
-      {
-        db: context.db,
-        network: context.network,
-      },
-      {
-        communityId: communityIdFromEvent,
-        moduleKey,
-        oldAddress: "0x0000000000000000000000000000000000000000",
-        newAddress: meta.emitterAddress,
-        blockNumber: meta.blockNumber,
-        logIndex: meta.logIndex,
-        txHash: meta.txHash,
-        timestamp: meta.timestamp,
-      }
-    );
-
-    return {
-      communityId: communityIdFromEvent,
-      moduleKey,
-    };
-  }
-
-  await writeUnmappedEmitterTelemetry({
-    db: context.db,
-    chainId: context.network.chainId,
-    emitterAddress: meta.emitterAddress,
-    moduleKeyHint: expectedModuleKeys?.join(",") ?? undefined,
-    eventName: meta.eventName,
-    blockNumber: meta.blockNumber,
-    txHash: meta.txHash,
-    logIndex: meta.logIndex,
-    timestamp: meta.timestamp,
-  });
-
-  return null;
-};
 
 ponder.on("CommunityRegistry:CommunityRegistered", async ({ event, context }) => {
   await projectCommunityRegistered(context, event);
@@ -626,23 +826,23 @@ ponder.on("CommunityRegistry:CommunityParentUpdated", async ({ event, context })
 
 ponder.on("CommunityRegistry:ModuleAddressUpdated", async ({ event, context }) => {
   const meta = getEventMeta(event);
+  // Counts only when the contract proves it is of the community (SHI-359); the treasury Safe starts its custody
+  // projection there (SHI-247).
+  await applyRegistration(context, event, {
+    communityId: Number(event.args.communityId),
+    moduleKey: normalizeModuleKey(String(event.args.moduleKey)),
+    oldAddress: String(event.args.oldAddress),
+    newAddress: String(event.args.newAddress),
+    blockNumber: meta.blockNumber,
+    logIndex: meta.logIndex,
+    txHash: meta.txHash,
+    timestamp: meta.timestamp,
+  });
+});
 
-  await applyModuleAddressUpdate(
-    {
-      db: context.db,
-      network: context.network,
-    },
-    {
-      communityId: Number(event.args.communityId),
-      moduleKey: normalizeModuleKey(String(event.args.moduleKey)),
-      oldAddress: String(event.args.oldAddress),
-      newAddress: String(event.args.newAddress),
-      blockNumber: meta.blockNumber,
-      logIndex: meta.logIndex,
-      txHash: meta.txHash,
-      timestamp: meta.timestamp,
-    }
-  );
+// An AccessManager whose roles are wired after its registration proves its community then (SHI-359)
+ponder.on("ShiftAccessManager:TargetFunctionRoleUpdated", async ({ event, context }) => {
+  await checkPendingOfEmitter(context, event);
 });
 
 ponder.on("RequestHub:RequestCreated", async ({ event, context }) => {
@@ -715,7 +915,7 @@ ponder.on("DraftsManager:DraftCreated", async ({ event, context }) => {
   const now = toDate(event.block.timestamp);
   const draftId = Number(event.args.draftId);
   const draftKey = buildDraftId(resolved.communityId, draftId);
-  const actionBundle = await readDraftActionBundleOrFallback({ context, event, draftId });
+  const actions = await readDraftActions(context, event);
 
   await context.db
     .insert(drafts)
@@ -725,10 +925,8 @@ ponder.on("DraftsManager:DraftCreated", async ({ event, context }) => {
       communityId: resolved.communityId,
       requestId: Number(event.args.requestId),
       status: draftStatuses[0],
-      targets: actionBundle.targets,
-      values: actionBundle.values,
-      calldatas: actionBundle.calldatas,
-      actionsHash: actionBundle.actionsHash,
+      ...actions,
+      actionsHash: event.args.actionsHash,
       latestVersionCid: event.args.versionCID,
       escalatedProposalId: null,
       createdAt: now,
@@ -738,10 +936,8 @@ ponder.on("DraftsManager:DraftCreated", async ({ event, context }) => {
       communityId: resolved.communityId,
       requestId: Number(event.args.requestId),
       status: draftStatuses[0],
-      targets: actionBundle.targets,
-      values: actionBundle.values,
-      calldatas: actionBundle.calldatas,
-      actionsHash: actionBundle.actionsHash,
+      ...actions,
+      actionsHash: event.args.actionsHash,
       latestVersionCid: event.args.versionCID,
       updatedAt: now,
     });
@@ -760,94 +956,36 @@ ponder.on("DraftsManager:DraftCreated", async ({ event, context }) => {
     .onConflictDoNothing();
 });
 
-async function readDraftActionBundleOrFallback({
-  context,
-  event,
-  draftId,
-}: {
-  context: any;
-  event: any;
-  draftId: number;
-}) {
-  const fallbackHash = String(event.args.actionsHash ?? "0x");
+const draftsAbi = parseAbi([
+  "struct ActionBundle { address[] targets; uint256[] values; bytes[] calldatas; bytes32 actionsHash; }",
+  "function getDraft(uint256 draftId) view returns (uint256 draftCommunityId, uint256 requestId, address author, address[] contributors, ActionBundle actions, string[] versionCIDs, uint8 status, uint64 createdAt, uint64 reviewStartedAt, uint64 finalizedAt, uint256 proposalId)",
+]);
 
+/**
+ * The event carries only the hash of the actions. Empty for a draft with options, whose hash covers the options, and for
+ * a contract that refuses to answer. A failure of the node is thrown, so the event is read again.
+ */
+const readDraftActions = async (context: any, event: any) => {
   try {
-    const onchainDraft = await context.client.readContract({
-      abi: event.abi,
+    const draft = await context.client.readContract({
+      abi: draftsAbi,
       address: event.log.address,
       functionName: "getDraft",
-      args: [BigInt(draftId)],
+      args: [event.args.draftId],
     });
-
-    const tuple = onchainDraft as {
-      actions?: {
-        targets?: string[];
-        values?: bigint[];
-        calldatas?: string[];
-        actionsHash?: string;
-      };
-      [index: number]: unknown;
-    };
-
-    const actionsTuple = (tuple.actions ?? tuple[4] ?? {}) as {
-      targets?: unknown;
-      values?: unknown;
-      calldatas?: unknown;
-      actionsHash?: unknown;
-      [index: number]: unknown;
-    };
-
-    const targets = Array.isArray(actionsTuple.targets)
-      ? actionsTuple.targets.map((value) => String(value))
-      : Array.isArray(actionsTuple[0])
-      ? (actionsTuple[0] as unknown[]).map((value) => String(value))
-      : [];
-
-    const valuesRaw = Array.isArray(actionsTuple.values)
-      ? actionsTuple.values
-      : Array.isArray(actionsTuple[1])
-      ? (actionsTuple[1] as unknown[])
-      : [];
-
-    const values = valuesRaw.map((value) => {
-      if (typeof value === "bigint") return value.toString();
-      if (typeof value === "number") return Math.trunc(value).toString();
-      return String(value);
-    });
-
-    const calldatas = Array.isArray(actionsTuple.calldatas)
-      ? actionsTuple.calldatas.map((value) => String(value))
-      : Array.isArray(actionsTuple[2])
-      ? (actionsTuple[2] as unknown[]).map((value) => String(value))
-      : [];
-
-    const actionsHashCandidate =
-      typeof actionsTuple.actionsHash === "string"
-        ? actionsTuple.actionsHash
-        : typeof actionsTuple[3] === "string"
-        ? String(actionsTuple[3])
-        : fallbackHash;
-
-    return {
-      targets,
-      values,
-      calldatas,
-      actionsHash: actionsHashCandidate,
-    };
+    const { targets, values, calldatas } = draft[4];
+    return { targets: [...targets], values: values.map(String), calldatas: [...calldatas] };
   } catch (error) {
-    console.warn("[indexer] failed to enrich draft action bundle from chain, using fallback", {
-      draftId,
-      error,
+    if (!isContractRefusal(error)) throw error;
+    console.error("[indexer] a draft is stored without its actions: the contract refuses getDraft", {
+      contract: event.log.address,
+      draftId: String(event.args.draftId),
+      transaction: event.transaction.hash,
+      reason: (error as Error).message,
     });
-
-    return {
-      targets: [],
-      values: [],
-      calldatas: [],
-      actionsHash: fallbackHash,
-    };
+    return { targets: [], values: [], calldatas: [] };
   }
-}
+};
 
 ponder.on("DraftsManager:VersionSnapshot", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "DraftsManager");
@@ -973,6 +1111,15 @@ ponder.on("DraftsManager:ProposalOutcomeUpdated", async ({ event, context }) => 
     .set({ state: outcome });
 });
 
+/**
+ * Executing a proposal sends this hash, so it is taken from the bytes the Governor hashed: the text in `event.args` has
+ * no null characters, and any invalid UTF-8 in it is already replaced.
+ */
+const hashOfDescription = (data: Hex) => {
+  const parameters = parseAbiParameters("uint256, address, address[], uint256[], bytes[], bytes[], uint256, uint256, bytes");
+  return keccak256(decodeAbiParameters(parameters, data)[8]);
+};
+
 ponder.on("ShiftGovernor:ProposalCreated", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
   if (!resolved) return;
@@ -980,7 +1127,8 @@ ponder.on("ShiftGovernor:ProposalCreated", async ({ event, context }) => {
   const createdAt = toDate(event.block.timestamp);
   const proposalKey = buildProposalId(resolved.communityId, event.args.proposalId);
   const description = event.args.description;
-  const descriptionHash = keccak256(toBytes(description));
+  const descriptionHash = hashOfDescription(event.log.data);
+  checkSameLength("targets, values and calldatas", event.args.targets, event.args.values, event.args.calldatas);
 
   await context.db
     .insert(proposals)
@@ -1016,49 +1164,44 @@ ponder.on("ShiftGovernor:MultiChoiceProposalCreated", async ({ event, context })
   const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
   if (!resolved) return;
 
-  const createdAt = toDate(event.block.timestamp);
-  const proposalKey = buildProposalId(resolved.communityId, event.args.proposalId);
-  const descriptionHash = keccak256(toBytes(event.args.description));
+  // The standard ProposalCreated of the same transaction already inserted the envelope row.
   const options = Array.from({ length: Number(event.args.numOptions) }, (_, i) => i);
-
-  await context.db
-    .insert(proposals)
-    .values({
-      id: proposalKey,
-      proposalId: event.args.proposalId.toString(),
-      communityId: resolved.communityId,
-      proposer: event.args.proposer,
-      descriptionCid: event.args.description,
-      descriptionHash,
-      targets: event.args.targets,
-      values: event.args.values.map((val) => val.toString()),
-      calldatas: event.args.calldatas,
-      state: "Active",
-      createdAt,
-      queuedAt: null,
-      executedAt: null,
-      multiChoiceOptions: options,
-    })
-    .onConflictDoUpdate({
-      proposer: event.args.proposer,
-      descriptionCid: event.args.description,
-      descriptionHash,
-      targets: event.args.targets,
-      values: event.args.values.map((val) => val.toString()),
-      calldatas: event.args.calldatas,
-      state: "Active",
-      multiChoiceOptions: options,
-    });
-});
-
-ponder.on("CountingMultiChoice:MultiChoiceEnabled", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CountingMultiChoice");
-  if (!resolved) return;
-
-  const options = Array.from({ length: Number(event.args.options) }, (_, i) => i);
   await context.db
     .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
     .set({ multiChoiceOptions: options });
+});
+
+ponder.on("ShiftGovernor:MultiChoiceOptionsCommitted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
+  if (!resolved) return;
+
+  const { targets: allTargets, values: allValues, calldatas: allCalldatas } = event.args;
+  checkSameLength("targets, values and calldatas of the options", allTargets, allValues, allCalldatas);
+  const bundles = allTargets.map((targets, i) => {
+    checkSameLength(`targets, values and calldatas of option ${i}`, targets, allValues[i]!, allCalldatas[i]!);
+    return { targets: [...targets], values: allValues[i]!.map(String), calldatas: [...allCalldatas[i]!] };
+  });
+  await context.db
+    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
+    .set({ multiChoiceBundles: bundles, multiChoiceOptionsHash: event.args.optionsHash });
+});
+
+ponder.on("ShiftGovernor:MultiChoiceWinnerSelected", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
+  if (!resolved) return;
+
+  await context.db
+    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
+    .set({ multiChoiceWinner: Number(event.args.winnerIndex) });
+});
+
+ponder.on("ShiftGovernor:ProposalCanceled", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
+  if (!resolved) return;
+
+  await context.db
+    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
+    .set({ state: "Canceled" });
 });
 
 ponder.on("ShiftGovernor:ProposalQueued", async ({ event, context }) => {
@@ -1081,15 +1224,6 @@ ponder.on("ShiftGovernor:ProposalExecuted", async ({ event, context }) => {
     .set({ state: "Executed", executedAt });
 });
 
-ponder.on("CountingMultiChoice:ProposalCanceled", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CountingMultiChoice");
-  if (!resolved) return;
-
-  await context.db
-    .update(proposals, { id: buildProposalId(resolved.communityId, event.args.proposalId) })
-    .set({ state: "Canceled" });
-});
-
 ponder.on("ShiftGovernor:VoteCast", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "ShiftGovernor");
   if (!resolved) return;
@@ -1109,27 +1243,6 @@ ponder.on("ShiftGovernor:VoteCast", async ({ event, context }) => {
       castAt,
     })
     .onConflictDoUpdate({ weight: event.args.weight, optionIndex: Number(event.args.support), castAt });
-});
-
-ponder.on("CountingMultiChoice:VoteCastMulti", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "CountingMultiChoice");
-  if (!resolved) return;
-
-  const castAt = toDate(event.block.timestamp);
-  const id = buildVoteId(resolved.communityId, event.args.proposalId, event.args.voter);
-
-  await context.db
-    .insert(proposalVotes)
-    .values({
-      id,
-      communityId: resolved.communityId,
-      proposalId: event.args.proposalId.toString(),
-      voter: event.args.voter,
-      weight: event.args.totalWeight,
-      optionIndex: null,
-      castAt,
-    })
-    .onConflictDoUpdate({ weight: event.args.totalWeight, optionIndex: null, castAt });
 });
 
 ponder.on("ShiftGovernor:MultiChoiceVoteCast", async ({ event, context }) => {
@@ -1169,17 +1282,32 @@ ponder.on("Engagements:EngagementSubmitted", async ({ event, context }) => {
   });
 });
 
+const verifierMeta = (event: any) => {
+  const meta = getEventMeta(event);
+  return { txHash: meta.txHash, logIndex: meta.logIndex, blockNumber: meta.blockNumber, occurredAt: meta.timestamp };
+};
+
 ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
   const resolved = await resolveOrAlert(context, event, "VerifierManager");
   if (!resolved) return;
 
-  const engagementId = Number(event.args.engagementId);
   const jurors = event.args.jurors as Address[];
   const powers = event.args.powers as bigint[];
-
-  await context.db
-    .update(engagements, { id: buildEngagementId(resolved.communityId, engagementId) })
-    .set({ communityId: resolved.communityId });
+  checkSameLength("jurors and powers", jurors, powers);
+  const selection = decodeSelectionId(BigInt(event.args.engagementId));
+  if (!selection) {
+    console.warn("[indexer][jurors] selection id out of range, skipped", { selectionId: String(event.args.engagementId) });
+    return;
+  }
+  // The jury of an appeal is drawn under an offset id: it is not an engagement.
+  if (selection.kind === "appeal") {
+    await projectAppealJurors(context.db, { communityId: resolved.communityId, appealId: selection.appealId, jurors });
+    return;
+  }
+  const { engagementId } = selection;
+  // The same draw again must not erase the votes it already has.
+  const drawn = await findRow(context.db, jurorSelections, buildEngagementId(resolved.communityId, engagementId));
+  if (drawn?.selectedTxHash === getEventMeta(event).txHash) return;
 
   for (let i = 0; i < jurors.length; i += 1) {
     const juror = jurors[i]!;
@@ -1196,9 +1324,171 @@ ponder.on("VerifierManager:JurorsSelected", async ({ event, context }) => {
       })
       .onConflictDoUpdate({ weight: powers[i], decision: null, decidedAt: null });
   }
+
+  await projectJurorSelection(context.db, {
+    communityId: resolved.communityId,
+    engagementId,
+    jurors,
+    powers,
+    seed: BigInt(event.args.seed),
+    weighted: Boolean(event.args.weighted),
+    ...verifierMeta(event),
+  });
 });
 
+ponder.on("VerifierManager:FraudReported", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierManager");
+  if (!resolved) return;
+  // Incorrect votes on an appeal panel are reported under its selection id: file them under the appealed engagement.
+  const selection = decodeSelectionId(BigInt(event.args.engagementId));
+  let engagementId: number | null = selection?.kind === "engagement" ? selection.engagementId : null;
+  if (selection?.kind === "appeal") {
+    const appeal = await findRow(context.db, engagementAppeals, buildAppealProjectionId(resolved.communityId, selection.appealId));
+    engagementId = appeal?.engagementId ?? null;
+  }
+  if (engagementId === null) {
+    console.warn("[indexer][fraud] report for an unknown selection, skipped", { selectionId: String(event.args.engagementId) });
+    return;
+  }
+  await projectFraudReport(context.db, {
+    communityId: resolved.communityId,
+    engagementId,
+    offenders: [...(event.args.offenders as readonly string[])],
+    evidenceCid: String(event.args.evidenceCID),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierPowerToken1155:VerifierGranted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierPowerToken1155");
+  if (!resolved) return;
+  await projectVerifierGranted(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.to,
+    amount: event.args.amount,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierPowerToken1155:VerifierRevoked", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierPowerToken1155");
+  if (!resolved) return;
+  await projectVerifierRevoked(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.from,
+    amount: event.args.amount,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifierPowerAdjusted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifierPowerAdjusted(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.verifier,
+    oldPower: event.args.oldPower,
+    newPower: event.args.newPower,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifierSetUpdated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifierSetUpdated(context.db, {
+    communityId: resolved.communityId,
+    verifierCount: event.args.verifierCount,
+    totalPower: event.args.totalPower,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifiersBanned", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifiersBanned(context.db, {
+    communityId: resolved.communityId,
+    offenders: [...event.args.offenders] as string[],
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:ElectionCreated", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectElectionCreated(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    seats: Number(event.args.seats),
+    applyEnd: BigInt(event.args.applyEnd),
+    voteEnd: BigInt(event.args.voteEnd),
+    snapshot: BigInt(event.args.snapshot),
+    metadataCid: String(event.args.metadataCID),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:CandidateApplied", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectCandidateApplied(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    candidate: event.args.candidate,
+    platformCid: String(event.args.platformCID),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:ElectionVoteCast", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectElectionVoteCast(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    voter: event.args.voter,
+    candidate: event.args.candidate,
+    weight: BigInt(event.args.weight),
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:ElectionFinalized", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectElectionFinalized(context.db, {
+    communityId: resolved.communityId,
+    electionId: BigInt(event.args.electionId),
+    winners: [...(event.args.winners as readonly string[])],
+    ...verifierMeta(event),
+  });
+});
+
+ponder.on("VerifierElection:VerifierUnbanned", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "VerifierElection");
+  if (!resolved) return;
+  await projectVerifierUnbanned(context.db, {
+    communityId: resolved.communityId,
+    verifier: event.args.verifier,
+    reasonCid: event.args.reasonCID,
+    ...verifierMeta(event),
+  });
+});
+
+/** The jury an Engagements event is about, for its request. Goes before the community is resolved: a replaced module still finishes its juries. */
+const juryOf = (event: any, kind: JuryKind, subjectId: unknown) => {
+  const { emitterAddress: engagementsAddress, timestamp: at, txHash } = getEventMeta(event);
+  return { engagementsAddress, kind, subjectId: Number(subjectId), at, txHash };
+};
+
 ponder.on("Engagements:JurorsAssigned", async ({ event, context }) => {
+  await projectJuryAssigned(context.db, juryOf(event, "engagement", event.args.engagementId));
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
 
@@ -1219,6 +1509,20 @@ ponder.on("Engagements:JurorsAssigned", async ({ event, context }) => {
       })
       .onConflictDoNothing();
   }
+  await projectVerifierPanel(context.db, { communityId: resolved.communityId, kind: "engagement", subjectId: engagementId, jurors });
+});
+
+ponder.on("Engagements:JurorsNonParticipation", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Engagements");
+  if (!resolved) return;
+
+  const engagementId = Number(event.args.engagementId);
+  const decidedAt = toDate(event.block.timestamp);
+  for (const juror of event.args.jurors as Address[]) {
+    await context.db
+      .update(jurorAssignments, { id: buildJurorAssignmentId(resolved.communityId, engagementId, juror) })
+      .set({ decision: "NO_VOTE", decidedAt });
+  }
 });
 
 ponder.on("Engagements:EngagementVerified", async ({ event, context }) => {
@@ -1235,6 +1539,7 @@ ponder.on("Engagements:EngagementVerified", async ({ event, context }) => {
 });
 
 ponder.on("Engagements:EngagementResolved", async ({ event, context }) => {
+  await projectJurySubjectResolved(context.db, juryOf(event, "engagement", event.args.engagementId));
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
 
@@ -1248,19 +1553,13 @@ ponder.on("Engagements:EngagementResolved", async ({ event, context }) => {
     resolvedAt: toDate(event.block.timestamp),
     evidence: { eventName: "EngagementResolved", txHash: meta.txHash, blockNumber: meta.blockNumber },
   });
-});
-
-ponder.on("Engagements:EngagementRevoked", async ({ event, context }) => {
-  const resolved = await resolveOrAlert(context, event, "Engagements");
-  if (!resolved) return;
-
-  const meta = getEventMeta(event);
-  await projectEngagementRevoked(context.db, {
+  // A successful appeal re-emits this as Approved, which moves the first panel's matches (SHI-302).
+  await scorePanel(context.db, {
     communityId: resolved.communityId,
-    engagementId: Number(event.args.engagementId),
-    revoker: event.args.revoker,
-    resolvedAt: toDate(event.block.timestamp),
-    evidence: { eventName: "EngagementRevoked", txHash: meta.txHash, blockNumber: meta.blockNumber },
+    kind: "engagement",
+    subjectId: Number(event.args.engagementId),
+    final: Number(event.args.status) === 2 ? "REJECTED" : "APPROVED",
+    at: toDate(event.block.timestamp),
   });
 });
 
@@ -1277,6 +1576,41 @@ ponder.on("Engagements:AppealSubmitted", async ({ event, context }) => {
     reason: event.args.reason,
     submittedAt: toDate(event.block.timestamp),
     evidence: { eventName: "AppealSubmitted", txHash: meta.txHash, blockNumber: meta.blockNumber },
+  });
+});
+
+// Appeal panel and votes (SHI-309). The panel draw also arrives as VerifierManager:JurorsSelected under an offset id.
+ponder.on("Engagements:AppealJurorsAssigned", async ({ event, context }) => {
+  await projectJuryAssigned(context.db, juryOf(event, "appeal", event.args.appealId));
+  const resolved = await resolveOrAlert(context, event, "Engagements");
+  if (!resolved) return;
+
+  await projectAppealPanelDrawn(context.db, {
+    communityId: resolved.communityId,
+    appealId: Number(event.args.appealId),
+    jurors: event.args.jurors as Address[],
+    drawnAt: toDate(event.block.timestamp),
+    txHash: getEventMeta(event).txHash,
+  });
+  await projectVerifierPanel(context.db, {
+    communityId: resolved.communityId,
+    kind: "appeal",
+    subjectId: Number(event.args.appealId),
+    jurors: event.args.jurors as Address[],
+  });
+});
+
+ponder.on("Engagements:AppealVoted", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "Engagements");
+  if (!resolved) return;
+
+  await projectAppealVote(context.db, {
+    communityId: resolved.communityId,
+    appealId: Number(event.args.appealId),
+    juror: String(event.args.juror),
+    approve: Boolean(event.args.approve),
+    votedAt: toDate(event.block.timestamp),
+    txHash: getEventMeta(event).txHash,
   });
 });
 
@@ -1298,16 +1632,29 @@ ponder.on("ValuableActionSBT:TokenIssued", async ({ event, context }) => {
   });
 });
 
-// The contract declares AppealResolved but never emits it today; kept so the projection is ready.
+// AppealResolved is emitted by Engagements.voteAppeal / resolveExpiredAppeal (SHI-131). A winning appeal also emits
+// EngagementResolved(Approved), which updates the engagement row.
 ponder.on("Engagements:AppealResolved", async ({ event, context }) => {
+  await projectJurySubjectResolved(context.db, juryOf(event, "appeal", event.args.appealId));
   const resolved = await resolveOrAlert(context, event, "Engagements");
   if (!resolved) return;
 
-  await projectAppealResolved(context.db, {
-    communityId: resolved.communityId,
-    appealId: Number(event.args.appealId),
-    statusIndex: Number(event.args.status),
-    resolvedAt: toDate(event.block.timestamp),
+  const appealId = Number(event.args.appealId);
+  const { communityId } = resolved;
+  const at = toDate(event.block.timestamp);
+  await projectAppealResolved(context.db, { communityId, appealId, statusIndex: Number(event.args.status), resolvedAt: at });
+
+  // `voteAppeal` reaching quorum emits AppealVoted in this same tx; without it the appeal expired.
+  const appeal = await findRow(context.db, engagementAppeals, buildAppealProjectionId(communityId, appealId));
+  if (appeal && appeal.lastVoteTxHash !== getEventMeta(event).txHash) {
+    await recordAppealNoVotes(context.db, { communityId, appealId, at });
+  }
+  await scorePanel(context.db, {
+    communityId,
+    kind: "appeal",
+    subjectId: appealId,
+    final: Number(event.args.status) === 1 ? "APPROVED" : "REJECTED",
+    at,
   });
 });
 
@@ -1317,8 +1664,7 @@ ponder.on("ValuableActionRegistry:ValuableActionCreated", async ({ event, contex
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const va = event.args.valuableAction as any;
   const next = reduceValuableActionLifecycle(current, {
     kind: "created",
@@ -1327,6 +1673,7 @@ ponder.on("ValuableActionRegistry:ValuableActionCreated", async ({ event, contex
     titleTemplate: (va?.titleTemplate as string | undefined) ?? null,
     evidenceSpecCid: (va?.evidenceSpecCID as string | undefined) ?? null,
     metadataSchemaId: (va?.metadataSchemaId as string | undefined) ?? null,
+    proposer: event.args.creator ? String(event.args.creator).toLowerCase() : null,
     blockNumber: BigInt(event.block.number),
     txHash: String(event.transaction.hash),
   });
@@ -1346,8 +1693,7 @@ ponder.on("ValuableActionRegistry:ValuableActionUpdated", async ({ event, contex
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const va = event.args.valuableAction as any;
   const next = reduceValuableActionLifecycle(current, {
     kind: "updated",
@@ -1375,10 +1721,57 @@ ponder.on("ValuableActionRegistry:ValuableActionActivated", async ({ event, cont
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const next = reduceValuableActionLifecycle(current, {
     kind: "activated",
+    communityId: resolved.communityId,
+    actionId,
+    blockNumber: BigInt(event.block.number),
+    txHash: String(event.transaction.hash),
+  });
+
+  await upsertValuableActionProjection({
+    context,
+    communityId: resolved.communityId,
+    actionId,
+    next,
+    event,
+  });
+});
+
+ponder.on("ValuableActionRegistry:ValuableActionPendingCancelled", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ValuableActionRegistry");
+  if (!resolved) return;
+
+  const actionId = Number(event.args.id);
+  const id = buildValuableActionId(resolved.communityId, actionId);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
+  const next = reduceValuableActionLifecycle(current, {
+    kind: "cancelled",
+    communityId: resolved.communityId,
+    actionId,
+    blockNumber: BigInt(event.block.number),
+    txHash: String(event.transaction.hash),
+  });
+
+  await upsertValuableActionProjection({
+    context,
+    communityId: resolved.communityId,
+    actionId,
+    next,
+    event,
+  });
+});
+
+ponder.on("ValuableActionRegistry:ValuableActionPendingRejected", async ({ event, context }) => {
+  const resolved = await resolveOrAlert(context, event, "ValuableActionRegistry");
+  if (!resolved) return;
+
+  const actionId = Number(event.args.id);
+  const id = buildValuableActionId(resolved.communityId, actionId);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
+  const next = reduceValuableActionLifecycle(current, {
+    kind: "rejected",
     communityId: resolved.communityId,
     actionId,
     blockNumber: BigInt(event.block.number),
@@ -1400,8 +1793,7 @@ ponder.on("ValuableActionRegistry:ValuableActionDeactivated", async ({ event, co
 
   const actionId = Number(event.args.id);
   const id = buildValuableActionId(resolved.communityId, actionId);
-  const currentRows = await context.db.select().from(valuableActions).where(eq(valuableActions.id, id)).limit(1);
-  const current = asValuableActionProjection(currentRows[0]);
+  const current = asValuableActionProjection(await findRow(context.db, valuableActions, id));
   const next = reduceValuableActionLifecycle(current, {
     kind: "deactivated",
     communityId: resolved.communityId,

@@ -5,15 +5,13 @@ import { listCrucialFlowsCatalog, resolveCrucialFlowsCatalog } from "../../../..
 
 const BASELINE_FLOW_IDS = [
   "coordination.paramController.setGovernanceParams",
-  "coordination.paramController.setEligibilityParams",
   "coordination.paramController.setRevenuePolicy",
   "governance.timelock.executeQueuedProposalAction",
   "verification.verifierElection.setVerifierSet",
   "verification.valuableActionRegistry.activateFromGovernance",
   "economy.treasuryAdapter.setCapBps",
   "economy.revenueRouter.setSupportedToken",
-  "commerce.marketplace.setCommunityActive",
-  "commerce_housing.marketplace.setCommerceDisputes"
+  "commerce.store.setCommunityActive"
 ];
 
 describe("crucial flows catalog", () => {

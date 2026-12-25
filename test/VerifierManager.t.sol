@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test, console} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {VerifierManager} from "../contracts/modules/VerifierManager.sol";
@@ -9,10 +8,10 @@ import {VerifierElection} from "../contracts/modules/VerifierElection.sol";
 import {VerifierPowerToken1155} from "../contracts/tokens/VerifierPowerToken1155.sol";
 import {ParamController} from "../contracts/modules/ParamController.sol";
 import {Errors} from "../contracts/libs/Errors.sol";
-import {Roles} from "../contracts/libs/Roles.sol";
+import {JuryDraws} from "./mocks/JuryDraws.sol";
 import {MockCommunityRegistry} from "./mocks/MockCommunityRegistry.sol";
 
-contract VerifierManagerTest is Test {
+contract VerifierManagerTest is JuryDraws {
     VerifierManager public verifierManager;
     VerifierElection public verifierElection;
     VerifierPowerToken1155 public vpt;
@@ -56,7 +55,7 @@ contract VerifierManagerTest is Test {
         // Deploy contracts
         accessManager = new AccessManager(governance);
         vpt = new VerifierPowerToken1155(address(accessManager), BASE_URI, COMMUNITY_ID_1);
-        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID_1);
+        verifierElection = new VerifierElection(address(accessManager), address(vpt), COMMUNITY_ID_1, address(0xE1EC), address(0xE1EC1));
         registry = new MockCommunityRegistry();
         paramController = new ParamController(governance);
         vm.prank(governance);
@@ -72,15 +71,7 @@ contract VerifierManagerTest is Test {
 
         vm.startPrank(governance);
         accessManager.grantRole(accessManager.ADMIN_ROLE(), timelock, 0);
-        bytes4[] memory managerSelectors = new bytes4[](2);
-        managerSelectors[0] = bytes4(keccak256("selectJurors(uint256,uint256,uint256,bool,address)"));
-        managerSelectors[1] = bytes4(keccak256("reportFraud(uint256,address[],string)"));
-        accessManager.setTargetFunctionRole(
-            address(verifierManager),
-            managerSelectors,
-            Roles.VERIFIER_MANAGER_CALLER_ROLE
-        );
-        accessManager.grantRole(Roles.VERIFIER_MANAGER_CALLER_ROLE, engagementsContract, 0);
+        _wireVerifierManager(accessManager, address(verifierManager), engagementsContract);
         bytes4[] memory electionSelectors = new bytes4[](4);
         electionSelectors[0] = verifierElection.setVerifierSet.selector;
         electionSelectors[1] = verifierElection.banVerifiers.selector;
@@ -129,6 +120,29 @@ contract VerifierManagerTest is Test {
         vm.stopPrank();
     }
     
+    /// @dev Freezes the jury and draws it at once, as a request answered with `seed`
+    function _selectJurors(uint256 claimId, uint256 panelSize, uint256 seed, address excluded)
+        internal
+        returns (address[] memory)
+    {
+        vm.startPrank(engagementsContract);
+        verifierManager.freezeJury(claimId, panelSize, _excluding(excluded));
+        address[] memory selected = verifierManager.drawJury(claimId, seed);
+        vm.stopPrank();
+        return selected;
+    }
+
+    function _excluding(address who) internal pure returns (address[] memory list) {
+        list = new address[](who == address(0) ? 0 : 1);
+        if (who != address(0)) list[0] = who;
+    }
+
+    function _setWeighting(bool weighted) internal {
+        bytes32 key = verifierManager.USE_VPT_WEIGHTING();
+        vm.prank(governance);
+        paramController.setBool(COMMUNITY_ID_1, key, weighted);
+    }
+
     /*//////////////////////////////////////////////////////////////
                            CONSTRUCTOR TESTS
     //////////////////////////////////////////////////////////////*/
@@ -160,14 +174,13 @@ contract VerifierManagerTest is Test {
         uint256 claimId = 1;
         uint256 panelSize = 3;
         uint256 seed = 12345;
-        bool useWeighting = true;
         
+        vm.startPrank(engagementsContract);
+        verifierManager.freezeJury(claimId, panelSize, _excluding(address(0)));
         vm.expectEmit(true, true, false, false);
         emit JurorsSelected(claimId, COMMUNITY_ID_1, new address[](0), new uint256[](0), seed, true);
-        
-        vm.prank(engagementsContract);
-        address[] memory selectedJurors = verifierManager.selectJurors(claimId, panelSize, seed, useWeighting, address(0)
-        );
+        address[] memory selectedJurors = verifierManager.drawJury(claimId, seed);
+        vm.stopPrank();
         
         assertEq(selectedJurors.length, panelSize);
         
@@ -186,11 +199,9 @@ contract VerifierManagerTest is Test {
         uint256 claimId = 2;
         uint256 panelSize = 3;
         uint256 seed = 54321;
-        bool useWeighting = false;
+        _setWeighting(false);
         
-        vm.prank(engagementsContract);
-        address[] memory selectedJurors = verifierManager.selectJurors(claimId, panelSize, seed, useWeighting, address(0)
-        );
+        address[] memory selectedJurors = _selectJurors(claimId, panelSize, seed, address(0));
         
         assertEq(selectedJurors.length, panelSize);
         
@@ -203,9 +214,9 @@ contract VerifierManagerTest is Test {
     }
     
     function testSelectJurorsExcludesParticipantUniform() public {
+        _setWeighting(false);
         for (uint256 i = 0; i < 8; i++) {
-            vm.prank(engagementsContract);
-            address[] memory selected = verifierManager.selectJurors(900 + i, 4, 1000 + i, false, verifier3);
+            address[] memory selected = _selectJurors(900 + i, 4, 1000 + i, verifier3);
             assertEq(selected.length, 4);
             for (uint256 j = 0; j < selected.length; j++) {
                 assertTrue(selected[j] != verifier3);
@@ -215,8 +226,7 @@ contract VerifierManagerTest is Test {
 
     function testSelectJurorsExcludesParticipantWeighted() public {
         for (uint256 i = 0; i < 8; i++) {
-            vm.prank(engagementsContract);
-            address[] memory selected = verifierManager.selectJurors(950 + i, 4, 2000 + i, true, verifier3);
+            address[] memory selected = _selectJurors(950 + i, 4, 2000 + i, verifier3);
             assertEq(selected.length, 4);
             for (uint256 j = 0; j < selected.length; j++) {
                 assertTrue(selected[j] != verifier3);
@@ -228,7 +238,7 @@ contract VerifierManagerTest is Test {
         // 5 eligible, 1 excluded => 4 available, panel of 5 must revert with the post-exclusion pool size
         vm.expectRevert(abi.encodeWithSelector(Errors.InsufficientVerifiers.selector, 4, 5));
         vm.prank(engagementsContract);
-        verifierManager.selectJurors(970, 5, 12345, false, verifier1);
+        verifierManager.freezeJury(970, 5, _excluding(verifier1));
     }
 
     function testSelectJurorsLoneEligibleParticipantReverts() public {
@@ -241,46 +251,47 @@ contract VerifierManagerTest is Test {
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InsufficientVerifiers.selector, 0, 1));
         vm.prank(engagementsContract);
-        verifierManager.selectJurors(971, 1, 12345, false, verifier1);
+        verifierManager.freezeJury(971, 1, _excluding(verifier1));
     }
 
     function testSelectJurorsExcludedNotEligibleLeavesPoolUnchanged() public {
         address outsider = address(0xBEEF);
-        vm.prank(engagementsContract);
-        address[] memory selected = verifierManager.selectJurors(972, 5, 12345, false, outsider);
+        address[] memory selected = _selectJurors(972, 5, 12345, outsider);
         assertEq(selected.length, 5);
     }
 
     function testSelectJurorsNonEngagementsReverts() public {
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, unauthorizedUser));
         vm.prank(unauthorizedUser);
-        verifierManager.selectJurors(1, 3, 12345, false, address(0));
+        verifierManager.freezeJury(1, 3, _excluding(address(0)));
     }
     
     function testSelectJurorsZeroPanelSizeReverts() public {
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Panel size cannot be zero"));
         vm.prank(engagementsContract);
-        verifierManager.selectJurors(1, 0, 12345, false, address(0));
+        verifierManager.freezeJury(1, 0, _excluding(address(0)));
     }
     
     function testSelectJurorsInsufficientVerifiersReverts() public {
         // Try to select more jurors than available verifiers
         vm.expectRevert();
         vm.prank(engagementsContract);
-        verifierManager.selectJurors(1, 10, 12345, false, address(0)); // Only 5 verifiers available
+        verifierManager.freezeJury(1, 10, _excluding(address(0))); // Only 5 verifiers available
     }
     
     function testSelectJurorsAlreadySelectedReverts() public {
         uint256 claimId = 1;
         
         // First selection succeeds
-        vm.prank(engagementsContract);
-        verifierManager.selectJurors(claimId, 3, 12345, false, address(0));
+        _selectJurors(claimId, 3, 12345, address(0));
         
-        // Second selection for same claim should fail
+        // Neither step can be repeated for the same claim
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Jury already frozen"));
+        vm.prank(engagementsContract);
+        verifierManager.freezeJury(claimId, 3, _excluding(address(0)));
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Jurors already selected for engagement"));
         vm.prank(engagementsContract);
-        verifierManager.selectJurors(claimId, 3, 54321, false, address(0));
+        verifierManager.drawJury(claimId, 54321);
     }
     
     function testSelectJurorsNoEligibleVerifiers() public {
@@ -296,7 +307,7 @@ contract VerifierManagerTest is Test {
 
         vm.expectRevert();
         vm.prank(engagementsContract);
-        verifierManager.selectJurors(1, 3, 12345, false, address(0));
+        verifierManager.freezeJury(1, 3, _excluding(address(0)));
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -306,8 +317,7 @@ contract VerifierManagerTest is Test {
     function testReportFraud() public {
         // First select jurors
         uint256 claimId = 1;
-        vm.prank(engagementsContract);
-        address[] memory selectedJurors = verifierManager.selectJurors(claimId, 3, 12345, false, address(0));
+        address[] memory selectedJurors = _selectJurors(claimId, 3, 12345, address(0));
         
         // Report some of them as fraudulent
         address[] memory offenders = new address[](2);
@@ -352,8 +362,7 @@ contract VerifierManagerTest is Test {
     function testReportFraudOffenderNotSelectedReverts() public {
         // Select jurors
         uint256 claimId = 1;
-        vm.prank(engagementsContract);
-        verifierManager.selectJurors(claimId, 3, 12345, false, address(0));
+        _selectJurors(claimId, 3, 12345, address(0));
         
         // Try to report someone who wasn't selected
         address[] memory offenders = new address[](1);
@@ -405,8 +414,7 @@ contract VerifierManagerTest is Test {
         assertFalse(selectionBefore.completed);
         
         // After selection
-        vm.prank(engagementsContract);
-        verifierManager.selectJurors(claimId, 3, 12345, false, address(0));
+        _selectJurors(claimId, 3, 12345, address(0));
         
         VerifierManager.JurorSelection memory selectionAfter = verifierManager.getJurorSelection(claimId);
         assertTrue(selectionAfter.completed);
@@ -416,15 +424,13 @@ contract VerifierManagerTest is Test {
     }
 
     function testEntropyDiffersAcrossBlocksWithSameInputSeed() public {
-        vm.prank(engagementsContract);
-        verifierManager.selectJurors(701, 3, 11111, true, address(0));
+        _selectJurors(701, 3, 11111, address(0));
         VerifierManager.JurorSelection memory first = verifierManager.getJurorSelection(701);
 
         vm.roll(block.number + 1);
         vm.warp(block.timestamp + 12);
 
-        vm.prank(engagementsContract);
-        verifierManager.selectJurors(702, 3, 11111, true, address(0));
+        _selectJurors(702, 3, 11111, address(0));
         VerifierManager.JurorSelection memory second = verifierManager.getJurorSelection(702);
 
         assertTrue(first.seed != second.seed);
@@ -439,8 +445,7 @@ contract VerifierManagerTest is Test {
             vm.warp(block.timestamp + 9);
 
             uint256 claimId = 800 + i;
-            vm.prank(engagementsContract);
-            address[] memory selected = verifierManager.selectJurors(claimId, 3, 424242, true, address(0));
+            address[] memory selected = _selectJurors(claimId, 3, 424242, address(0));
 
             bytes32 panelHash = keccak256(abi.encode(selected));
             if (i == 0) {
@@ -465,9 +470,7 @@ contract VerifierManagerTest is Test {
         paramController.setBool(COMMUNITY_ID_1, verifierManager.USE_VPT_WEIGHTING(), true);
         vm.stopPrank();
         
-        vm.prank(engagementsContract);
-        address[] memory selectedJurors = verifierManager.selectJurors(claimId, 3, 12345, false, address(0) // Even though we pass false, community config should override
-        );
+        address[] memory selectedJurors = _selectJurors(claimId, 3, 12345, address(0));
         
         assertEq(selectedJurors.length, 3);
         
@@ -485,13 +488,31 @@ contract VerifierManagerTest is Test {
         vm.stopPrank();
         
         uint256 claimId = 1;
-        vm.prank(engagementsContract);
-        address[] memory selectedJurors = verifierManager.selectJurors(claimId, 3, 12345, true, address(0));
+        address[] memory selectedJurors = _selectJurors(claimId, 3, 12345, address(0));
         
         // Verify selection worked (detailed weight capping is tested in the weighted selection logic)
         assertEq(selectedJurors.length, 3);
     }
     
+    /// @dev A power too big to pack counts as the biggest one that fits; no power still counts as 1
+    function testExtremePowersAreStillDrawn() public {
+        address[] memory verifiers = new address[](3);
+        uint256[] memory powers = new uint256[](3);
+        (verifiers[0], verifiers[1], verifiers[2]) = (verifier1, verifier2, verifier3);
+        (powers[0], powers[1], powers[2]) = (type(uint256).max, 0, 5);
+        vm.mockCall(
+            address(verifierElection),
+            abi.encodeCall(VerifierElection.getEligibleVerifiers, ()),
+            abi.encode(verifiers, powers)
+        );
+        address[] memory selected = _selectJurors(1, 3, 12345, address(0));
+        (, uint256[] memory selectedPowers) = verifierManager.getSelectedJurors(1);
+        for (uint256 i = 0; i < 3; i++) {
+            uint256 expected = selected[i] == verifier1 ? type(uint96).max : selected[i] == verifier2 ? 0 : 5;
+            assertEq(selectedPowers[i], expected);
+        }
+    }
+
     /*//////////////////////////////////////////////////////////////
                          SELECTION ALGORITHM TESTS
     //////////////////////////////////////////////////////////////*/
@@ -503,8 +524,7 @@ contract VerifierManagerTest is Test {
         for (uint256 i = 0; i < iterations; i++) {
             uint256 claimId = 1000 + i; // Use different claim IDs
             
-            vm.prank(engagementsContract);
-            address[] memory selected = verifierManager.selectJurors(claimId, 1, i + 1, true, address(0));
+            address[] memory selected = _selectJurors(claimId, 1, i + 1, address(0));
             
             // This test verifies the weighted selection functionality works
             assertEq(selected.length, 1);
@@ -516,11 +536,11 @@ contract VerifierManagerTest is Test {
     }
     
     function testUniformSelectionNoRepeats() public {
+        _setWeighting(false);
         uint256 claimId = 1;
         uint256 panelSize = 5; // Select all available verifiers
         
-        vm.prank(engagementsContract);
-        address[] memory selected = verifierManager.selectJurors(claimId, panelSize, 12345, false, address(0));
+        address[] memory selected = _selectJurors(claimId, panelSize, 12345, address(0));
         
         // Verify no duplicates
         for (uint256 i = 0; i < selected.length; i++) {
@@ -557,8 +577,7 @@ contract VerifierManagerTest is Test {
         verifierElection.banVerifiers(toBan, REASON_CID);
         
         uint256 claimId = 1;
-        vm.prank(engagementsContract);
-        address[] memory selected = verifierManager.selectJurors(claimId, 3, 12345, false, address(0));
+        address[] memory selected = _selectJurors(claimId, 3, 12345, address(0));
         
         // Verify banned verifiers are not in the selection
         for (uint256 i = 0; i < selected.length; i++) {
@@ -575,8 +594,7 @@ contract VerifierManagerTest is Test {
 
         assertEq(verifierManager.getEligibleVerifierCount(), 6);
 
-        vm.prank(engagementsContract);
-        address[] memory selected = verifierManager.selectJurors(1, 6, 777, false, address(0));
+        address[] memory selected = _selectJurors(1, 6, 777, address(0));
         assertEq(selected.length, 6);
         bool found;
         for (uint256 i = 0; i < selected.length; i++) {
@@ -594,9 +612,7 @@ contract VerifierManagerTest is Test {
         
         uint256 claimId = seed % 1000000; // Ensure unique claim ID
         
-        vm.prank(engagementsContract);
-        address[] memory selected = verifierManager.selectJurors(claimId, panelSize, seed, false, address(0)
-        );
+        address[] memory selected = _selectJurors(claimId, panelSize, seed, address(0));
         
         assertEq(selected.length, panelSize);
         
@@ -614,8 +630,7 @@ contract VerifierManagerTest is Test {
         
         // First select jurors
         uint256 claimId = seed % 1000000;
-        vm.prank(engagementsContract);
-        address[] memory selectedJurors = verifierManager.selectJurors(claimId, 3, seed, false, address(0));
+        address[] memory selectedJurors = _selectJurors(claimId, 3, seed, address(0));
         
         // Create offenders array with selected jurors
         address[] memory offenders = new address[](numOffenders);

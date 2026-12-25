@@ -21,15 +21,24 @@ export type CommunityModuleAddressMap = {
   verifierPowerToken?: Address;
   membershipToken?: Address;
   valuableActionSBT?: Address;
+  communityToken?: Address;
   revenueRouter?: Address;
   treasuryAdapter?: Address;
   marketplace?: Address;
+  storeCatalog?: Address;
+  sbtPermissions?: Address;
+  positionSanctions?: Address;
+  workOffers?: Address;
   housingManager?: Address;
   paramController?: Address;
   cohortRegistry?: Address;
   investmentCohortManager?: Address;
   positionManager?: Address;
   credentialManager?: Address;
+  projectFactory?: Address;
+  accessManager?: Address;
+  treasuryVault?: Address;
+  treasuryPolicyGuard?: Address;
 };
 
 const MODULE_KEY_BY_TARGET: Partial<Record<AllowlistTargetId, keyof CommunityModuleAddressMap>> = {
@@ -42,16 +51,29 @@ const MODULE_KEY_BY_TARGET: Partial<Record<AllowlistTargetId, keyof CommunityMod
   verifierPowerToken: "verifierPowerToken",
   membershipToken: "membershipToken",
   valuableActionSBT: "valuableActionSBT",
+  communityToken: "communityToken",
   revenueRouter: "revenueRouter",
   treasuryAdapter: "treasuryAdapter",
   marketplace: "marketplace",
+  storeCatalog: "storeCatalog",
+  sbtPermissions: "sbtPermissions",
+  positionSanctions: "positionSanctions",
+  workOffers: "workOffers",
   housingManager: "housingManager",
   paramController: "paramController",
   cohortRegistry: "cohortRegistry",
   investmentCohortManager: "investmentCohortManager",
   positionManager: "positionManager",
-  credentialManager: "credentialManager"
+  credentialManager: "credentialManager",
+  projectFactory: "projectFactory",
+  accessManager: "accessManager",
+  treasuryVault: "treasuryVault",
+  treasuryPolicyGuard: "treasuryPolicyGuard"
 };
+
+/** The registry reports an unset module as the zero address: treat it as absent. */
+export const nonZeroAddress = (address: Address | null | undefined): Address | undefined =>
+  address && !/^0x0{40}$/i.test(address) ? address : undefined;
 
 export function resolveTargetAddress(
   targetId: AllowlistTargetId,

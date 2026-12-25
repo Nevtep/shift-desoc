@@ -1,7 +1,7 @@
 import hre from "hardhat";
-import { loadDeploymentFile } from "./community-deploy-lib";
+import { assertStrictStagingMode, loadDeploymentFile } from "./community-deploy-lib";
 
-const { ethers } = hre;
+const { ethers, network } = hre;
 
 type HandoffState = {
   account: string;
@@ -13,6 +13,7 @@ async function sleep(ms: number): Promise<void> {
 }
 
 async function main() {
+  assertStrictStagingMode(network.name);
   const [signer] = await ethers.getSigners();
   const signerAddress = await signer.getAddress();
   let nextNonce = await ethers.provider.getTransactionCount(signerAddress, "pending");
@@ -87,6 +88,16 @@ async function main() {
     throw new Error(
       `Connected signer ${signerAddress} does not have ADMIN_ROLE on ${accessManagerAddress}. Use a signer with current admin authority.`
     );
+  }
+
+  const membershipTokenAddress = deployment.addresses.membershipToken;
+  if (membershipTokenAddress) {
+    const membershipToken = await ethers.getContractAt("MembershipTokenERC20Votes", membershipTokenAddress, signer);
+    if ((await membershipToken.totalSupply()) === 0n) {
+      throw new Error(
+        "Refusing handoff: MembershipToken totalSupply is 0 (no founder voting power). Mint founder tokens first.",
+      );
+    }
   }
 
   if (!before.timelock.hasAdmin) {

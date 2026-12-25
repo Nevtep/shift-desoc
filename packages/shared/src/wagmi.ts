@@ -1,17 +1,51 @@
 import { http, createConfig } from "wagmi";
-import { baseSepolia } from "wagmi/chains";
+import { arbitrum, arbitrumSepolia, base, baseSepolia, mainnet, sepolia } from "wagmi/chains";
 import { injected } from "wagmi/connectors";
 import { walletConnect } from "wagmi/connectors";
 
 import type { Config as WagmiConfig } from "wagmi";
 
-import type { ShiftEnv } from "./env";
+import list from "../../../config/networks.json";
+import { getEnv, type ShiftEnv } from "./env";
 
 export type CreateShiftConfigOptions = {
   env?: ShiftEnv;
+  /**
+   * The only network of the app. With more than one, wagmi would follow the wallet between them, and the app would read and
+   * write there with the contract addresses of another network. Defaults to the default network of config/networks.json.
+   */
+  chainId?: number;
 };
 
-export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): WagmiConfig {
+/** Wallet definitions of the networks of config/networks.json; a test checks that none is missing. */
+const SUPPORTED_WAGMI_CHAINS = [baseSepolia, base, arbitrumSepolia, arbitrum, sepolia, mainnet] as const;
+const NETWORKS = Object.values(list.networks);
+const DEFAULT_CHAIN_ID = list.networks[list.default as keyof typeof list.networks].id;
+
+function resolveChain(id: number) {
+  const chain = SUPPORTED_WAGMI_CHAINS.find((candidate) => candidate.id === id);
+  if (!chain) throw new Error(`Chain id ${id} is not supported by the wallet configuration.`);
+  return chain;
+}
+
+/**
+ * RPC endpoint of a network (SHI-205, SHI-349). Browsers can only see `NEXT_PUBLIC_*` values, so the dedicated client
+ * variable (a domain-restricted key) wins there; server rendering prefers the private one. The public endpoint of the
+ * list is the last resort (it rate-limits and rejects ranges).
+ */
+export function resolveRpcUrl({ chainId, env, isBrowser }: { chainId: number; env: Partial<ShiftEnv>; isBrowser: boolean }): string {
+  const network = NETWORKS.find((candidate) => candidate.id === chainId);
+  if (!network) throw new Error(`Chain id ${chainId} is not in config/networks.json.`);
+  const values = env as Record<string, string | undefined>;
+  const [client, server] = [`NEXT_PUBLIC_${network.rpcEnv}`, network.rpcEnv].map((variable) => {
+    const value = values[variable];
+    if (value && !URL.canParse(value)) throw new Error(`${variable} is not a valid URL.`);
+    return value;
+  });
+  return (isBrowser ? (client ?? server) : (server ?? client)) ?? network.publicRpc;
+}
+
+export function createShiftConfig({ env, chainId = DEFAULT_CHAIN_ID }: CreateShiftConfigOptions = {}): WagmiConfig {
   const isBrowser = typeof window !== "undefined";
 
   const projectId =
@@ -20,29 +54,10 @@ export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): Wagmi
     process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ??
     process.env.WALLETCONNECT_PROJECT_ID;
 
-  // Base Sepolia is the supported network for this build; add Base mainnet when deployments are ready.
-  const chains = [baseSepolia] as const;
-
-  const transports = chains.reduce<Record<number, ReturnType<typeof http>>>(
-    (map, chain) => {
-      const defaultRpc = chain.rpcUrls?.default?.http?.[0];
-      const publicRpc = (chain.rpcUrls as { public?: { http?: readonly string[] } }).public?.http?.[0];
-
-      if (chain.id === baseSepolia.id) {
-        const url =
-          env?.RPC_BASE_SEPOLIA ??
-          process.env.RPC_BASE_SEPOLIA ??
-          publicRpc ??
-          defaultRpc;
-        if (!url) {
-          throw new Error("RPC URL missing for Base Sepolia chain");
-        }
-        map[chain.id] = http(url);
-      }
-      return map;
-    },
-    {}
-  );
+  const chain = resolveChain(chainId);
+  const transports: Record<number, ReturnType<typeof http>> = {
+    [chain.id]: http(resolveRpcUrl({ chainId: chain.id, env: env ?? getEnv(), isBrowser }))
+  };
 
   const connectors = [injected({ shimDisconnect: true })];
 
@@ -65,9 +80,11 @@ export function createShiftConfig({ env }: CreateShiftConfigOptions = {}): Wagmi
   }
 
   return createConfig({
-    chains,
+    chains: [chain],
     transports,
     connectors: connectors as unknown as typeof connectors,
+    // Coalesce the many small contract reads a page issues (one per list row) into a single multicall eth_call.
+    batch: { multicall: { wait: 16 } },
     // Enable SSR-safe hydration so wagmi defers setState to effects instead of render.
     ssr: true
   });

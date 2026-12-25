@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 const COMMUNITY_ID = 1;
 
@@ -12,6 +13,7 @@ const PROPOSAL_ID =
   "113920921519397733368469111639687140856855946985470387080321665420245744891488";
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("🏛️ Governance Proposal Status Check - Base Sepolia");
   console.log("============================================================");
 

@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { executeMutationByMode } from "../../../../hooks/useValuableActionAdminMutations";
+import { buildValuableActionContractPayload, executeMutationByMode } from "../../../../hooks/useValuableActionAdminMutations";
+import { STARTER_VALUABLE_ACTION } from "../../../../lib/deploy/initialization";
+
+const REMOVED_FIELDS = ["verifierRewardWeight", "slashVerifierBps", "evidenceTypes", "proposalThreshold", "automationRules"];
 
 describe("valuable action governance routing", () => {
+  it.each([
+    ["the admin form", buildValuableActionContractPayload({ communityId: 1, title: "Action", metadataCid: "cid" })],
+    ["the deploy wizard", STARTER_VALUABLE_ACTION],
+  ])("sends none of the fields removed from the contract: %s", (_, action) => {
+    expect(Object.keys(action).filter((key) => REMOVED_FIELDS.includes(key))).toEqual([]);
+  });
+
   it("produces governance route result when mode is governance_required", async () => {
     const result = await executeMutationByMode("governance_required", {
       communityId: 1,
@@ -12,13 +22,10 @@ describe("valuable action governance routing", () => {
       category: "ENGAGEMENT_ONE_SHOT",
       verifierPolicy: "JURY",
       membershipTokenReward: 1,
-      communityTokenReward: 0,
       jurorsMin: 3,
       panelSize: 5,
       verifyWindow: 3600,
       cooldownPeriod: 300,
-      revocable: true,
-      proposalThreshold: "0",
     });
 
     expect(result.route).toBe("governance");
@@ -43,5 +50,14 @@ describe("valuable action governance routing", () => {
         cooldownPeriod: 0,
       })
     ).rejects.toThrow("MembershipToken reward cannot be zero.");
+  });
+
+  it("rejects a time to vote under one hour, like the contract", async () => {
+    const payload = {
+      communityId: 1, title: "Quick vote", metadataCid: "cid", category: "ENGAGEMENT_ONE_SHOT", verifierPolicy: "JURY",
+      membershipTokenReward: 1, jurorsMin: 1, panelSize: 1, cooldownPeriod: 1,
+    } as const;
+    await expect(executeMutationByMode("governance_required", { ...payload, verifyWindow: 3599 })).rejects.toThrow("at least 1 hour");
+    await expect(executeMutationByMode("governance_required", { ...payload, verifyWindow: 3600 })).resolves.toMatchObject({ route: "governance" });
   });
 });

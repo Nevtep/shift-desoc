@@ -5,6 +5,7 @@ import { encodeAbiParameters, encodeEventTopics } from "viem";
 import communityRegistryArtifact from "../../../../abis/CommunityRegistry.json";
 
 import { createFactoryDeployStepExecutor } from "../../../../lib/deploy/factory-step-executor";
+import { boundTo, wiredJury, grantLogs, withoutWaiting } from "./community-binding-fixture";
 
 /** The module addresses this deployment expects the registry to hold (same mapping as the executor's payload). */
 function expectedModules(): Record<string, string> {
@@ -29,11 +30,14 @@ function expectedModules(): Record<string, string> {
     revenueRouter: a.revenueRouter,
     treasuryVault: makeContext().config.treasuryVault,
     treasuryAdapter: a.treasuryAdapter,
-    communityToken: a.communityToken,
     paramController: a.paramController,
     commerceDisputes: a.commerceDisputes,
     marketplace: a.marketplace,
     housingManager: a.housingManager,
+    projectFactory: a.projectFactory,
+    storeCatalog: a.storeCatalog,
+    sbtPermissions: a.sbtPermissions,
+    positionSanctions: a.positionSanctions,
   };
 }
 
@@ -55,7 +59,10 @@ function registrationReceipt(communityId: bigint) {
 }
 
 /** What a fully wired community reads back from the registry and ParamController. */
-function wiringReads(functionName: string): unknown {
+function wiringReads(functionName: string, args?: readonly unknown[]): unknown {
+  const jury = wiredJury(makeSession().deploymentAddresses)(functionName, args);
+  if (jury !== undefined) return jury;
+  if (functionName === "authority") return makeSession().deploymentAddresses.accessManager;
   if (functionName === "getCommunityModules") {
     const expected = expectedModules();
     return new Proxy({}, { get: (_t, key) => expected[key as string] ?? "0x4000000000000000000000000000000000000001" });
@@ -84,6 +91,9 @@ function makeSession() {
       timelock: "0x1000000000000000000000000000000000000005",
       requestHub: "0x1000000000000000000000000000000000000006",
       draftsManager: "0x1000000000000000000000000000000000000007",
+      membershipInvites: "0x1000000000000000000000000000000000000031",
+      workOffers: "0x1000000000000000000000000000000000000038",
+      juryRandomness: "0x1000000000000000000000000000000000000039",
       engagements: "0x1000000000000000000000000000000000000008",
       positionManager: "0x1000000000000000000000000000000000000018",
       credentialManager: "0x1000000000000000000000000000000000000028",
@@ -94,12 +104,16 @@ function makeSession() {
       valuableActionSBT: "0x1000000000000000000000000000000000000013",
       cohortRegistry: "0x1000000000000000000000000000000000000029",
       investmentCohortManager: "0x1000000000000000000000000000000000000030",
+      investorApproval: "0x1000000000000000000000000000000000000037",
       treasuryAdapter: "0x1000000000000000000000000000000000000014",
-      communityToken: "0x1000000000000000000000000000000000000015",
       revenueRouter: "0x1000000000000000000000000000000000000016",
       commerceDisputes: "0x1000000000000000000000000000000000000031",
       marketplace: "0x1000000000000000000000000000000000000017",
-      housingManager: "0x1000000000000000000000000000000000000032"
+      housingManager: "0x1000000000000000000000000000000000000032",
+      projectFactory: "0x1000000000000000000000000000000000000033",
+      storeCatalog: "0x1000000000000000000000000000000000000034",
+      sbtPermissions: "0x1000000000000000000000000000000000000035",
+      positionSanctions: "0x1000000000000000000000000000000000000036"
     },
     steps: []
   } as any;
@@ -112,6 +126,7 @@ function makeContext() {
       communityDescription: "Test",
       communityMetadataUri: "",
       treasuryVault: "0x1111111111111111111111111111111111111111",
+      allowEoaTreasury: true, // SHI-303: these cases pin the explicit EOA-treasury flow; the Safe flow has its own tests
       treasuryStableToken: "0x2222222222222222222222222222222222222222",
       supportedTokensCsv: "0x2222222222222222222222222222222222222222"
     },
@@ -147,7 +162,7 @@ describe("factory-step-executor strict staging guards", () => {
         chainId: 1,
         preflight: {} as any
       })
-    ).rejects.toThrow("Strict staging mode only supports Base Sepolia");
+    ).rejects.toThrow("is not enabled for this deployment");
   });
 
   it("rejects unsupported mode environment flags", async () => {
@@ -170,20 +185,18 @@ describe("factory-step-executor strict staging guards", () => {
   });
 
   it("uses run-scoped addresses for CONFIGURE_ACCESS_PERMISSIONS without static lookup", async () => {
-    let nextCommunityId = 1n;
-
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
       readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+        const bound = boundTo(1n)(functionName);
+        if (bound !== undefined) return bound;
+        if (functionName === "authority") return makeSession().deploymentAddresses.accessManager;
         switch (functionName) {
-          case "nextCommunityId": {
-            const value = nextCommunityId;
-            nextCommunityId += 1n;
-            return value;
-          }
           case "ADMIN_ROLE":
             return 0n;
+          case "extensionModules":
+            return "0x0000000000000000000000000000000000000000";
           case "hasRole":
             return [true, 0];
           case "communityInitialized":
@@ -206,8 +219,6 @@ describe("factory-step-executor strict staging guards", () => {
             return true;
           case "communityActive":
             return true;
-          case "communityTokens":
-            return "0x1000000000000000000000000000000000000015";
           default:
             return true;
         }
@@ -234,15 +245,25 @@ describe("factory-step-executor strict staging guards", () => {
   it("uses run-scoped addresses for FINALIZE_AUTHORITY_MODE without static lookup", async () => {
     const publicClient = {
       getTransactionCount: vi.fn().mockResolvedValue(1n),
-      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
-        const wired = wiringReads(functionName);
+      getBytecode: vi.fn().mockResolvedValue("0x1234"),
+      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
+        const bound = boundTo(77n)(functionName);
+        if (bound !== undefined) return bound;
+        const wired = wiringReads(functionName, args);
         if (wired !== undefined) return wired;
+        // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
+        if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
+          if (functionName === "hasRole") return args?.[0] !== "DEFAULT_ADMIN_ROLE" && args?.[1] === makeSession().deploymentAddresses.governor;
+          return functionName; // the id of each role
+        }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "hasRole") {
           const account = args?.[1] as string;
           if (account.toLowerCase() === "0x1000000000000000000000000000000000000005") return [true, 0];
           return [false, 0];
         }
+        if (functionName === "extensionModules") return "0x1000000000000000000000000000000000000038";
+        if (functionName === "tokenAllowed") return false;
         return true;
       }),
       simulateContract: vi.fn().mockResolvedValue({}),
@@ -257,7 +278,7 @@ describe("factory-step-executor strict staging guards", () => {
       connectedAddress: "0xabc1230000000000000000000000000000000000"
     });
 
-    const result = await executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext());
+    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext()));
 
     expect(result.txHashes ?? []).toHaveLength(0);
     expect(writeContractAsync).not.toHaveBeenCalled();
@@ -266,32 +287,40 @@ describe("factory-step-executor strict staging guards", () => {
   it("revokes bootstrap coordinator admin during FINALIZE_AUTHORITY_MODE when configured", async () => {
     process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = "0x2000000000000000000000000000000000000002";
 
-    let timelockHasRoleChecks = 0;
-    let deployerHasRoleChecks = 0;
-    let coordinatorHasRoleChecks = 0;
 
+    /** Was this call sent for this account? */
+    const sent = (name: string, account: string) =>
+      writeContractAsync.mock.calls.some(([call]: any[]) => call.functionName === name && String(call.args[1]).toLowerCase() === account);
     const publicClient = {
+      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: "0x1000000000000000000000000000000000000003" }),
       getTransactionCount: vi.fn().mockResolvedValue(5n),
-      readContract: vi.fn(async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
-        const wired = wiringReads(functionName);
+      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
+        const bound = boundTo(77n)(functionName);
+        if (bound !== undefined) return bound;
+        const wired = wiringReads(functionName, args);
         if (wired !== undefined) return wired;
+        // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
+        if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
+          if (functionName === "hasRole") return args?.[0] !== "DEFAULT_ADMIN_ROLE" && args?.[1] === makeSession().deploymentAddresses.governor;
+          return functionName; // the id of each role
+        }
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "hasRole") {
           const account = String(args?.[1] ?? "").toLowerCase();
           if (account === "0x1000000000000000000000000000000000000005") {
-            timelockHasRoleChecks += 1;
-            return [timelockHasRoleChecks > 1, 0]; // false before grant, true after
+            return [args?.[0] !== 0n || sent("grantRole", account), 0]; // false before grant, true after
           }
           if (account === "0xabc1230000000000000000000000000000000000") {
-            deployerHasRoleChecks += 1;
-            return [deployerHasRoleChecks === 1, 0]; // true before revoke, false after
+            return [!sent("revokeRole", account), 0]; // true before revoke, false after
           }
           if (account === "0x2000000000000000000000000000000000000002") {
-            coordinatorHasRoleChecks += 1;
-            return [coordinatorHasRoleChecks === 1, 0]; // true before revoke, false after
+            return [!sent("revokeRole", account), 0]; // true before revoke, false after
           }
           return [false, 0];
         }
+        if (functionName === "extensionModules") return "0x1000000000000000000000000000000000000038";
+        if (functionName === "tokenAllowed") return false;
         return true;
       }),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
@@ -311,7 +340,7 @@ describe("factory-step-executor strict staging guards", () => {
       connectedAddress: "0xabc1230000000000000000000000000000000000"
     });
 
-    const result = await executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext());
+    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext()));
 
     expect(result.txHashes ?? []).toHaveLength(3);
     expect(writeContractAsync).toHaveBeenCalledTimes(3);

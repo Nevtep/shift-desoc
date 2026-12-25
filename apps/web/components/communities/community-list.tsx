@@ -1,5 +1,6 @@
 "use client";
 
+import type { Route } from "next";
 import Link from "next/link";
 import { ArrowRight, Building2, CircleX } from "lucide-react";
 import { useMemo } from "react";
@@ -8,14 +9,9 @@ import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
 import { useMyDeployedCommunities } from "../../hooks/useMyDeployedCommunities";
 import { CommunitiesQuery, type CommunitiesQueryResult } from "../../lib/graphql/queries";
 import type { CommunityNode } from "../../lib/graphql/queries";
+import { getChain } from "../../lib/chains/registry";
 import { getClientLocale, getI18n } from "../../lib/i18n";
-
-const CHAIN_LABELS: Record<number, string> = {
-  84532: "Base Sepolia",
-  8453: "Base",
-  11155111: "Ethereum Sepolia",
-  1: "Ethereum"
-};
+import { getChromeI18n } from "../../lib/i18n-chrome";
 
 function formatIndexedDate(iso: string, localeCode: string): string {
   try {
@@ -31,21 +27,23 @@ function formatIndexedDate(iso: string, localeCode: string): string {
   }
 }
 
-function CommunityGrid({ communities }: { communities: CommunityNode[] }) {
+export type CommunityListTarget = { pathSuffix: string; actionLabel: string };
+
+function CommunityGrid({ communities, target }: { communities: CommunityNode[]; target?: CommunityListTarget }) {
   const t = getI18n().communityList;
   const locale = getClientLocale();
 
   return (
     <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
       {communities.map((community) => {
-        const chainLabel = CHAIN_LABELS[community.chainId] ?? `${t.chain} ${community.chainId}`;
-        const displayName = community.name?.trim() || `Community ${community.id}`;
+        const chainLabel = getChain(community.chainId)?.name ?? `${t.chain} ${community.chainId}`;
+        const displayName = community.name?.trim() || getChromeI18n().communityList.fallbackName(community.id);
         const dateLabel = formatIndexedDate(community.createdAt, locale);
 
         return (
           <li key={community.id}>
             <Link
-              href={`/communities/${community.id}`}
+              href={`/communities/${community.id}${target?.pathSuffix ?? ""}` as Route}
               className="group relative block overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-[rgba(246,240,225,0.92)] via-background to-background/95 p-5 shadow-[0_4px_18px_rgba(86,102,69,0.08)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:border-secondary/45 hover:shadow-[0_12px_32px_rgba(221,136,72,0.14)] focus-visible:ring-2 focus-visible:ring-primary"
             >
               <span
@@ -86,7 +84,7 @@ function CommunityGrid({ communities }: { communities: CommunityNode[] }) {
                     <time dateTime={community.createdAt}>{dateLabel}</time>
                   </span>
                   <span className="inline-flex items-center gap-1 text-sm font-semibold text-secondary transition-colors group-hover:text-secondaryDark">
-                    {t.viewCommunity}
+                    {target?.actionLabel ?? t.viewCommunity}
                     <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
                   </span>
                 </div>
@@ -113,7 +111,7 @@ function ListSkeleton() {
   );
 }
 
-export function CommunityList() {
+export function CommunityList({ target }: { target?: CommunityListTarget } = {}) {
   const t = getI18n().communityList;
   const { communityIds: myCommunityIds } = useMyDeployedCommunities();
   const { data, isLoading, isError, refetch } = useGraphQLQuery<CommunitiesQueryResult, { limit?: number }>(
@@ -181,7 +179,7 @@ export function CommunityList() {
             {t.myCommunities}
             <span className="h-px flex-1 bg-border" aria-hidden />
           </h3>
-          <CommunityGrid communities={myCommunities} />
+          <CommunityGrid communities={myCommunities} target={target} />
         </div>
       ) : null}
       {otherCommunities.length > 0 ? (
@@ -191,7 +189,7 @@ export function CommunityList() {
             {myCommunities.length > 0 ? t.allCommunities : t.indexedCommunities}
             <span className="h-px flex-1 bg-border" aria-hidden />
           </h3>
-          <CommunityGrid communities={otherCommunities} />
+          <CommunityGrid communities={otherCommunities} target={target} />
         </div>
       ) : null}
     </div>
