@@ -60,7 +60,7 @@ def story(**over):
          "characters": copy.deepcopy(CHARACTERS),
          "narration": {"intro": "Clara siempre dice que sí.", "steps": ["Una.", "Dos.", "Tres."], "outro": "¿Y tú?"}}
     s.update(over)
-    s["visual_review"] = vd.review_record(s, "ok", "the owner")
+    s["visual_review"] = vd.review_record(s, "ok", "the owner", BASEDIR)
     return s
 
 
@@ -84,7 +84,7 @@ class CardsTest(Base):
             with self.subTest(field=field):
                 s = story()
                 del s["steps"][1]["card"][field]
-                s["visual_review"] = vd.review_record(s, "ok", "x")
+                s["visual_review"] = vd.review_record(s, "ok", "x", BASEDIR)
                 self.assertTrue(any(field in e and "steps[1]" in e for e in self.errors(s)), self.errors(s))
 
     def test_a_scene_without_a_card_is_refused(self):
@@ -93,7 +93,7 @@ class CardsTest(Base):
 
     def test_an_empty_field_is_refused(self):
         s = story(); s["steps"][0]["card"]["emotion"] = "  "
-        s["visual_review"] = vd.review_record(s, "ok", "x")
+        s["visual_review"] = vd.review_record(s, "ok", "x", BASEDIR)
         self.assertTrue(any("emotion" in e for e in self.errors(s)))
 
 
@@ -106,7 +106,7 @@ class CharactersTest(Base):
         for field in vd.CHARACTER_FIELDS:
             with self.subTest(field=field):
                 s = story(); del s["characters"][0][field]
-                s["visual_review"] = vd.review_record(s, "ok", "x")
+                s["visual_review"] = vd.review_record(s, "ok", "x", BASEDIR)
                 self.assertTrue(any(field in e and "characters[0]" in e for e in self.errors(s)), self.errors(s))
 
     def test_a_story_with_characters_needs_at_least_one(self):
@@ -130,7 +130,7 @@ class ReviewRecordTest(Base):
 
     def test_a_rebuilt_review_after_a_script_change_passes(self):
         s = story(); s["narration"]["steps"][0] = "Otro texto distinto."
-        s["visual_review"] = vd.review_record(s, "ok", "the owner")
+        s["visual_review"] = vd.review_record(s, "ok", "the owner", BASEDIR)
         self.assertEqual(self.errors(s), [])
 
     def test_a_review_without_the_image_hashes_is_refused(self):
@@ -154,7 +154,7 @@ class ReviewRecordTest(Base):
             vd.review_record(story(), "ok", "x")
 
     def test_a_review_that_did_not_pass_is_refused(self):
-        s = story(); s["visual_review"] = vd.review_record(s, "changes", "the owner")
+        s = story(); s["visual_review"] = vd.review_record(s, "changes", "the owner", BASEDIR)
         self.assertTrue(any("revis" in e for e in self.errors(s)))
 
     def test_the_hash_ignores_nothing_it_should_not_and_is_stable(self):
