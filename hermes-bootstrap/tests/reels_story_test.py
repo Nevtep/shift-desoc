@@ -19,6 +19,7 @@ def load(name, rel):
 
 
 mk = load("make_reel", "scripts/make_reel.py")
+vd = load("visual_direction", "scripts/visual_direction.py")
 
 # controls the ZONOS3 engine really exposes (docs/guide.md of the runtime: moods, delivery, emotions, disfluency, expressive)
 SUPPORTED = {"mood.valence", "mood.arousal", "mood.tempo", "mood.articulation", "mood.clarity", "mood.dominance",
@@ -35,6 +36,17 @@ def story(**over):
                        "steps": ["Yo tampoco sabía.", "Hasta que alguien dejó un cartel.", "Y vinieron todos.", "Cada uno puso lo suyo."],
                        "outro": "¿Y si ya empezó, en la casa de al lado?"}}
     s.update(over)
+    return complete(s)
+
+
+def complete(s):
+    """A story also carries the character sheet, one card per illustrated scene and the visual review (SHI-416)."""
+    card = {f: "x" for f in vd.CARD_FIELDS}
+    s["characters"] = [{f: "x" for f in vd.CHARACTER_FIELDS}]
+    for sc in [s["intro"]] + s["steps"]:
+        if sc.get("backdrop"):
+            sc["card"] = dict(card)
+    s["visual_review"] = vd.review_record(s, "ok", "test")
     return s
 
 
@@ -100,6 +112,7 @@ class StoryValidationTest(unittest.TestCase):
     def test_the_narration_is_international_spanish_with_tuteo(self):
         s = story()
         s["narration"]["intro"] = "¿Te acuerdas de la última vez que tocaste el timbre del vecino?"
+        s["visual_review"] = vd.review_record(s, "ok", "test")      # a new script is reviewed again
         self.assertEqual(errors(s), [])
 
     def test_voseo_is_refused_in_a_story(self):

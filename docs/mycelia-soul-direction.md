@@ -60,6 +60,8 @@ Each reel is a small audiovisual story that creates mental images, identificatio
 - Preserve the meaning and the emotional intention of the close.
 - Always separate the text interpreted with tags from the clean text of subtitles and caption: the voice receives the tagged script; subtitles, the transcript check and the caption receive the clean text (`narration.clean_text`).
 
+How the images themselves are directed (scene cards, character sheet, social plausibility, review before the render): `docs/reels-visual-direction.md`.
+
 ## Identity by channel
 
 The personality and the vocal identity are the same. The interpretation adapts to the context.
