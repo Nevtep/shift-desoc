@@ -70,7 +70,11 @@ class Bot:
     async def send_message(self, **kw):
         sent.append(kw)
 
+    async def send_document(self, **kw):
+        documents.append((len(sent), kw))
 
+
+documents = []
 app = NS(bot=Bot(), add_handler=handlers.append)
 factories = manager.get_telegram_handler_factories()
 check("one Telegram handler is registered", len(factories) == 1)
@@ -131,6 +135,22 @@ with chat():
     call("cd /opt/data")
     check("the approval does not follow the session to another folder", "BLOCKED" in str(ask("rm -rf build2")))
     check("a relative write to the configuration is seen", "BLOCKED" in call("echo x > config.yaml"))
+
+    # A script that does not fit in a message (SHI-403), with a line that the real redactor of Hermes takes for a secret.
+    script = "/opt/data/long_tool.py"
+    source = ("import shutil, sys, tempfile\nPLAN_ID_KEYS = (\"archive_engram_files\", \"base_sha256\", \"date\")\n" + "# a line\n" * 1000
+              + "d = tempfile.mkdtemp()\nshutil.rmtree(d)\nif sys.argv[1:] == ['wipe']:\n    shutil.rmtree('/opt/data/owner-gate-canary')\n")
+    with open(script, "w") as fh:
+        fh.write(source)
+    before = len(sent)
+    check("a long script that deletes only its temporary folder runs", "BLOCKED" not in call(f"python3 {script} check") and len(sent) == before and alive())
+    check("the same script asks when it would delete something else", "owner was asked" in call(f"python3 {script} wipe") and alive())
+    check("the whole script goes as a file before the card", len(documents) == 1 and documents[0][0] == before and len(sent) == before + 1
+          and len(documents[0][1]["document"].decode().splitlines()) == len(source.splitlines()) and b"owner-gate-canary" in documents[0][1]["document"])
+    tap(sent[-1]["reply_markup"].inline_keyboard[0][0].callback_data)
+    with open(script, "a") as fh:
+        fh.write("# changed after the approval\n")
+    check("a change after the approval is refused", "BLOCKED" in str(ask(f"python3 {script} wipe")) and alive())
 
 print("all passed" if not failures else f"{failures} failed")
 raise SystemExit(bool(failures))

@@ -492,7 +492,260 @@ class Grants(unittest.TestCase):
         self.assertEqual(got.count(None), 1)
 
 
+def reads(source, *argv, before=""):
+    """What the gate says about a program that is run with these arguments. The program itself is never run."""
+    with tempfile.TemporaryDirectory() as d:
+        script = Path(os.path.realpath(d), "tool.py")
+        script.write_text(source)
+        return shell(" ".join([f"{before}python3 {script}", *argv]))
+
+
+REELS = ROOT / "hermes-bootstrap" / "reels" / "scripts"
+MEMORY_PLAN = ROOT / "hermes-bootstrap" / "scripts" / "shift-memory-plan.py"
+SCRATCH = "/opt/data/cache/scratch/soul"
+MKDTEMP = "import os, shutil, sys, tempfile\nfrom pathlib import Path\n"
+
+
+class Deletions(unittest.TestCase):
+    """A deletion of a script is free only if it is proven harmless for these arguments (SHI-403). Nothing here runs a script."""
+
+    def test_the_real_tools_run_free_when_they_delete_nothing_of_value(self):
+        for command in (f"{MEMORY_PLAN} check --plan-dir p --memory-dir m", f"{MEMORY_PLAN} apply --plan-dir p --memory-dir m --supersede --yes",
+                        f"{REELS}/reels_env.py prepare", f"{REELS}/reels_env.py", f"{REELS}/reels_env.py sync {SCRATCH}/runtime",
+                        f"{REELS}/make_reel.py spec.json --validate-only", f"{REELS}/make_reel.py spec.json --preview 60,200",
+                        f"{REELS}/make_reel.py spec.json --narrate --out {SCRATCH}/out", f"{REELS}/make_reel.py --out={SCRATCH}/out spec.json"):
+            with self.subTest(command=command):
+                found = shell(f"python3 {command}")
+                self.assertIsNone(found and found.notes)
+        for command in (f"S={SCRATCH}; python3 {REELS}/reels_env.py sync $S/runtime", f"D=$(mktemp -d) && python3 {REELS}/reels_env.py sync \"$D/runtime\"",
+                        f"set -e\nexport S={SCRATCH}\nmkdir -p $S\ntimeout 60 python3 {REELS}/reels_env.py sync ${{S}}/runtime > /tmp/log 2>&1",
+                        f"python3 {REELS}/reels_env.py sync $TMPDIR/runtime"):
+            with self.subTest(command=command):
+                self.assertIsNone(shell(command))
+
+    def test_the_same_tools_ask_when_they_delete_something_else_or_it_is_not_known(self):
+        sync, reel = f"python3 {REELS}/reels_env.py sync", f"python3 {REELS}/make_reel.py spec.json"
+        for command in (sync, f"{sync} /opt/data/shift-reels", f"{sync} {SCRATCH}/../../../shift-reels", f"{sync} ../x", f"{sync} $T", f"{sync} $(cat t)", f"{sync} ''",
+                        reel, f"{reel} --out /opt/data/outputs/reels/x", f"{reel} --out {SCRATCH}/a --out /opt/data/x", f"{reel} --ou /opt/data/x", f"{reel} --preview ''",
+                        # The value of the variable is not certain, or the command gets more arguments.
+                        f"[ -d x ] && S={SCRATCH}; {sync} $S/r", f"if x; then S={SCRATCH}; fi; {sync} $S/r", f"S={SCRATCH}; S=/opt/data; {sync} $S/r",
+                        f"S={SCRATCH} {sync} $S/r", f"S={SCRATCH}; read S; {sync} $S/r", f"S={SCRATCH}; . ./env.sh; {sync} $S/r", f"S={SCRATCH} | {sync} $S/r",
+                        f"f() {{ S={SCRATCH}; }}; {sync} $S/r", f"echo /opt/data/x | xargs python3 {REELS}/reels_env.py sync", f"S={SCRATCH} || x; y || S=/opt/data; {sync} $S/r",
+                        f"S='{SCRATCH}/a /opt/data'; {sync} $S/r", f"bash -c '{sync} $S/r'"):
+            with self.subTest(command=command):
+                found = shell(command)
+                self.assertIsNotNone(found)
+                self.assertEqual(found.category, "destructive")
+
+    def test_a_link_does_not_lead_out_of_a_temporary_folder(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as d, tempfile.TemporaryDirectory(dir=Path.home()) as real:
+            Path(d, "link").symlink_to(real)
+            for path, free in ((f"{d}/new", True), (f"{d}/link/runtime", False)):
+                with self.subTest(path=path):
+                    self.assertIs(shell(f"python3 {REELS}/reels_env.py sync {path}") is None, free)
+                    self.assertIs(shell(f"rm -rf {path}/x") is None, free)
+
+    def test_temporary_folders_of_a_program(self):
+        for body in ("def f(p):\n    d = tempfile.mkdtemp(prefix=p)\n    try:\n        open(os.path.join(d, 'x'), 'w')\n        return 1\n    finally:\n        shutil.rmtree(d, ignore_errors=True)\nd = 3\nf('a')",
+                     "with tempfile.TemporaryDirectory() as d:\n    shutil.rmtree(os.path.join(d, 'a'))", "d = Path(tempfile.mkdtemp())\nshutil.rmtree(d / 'a')",
+                     "for n in ('a', 'b'):\n    shutil.rmtree(Path('/tmp/work') / n)", "if len(sys.argv) > 1:\n    shutil.rmtree('/opt/data/x')",
+                     "from tempfile import mkdtemp\nfrom shutil import rmtree\nd = mkdtemp()\nrmtree(path=d)", "def unused():\n    shutil.rmtree('/opt/data/x')"):
+            with self.subTest(body=body):
+                self.assertIsNone(reads(MKDTEMP + body))
+
+    def test_what_cannot_be_proven_asks(self):
+        fresh = "d = tempfile.mkdtemp()\n"
+        for body in ("shutil.rmtree('/opt/data/x')", fresh + "d = '/opt/data/x'\nshutil.rmtree(d)", fresh + "if x():\n    d = '/opt/data/x'\nshutil.rmtree(d)",
+                     fresh + "shutil.rmtree(d + '/..')", fresh + "shutil.rmtree(Path(d).parent)", fresh + "shutil.rmtree(os.path.join(d, '/opt/data/x'))",
+                     fresh + "for d in os.listdir('/opt/data'):\n    shutil.rmtree(d)", fresh + "try:\n    d = '/opt/data/x'\nfinally:\n    shutil.rmtree(d)",
+                     fresh + "shutil.move('/opt/data/x', d)\nshutil.rmtree(d)", fresh + "os.symlink('/opt/data', d + '/l')\nshutil.rmtree(d + '/l/x')",
+                     fresh + "globals()['d'] = '/opt/data/x'\nshutil.rmtree(d)", fresh + "exec('d = 1')\nshutil.rmtree(d)", "from x import *\n" + fresh + "shutil.rmtree(d)",
+                     "def f():\n    global d\n    d = '/opt/data/x'\n" + fresh + "f()\nshutil.rmtree(d)", "def mkdtemp():\n    return '/opt/data/x'\nshutil.rmtree(mkdtemp())",
+                     "tempfile.mkdtemp = lambda: '/opt/data/x'\n" + fresh + "shutil.rmtree(d)", "shutil.rmtree(os.environ['X'])", "shutil.rmtree(sys.argv[1])",
+                     "def f(p):\n    shutil.rmtree(p)\nf('/tmp/a')\nmap(f, ['/opt/data/x'])", "def f(p='/opt/data/x'):\n    shutil.rmtree(p)\nf()",
+                     "class A:\n    def f(self, p):\n        shutil.rmtree(p)", "f = lambda p: shutil.rmtree(p)", "[shutil.rmtree(p) for p in os.listdir('.')]",
+                     "@app.command\ndef f():\n    shutil.rmtree('/opt/data/x')", "def f():\n    g()\natexit.register(f)\ndef g():\n    shutil.rmtree('/opt/data/x')",
+                     "a = sys.argv\na.append('sync')\nif sys.argv[-1] == 'sync':\n    shutil.rmtree('/opt/data/x')", "os.chdir('/opt/data')\nshutil.rmtree('dist')",
+                     "sys.argv[0:1] = ['a', 'b']\nif len(sys.argv) > 1:\n    shutil.rmtree('/opt/data/x')", "while True:\n    try:\n        break\n    finally:\n        shutil.rmtree('/opt/data/x')",
+                     "import contextlib\nwith contextlib.suppress(Exception):\n    raise ValueError\nshutil.rmtree('/opt/data/x')", "x = 1 or 2\nmatch x():\n    case 1:\n        shutil.rmtree('/opt/data/x')",
+                     "def f(n):\n    if n == 0:\n        shutil.rmtree('/opt/data/x')\n    f(n - 1)\nf(3)", "g = (shutil.rmtree(p) for p in ['/tmp/a'])\np = '/opt'\nlist(g)"):
+            with self.subTest(body=body):
+                found = reads(MKDTEMP + body)
+                self.assertIsNotNone(found)
+                self.assertEqual(found.category, "destructive")
+
+    def test_code_that_runs_later_sees_what_changed_meanwhile(self):
+        late = "T = []\ndef clean():\n    for t in T:\n        shutil.rmtree(t)\n"
+        fill = "T.append('/opt/data/x')\n"
+        for body in (late + "atexit.register(clean)\n" + fill, late + "t = threading.Thread(target=clean)\n" + fill + "t.start()",
+                     late + "def scan():\n    " + fill + "C = {'clean': clean, 'scan': scan}\nfor n in sys.argv[1:]:\n    C[n]()",
+                     "T = []\nclass A:\n    def clean(self):\n        for t in T:\n            shutil.rmtree(t)\n    def add(self, t):\n        T.append(t)\na = A()\na.add('/opt/data/x')\na.clean()",
+                     "import argparse\np = argparse.ArgumentParser()\np.add_argument('--out', default='/tmp/a')\na = p.parse_args()\ndef clean():\n    shutil.rmtree(a.out)\natexit.register(clean)\na.out = '/opt/data/x'",
+                     "T = []\ng = (shutil.rmtree(t) for t in T)\n" + fill + "list(g)", "T = []\nf = lambda: [shutil.rmtree(t) for t in T]\n" + fill + "f()",
+                     "def g(ts):\n    for t in ts:\n        yield shutil.rmtree(t)\nT = []\nx = g(T)\n" + fill + "list(x)",
+                     # A late function that opens the way for the rest of the program.
+                     "import argparse\np = argparse.ArgumentParser()\np.add_argument('--wipe', action='store_true')\na = p.parse_args()\nT = []\ndef late():\n    if T:\n        a.wipe = True\nhook(late)\nT.append(1)\ngo()\nif a.wipe:\n    shutil.rmtree('/opt/data/x')"):
+            with self.subTest(body=body):
+                self.assertIsNotNone(reads(MKDTEMP + body, "scan", "clean") if "sys.argv" in body else reads(MKDTEMP + body))
+        self.assertIsNone(reads(MKDTEMP + "D = tempfile.mkdtemp()\ndef clean():\n    shutil.rmtree(D)\natexit.register(clean)\nT = []\nT.append(1)"))
+
+    def test_a_program_that_resolves_a_link_itself(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as d, tempfile.TemporaryDirectory(dir=Path.home()) as real:
+            Path(d, "live").symlink_to(real)
+            for body, arg in (("shutil.rmtree(Path(sys.argv[1]).resolve())", f"{d}/live"), ("shutil.rmtree(os.path.realpath(sys.argv[1]))", f"{d}/live"),
+                              ("shutil.rmtree(sys.argv[1])", f"{d}/live/"), ("shutil.rmtree(sys.argv[1])", f"{d}/live/."), ("shutil.rmtree(os.path.join(sys.argv[1], ''))", f"{d}/live")):
+                with self.subTest(body=body, arg=arg):
+                    self.assertIsNotNone(reads(MKDTEMP + body, arg))
+        self.assertIsNone(reads(MKDTEMP + "shutil.rmtree(Path(sys.argv[1]).resolve())", "/opt/data/cache/scratch/none"))
+
+    def test_the_temporary_folder_of_the_shell_can_change(self):
+        with tempfile.TemporaryDirectory() as d:
+            inner = Path(os.path.realpath(d), "r.sh")
+            inner.write_text(f'python3 {REELS}/reels_env.py sync "$TMPDIR/work"\n')
+            self.assertIsNone(shell(f"bash {inner}"))
+            for command in (f"export TMPDIR=/opt/data/live; bash {inner}", f"TMPDIR=/opt/data/live bash {inner}", f"unset TMPDIR; bash {inner}",
+                            f"S=/tmp/a; declare -n r=S; r=/opt/data; python3 {REELS}/reels_env.py sync $S"):
+                with self.subTest(command=command):
+                    self.assertIsNotNone(shell(command))
+
+    def test_options_mean_what_they_mean_to_the_program(self):
+        parser = MKDTEMP + "import argparse\nap = argparse.ArgumentParser(description='x')\nap.add_argument('--out', default='/opt/data/x')\nap.add_argument('--wipe', action='store_true')\n"
+        use = "a = ap.parse_args()\nif a.wipe:\n    shutil.rmtree(a.out)\n"
+        for source, argv, free in ((parser + use, (), True), (parser + use, ("--wipe", "--out", "/tmp/a"), True), (parser + use, ("--wipe",), False), (parser + use, ("--wi",), False),
+                                   (parser + "ap.set_defaults(wipe=True)\n" + use, (), False), (parser + "ap.parse_known_args()\n" + use, (), False),
+                                   (parser + "x = ap.add_argument('--b')\nx.default = 1\n" + use, (), False), (parser + "def f():\n    a.wipe = True\n" + use.replace("if", "f()\nif"), (), False),
+                                   (parser + use.replace("if", "vars(a)['wipe'] = True\nif"), (), False), (parser + use.replace("parse_args()", "parse_args(['--wipe'])"), (), False)):
+            with self.subTest(source=source, argv=argv):
+                self.assertIs(reads(source, *argv) is None, free)
+
+    def test_other_protections_do_not_depend_on_the_arguments(self):
+        for body in ("print(open('/opt/data/.env').read())", "import subprocess\nsubprocess.run('git push --force', shell=True)", "open('/opt/data/config.yaml', 'w')", "print(os.environ)"):
+            with self.subTest(body=body):
+                self.assertIsNotNone(reads(MKDTEMP + "if len(sys.argv) > 5:\n    " + body.replace("\n", "\n    ")))
+
+    def test_a_program_made_to_be_hard_is_answered_quickly(self):
+        chain = "".join(f"def f{i}(p):\n    f{i + 1}(p + 'a')\n    f{i + 1}(p + 'b')\n" for i in range(40))
+        start = time.monotonic()
+        self.assertIsNotNone(reads(MKDTEMP + chain + "def f40(p):\n    shutil.rmtree(p)\nf0('/tmp/a')"))
+        self.assertIsNotNone(reads(MKDTEMP + "x = 'a'\n" + "x = x + x\n" * 3000 + "shutil.rmtree(x)"))
+        self.assertLess(time.monotonic() - start, 5)
+
+
+class LongScripts(unittest.TestCase):
+    """A script that does not fit in a message goes whole, as a file, and the approval is for that content (SHI-403)."""
+    CTX = Grants.CTX
+
+    def setUp(self):
+        self.sent, self.dir = [], tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.script = Path(os.path.realpath(self.dir.name), "reels_env.py")
+        self.script.write_text((REELS / "reels_env.py").read_text())
+        self.cmd = {"command": f"python3 {self.script} sync /opt/data/shift-reels"}
+        self.gate = og.Gate(send=lambda r: self.sent.append(r) or True, clock=Clock())
+
+    def ask(self):
+        return self.gate.decide("terminal", self.cmd, **self.CTX)
+
+    def test_the_card_names_the_exact_content_and_what_was_found(self):
+        self.assertIn("owner was asked", self.ask())
+        text = og.card(self.sent[0], str)
+        digest = og.hashlib.sha256(self.script.read_bytes()).hexdigest()
+        for part in (self.cmd["command"], str(self.script), digest, "code that deletes a folder", "shutil.rmtree(dst)", "adjunto"):
+            self.assertIn(part, text)
+        self.assertLessEqual(len(text), 4096)
+        self.assertEqual([(f[1], f[2]) for f in og.attached(self.sent[0])], [(digest, self.script.read_text())])
+
+    def test_a_change_after_the_approval_is_refused(self):
+        self.ask()
+        self.assertTrue(self.gate.resolve(self.sent[0].id, True, "42")[0])
+        old = self.script.read_text()
+        self.script.write_text(old + "\n# changed\n")
+        self.assertIsNotNone(self.ask())
+        self.script.write_text(old)
+        self.assertIsNone(self.ask())
+        self.assertIsNotNone(self.ask(), "one use")
+
+    def test_every_kind_of_finding_is_listed(self):
+        self.script.write_text("import shutil, subprocess\n" + "# x\n" * 2000 + "shutil.rmtree('/opt/data/x')\nsubprocess.run('terraform apply', shell=True)\nopen('/opt/data/.env')\n")
+        self.ask()
+        text = og.card(self.sent[0], str)
+        for part in ("deletes a folder", "terraform", "holds secrets", "línea 2002"):
+            self.assertIn(part, text)
+
+    def test_a_line_of_the_card_is_masked_before_it_is_cut(self):
+        value = "Secret" + "z9" * 40
+        for pad in range(0, 120, 20):  # the script path changes the length, so the cut falls inside the value in some of these
+            with self.subTest(pad=pad):
+                self.script.write_text("import subprocess\n" + "# x\n" * 2000 + f"subprocess.run('terraform apply {'a' * pad} postgres://u:{value}@db/x', shell=True)\n")
+                self.gate = og.Gate(send=lambda r: self.sent.append(r) or True, clock=Clock())
+                self.ask()
+                text = og.card(self.sent[-1], lambda t: og.re.sub(r"(postgres://u:)\w+(?=@)", r"\1***", t))
+                self.assertIn("terraform apply", text)
+                self.assertNotIn("Secretz9", text)
+
+    def test_what_cannot_be_reviewed_whole_is_refused(self):
+        self.cmd["command"] += " " + "a" * 5000
+        self.assertIn("too long", self.ask())
+        self.cmd["command"] = f"python3 {self.script}; rm -rf /opt/data/x"
+        self.script.write_bytes(b"# \xff\n" * 2000)
+        self.assertIn("too long", self.ask())
+        calls = []
+        for i in range(og.MAX_FILES + 1):
+            Path(self.script.parent, f"{i}.sh").write_text("# x\n" * 300 + "rm -rf /opt/data/x\n")
+            calls.append(f"bash {self.script.parent}/{i}.sh")
+        self.cmd["command"] = "; ".join(calls)
+        self.assertIn("too long", self.ask())
+        self.assertEqual(self.sent, [])
+
+    def test_a_scheduled_job_still_has_nobody_to_ask(self):
+        self.assertIn("scheduled job", self.gate.decide("terminal", self.cmd, **{**self.CTX, "cron": True}))
+        self.assertIsNone(self.gate.decide("terminal", {"command": f"python3 {self.script} prepare"}, **{**self.CTX, "cron": True}))
+
+    def test_the_files_go_first_and_without_all_of_them_there_is_no_card(self):
+        import asyncio
+        import types
+        loop = asyncio.new_event_loop()
+        thread = threading.Thread(target=loop.run_forever, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (loop.call_soon_threadsafe(loop.stop), thread.join(5), loop.close()))
+        sys.modules["telegram"] = types.SimpleNamespace(InlineKeyboardButton=lambda *a, **k: k, InlineKeyboardMarkup=lambda x: x)
+        self.addCleanup(sys.modules.pop, "telegram")
+        log, broken = [], []
+
+        class Bot:
+            async def send_document(self, **k):
+                if broken:
+                    raise OSError
+                log.append(("file", k))
+
+            async def send_message(self, **k):
+                log.append(("card", k))
+        link = og.Telegram()
+        link.app, link.loop, link.redact = types.SimpleNamespace(bot=Bot()), loop, lambda t: t.replace("chrome-headless-shell", "***")
+        self.gate = og.Gate(send=link.send, clock=Clock())
+        self.assertIn("owner was asked", self.ask())
+        self.assertEqual([kind for kind, _ in log], ["file", "card"])
+        self.assertNotIn(b"chrome-headless-shell", log[0][1]["document"])
+        self.assertIn("no coincide", log[0][1]["caption"])
+        log.clear(); broken.append(1)
+        self.cmd["command"] += "2"
+        self.assertIn("could not be shown", self.ask())
+        self.assertEqual(log, [])
+        self.assertEqual(len(self.gate.pending()), 1)
+
+
 class Card(unittest.TestCase):
+    def test_a_file_hides_values_but_never_code(self):
+        greedy = lambda t: t.replace('PLAN_KEYS = ("abc", "def', 'PLAN_KEYS=("a...f')  # noqa: E731
+        self.assertEqual(og.redacted_file('x = 1\nPLAN_KEYS = ("abc", "def")\n', greedy), 'x = 1\nPLAN_KEYS = ("***", "***")\n')
+        both = lambda t: og.re.sub(r"KEYS = \S+", "KEYS=***", t)  # noqa: E731
+        self.assertEqual(og.redacted_file('KEYS = ("abc", "def")', both), 'KEYS = ("***", "***")')
+        self.assertIsNone(og.redacted_file('KEYS = rmtree("/opt/data/x") ', lambda t: og.re.sub(r"KEYS = .*", "KEYS=***", t)))
+        self.assertIsNone(og.redacted_file('KEYS = (abc123, "def")', both))
+        self.assertIsNone(og.redacted_file('T=$(rm -rf /x) y\n', lambda t: t.replace("$(rm -rf /x)", "***")))
+        self.assertIsNone(og.redacted_file('T = f("rm -rf /x")\n', lambda t: t.replace('f("rm -rf /x")', "***")))
+        self.assertIsNone(og.redacted_file("a\nb\nc", lambda t: t.replace("b\n", "")))
+
     def test_a_redaction_that_hides_code_is_noticed(self):
         self.assertTrue(og.hides_code('API_TOKEN="$(rm -rf /x)" git push', "API_TOKEN=*** -rf /x)\" git push"))
         self.assertFalse(og.hides_code("curl -H 'Authorization: Bearer abc123' x", "curl -H 'Authorization: Bearer ***' x"))
