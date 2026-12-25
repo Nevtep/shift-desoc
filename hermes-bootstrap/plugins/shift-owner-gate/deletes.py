@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import posixpath
 from collections import Counter
 from pathlib import PurePosixPath
@@ -160,6 +161,7 @@ class Reader:
         self.touched = set()      # global names that a function used before their value was known
         self.dropped = None       # the call whose result the program throws away
         self.visited, self.unsafe, self.cache = set(), set(), {}
+        self.later = {}           # code that can also run after the line where it is written, and how to read it
         self.words, self.volatile, self.functions = set(), set(), {}
         for n in ast.walk(tree):
             if isinstance(n, ast.Name):
@@ -195,6 +197,23 @@ class Reader:
 
     def run(self):
         self.block(self.tree.body, self.top)
+        # What runs later (a thread, `atexit`, a method, a generator) finds the values as the rest of the program left them.
+        done = set()
+        while todo := self.later.keys() - done:
+            for key in todo:
+                epoch = self.epoch
+                self.later[key]()
+                if self.epoch != epoch:
+                    raise Stop  # it changes something that the program was already read with
+            done |= todo
+
+    def defer(self, key, read):
+        self.later[key] = read
+        return read()
+
+    def escape(self, node, outer=frozenset()):
+        """Anything can call this function, now or later."""
+        return self.defer((id(node), outer), lambda: self.enter(node, {}, outer))
 
     # --- names and values that are lost ---
 
@@ -204,7 +223,7 @@ class Reader:
     def lose(self, v):
         """The value goes where it is not followed: it can be changed, or called with anything."""
         if isinstance(v, Function):
-            self.enter(v.node, {})
+            self.escape(v.node)
         elif isinstance(v, Mutable) and v.known:
             v.known = False
             self.lost.append(v)
@@ -349,7 +368,7 @@ class Reader:
                 if isinstance(x, (ast.arguments, ast.expr)):
                     self.children(x, frame) if isinstance(x, ast.arguments) else self.lose_result(x, frame)
             if frame is not self.top or not self.fixed(s):
-                self.enter(s, {}, self.around(frame))
+                self.escape(s, self.around(frame))
                 frame.env[s.name] = UNKNOWN
         elif isinstance(s, ast.ClassDef):
             for x in [*s.bases, *(k.value for k in s.keywords), *s.decorator_list]:
@@ -460,7 +479,7 @@ class Reader:
             v = self.lookup(n.id, frame)
             if not isinstance(v, Function):
                 for node in self.functions.get(n.id, ()):
-                    self.enter(node, {})  # it may be one of these
+                    self.escape(node)  # it may be one of these
             return v
         if isinstance(n, ast.Attribute):
             return self.attribute(n, frame)
@@ -520,12 +539,14 @@ class Reader:
             args = n.args
             self.children(args, frame)
             names = {a.arg for a in [*args.posonlyargs, *args.args, *args.kwonlyargs, *filter(None, (args.vararg, args.kwarg))]}
-            self.lose_result(n.body, Frame({}, names, self.around(frame)))
+            outer = self.around(frame)
+            self.defer((id(n), outer), lambda: self.lose_result(n.body, Frame({}, names, outer)))
             return UNKNOWN
         if isinstance(n, _COMPREHENSIONS):
             names = set(_bound([g.target for g in n.generators]))
             if isinstance(n, ast.GeneratorExp) or frame.shared is None:  # it runs later, or in another scope
-                return self.children(n, Frame({}, names, self.around(frame)))
+                outer = self.around(frame)
+                return self.defer((id(n), outer), lambda: self.children(n, Frame({}, names, outer)))
             inner = Frame({**frame.env, **dict.fromkeys(names, UNKNOWN)}, frame.names | names, frame.outer)
             self.settle(lambda: self.children(n, inner), *inner.env.values())
             return UNKNOWN
@@ -630,14 +651,27 @@ class Reader:
             return self.short(PurePosixPath(*args))
         if f in ("os.path.join", "posixpath.join") and texts:
             return self.short(posixpath.join(*map(str, args)))
-        if f in ("os.path.abspath", "os.path.realpath", "os.path.normpath") and texts and str(args[0]).startswith("/"):
+        if f == "os.path.realpath" and texts and len(args) == 1:
+            return self.real(str(args[0]))
+        if f in ("os.path.abspath", "os.path.normpath") and texts and str(args[0]).startswith("/"):
             return posixpath.normpath(str(args[0]))
         if isinstance(base, PurePosixPath) and not named:
             if method == "joinpath" and texts:
                 return self.short(base.joinpath(*args))
-            if method in ("resolve", "absolute") and not args and base.is_absolute():
-                return PurePosixPath(posixpath.normpath(str(base)))
+            if method == "resolve" and not args:
+                v = self.real(str(base))
+                return v if v is UNKNOWN else PurePosixPath(v)
+            if method == "absolute" and not args and base.is_absolute():
+                return base
         return UNKNOWN
+
+    def real(self, path):
+        """Where the links of a path lead now, if the program makes no links itself."""
+        if self.words & {"symlink", "symlink_to"} or not path.startswith("/"):
+            return UNKNOWN
+        if path.startswith(FRESH):
+            return posixpath.normpath(path)
+        return os.path.realpath(path) if _plain(path) else UNKNOWN
 
     def inline(self, node, args, named, exact, everything):
         a = node.args
@@ -659,6 +693,10 @@ class Reader:
             for v in values.values():
                 self.lose(v)
             values = {}
+        late = isinstance(node, ast.AsyncFunctionDef) or _yields(node)
+        if late:  # the call only prepares it: the body runs when somebody asks for the values
+            values = {k: self.lose(v) if isinstance(v, Mutable) else v for k, v in values.items()}
+            self.later[id(node), outer, tuple(sorted((k, type(v).__name__, repr(v)) for k, v in values.items()))] = lambda: self.enter(node, values, outer)
         key = None if any(isinstance(v, Mutable) for v in values.values()) else (id(node), self.epoch, tuple(sorted((k, type(v).__name__, repr(v)) for k, v in values.items())))
         if key in self.cache:
             return self.cache[key]
@@ -681,7 +719,7 @@ class Reader:
         result = frame.returns[0] if frame.returns else UNKNOWN
         for other in frame.returns[1:]:
             result = self.join(result, other)
-        if isinstance(node, ast.AsyncFunctionDef) or _yields(node):
+        if late:
             result = self.lose(result)
         if key and not isinstance(result, Mutable):
             self.cache[key] = result

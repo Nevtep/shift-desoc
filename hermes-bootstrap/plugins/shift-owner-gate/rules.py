@@ -366,12 +366,18 @@ def _disposable(path, ctx):
     if full.startswith("/workspace/shift/") and posixpath.basename(full) in ("artifacts", "cache", "out", "typechain-types"):
         return True
     if _SCRATCH.match(full):
-        return _stays(full, re.match(r"^/(?:(?:var/)?tmp|opt/data/cache/scratch)", full).group(0))
-    return full.startswith(WORKTREES) and full[len(WORKTREES):].count("/") >= 1 and _stays(full, WORKTREES.rstrip("/"))
+        root = re.match(r"^/(?:(?:var/)?tmp|opt/data/cache/scratch)", full).group(0)
+    elif full.startswith(WORKTREES) and full[len(WORKTREES):].count("/") >= 1:
+        root = WORKTREES.rstrip("/")
+    else:
+        return False
+    if ".." in path.split("/") and not _stays(posixpath.join(ctx.cwd or "/", path) + "/", root):
+        return False  # the system follows a link before it goes up, so the folded path is not the one it opens
+    return _stays(full + "/" if path.endswith(("/", "/.")) else full, root)
 
 
 def _stays(full, root):
-    """No link on the way takes the path out of the disposable folder."""
+    """No link on the way takes the path out of the disposable folder. With a slash at the end, the last name is followed too."""
     real, root = os.path.realpath(posixpath.dirname(full)), os.path.realpath(root)
     return real == root or real.startswith(root + "/")
 
@@ -841,7 +847,7 @@ class Ctx:
     grouped: set = field(default_factory=set)    # files that the fingerprint of a wildcard covers
     files: dict = field(default_factory=dict)    # scripts read, for the approval; shared by every level
     notes: list = field(default_factory=list)    # everything found, for the card; shared by every level
-    known: dict = field(default_factory=dict)    # variables whose value is certain for the command being checked
+    known: dict = field(default_factory=lambda: {"TMPDIR": "/opt/data/cache/scratch"})  # variables whose value is certain for the command being checked
     guess: bool = False                          # the text of this command is a reconstruction, not what will run
     exact: tuple | None = None                   # the arguments of the command being checked, when all of them are certain
     argv: tuple | None = None                    # arguments of the script being checked, when they are certain
@@ -1042,7 +1048,7 @@ def _interpreter(name, args, cmd, ctx):
 
 
 # Commands that change a variable in a way that is not followed, and the ones that can change any of them.
-_BINDS = {"read", "unset", "mapfile", "readarray", "getopts", "printf", "select", "for"}
+_BINDS = {"read", "unset", "mapfile", "readarray", "getopts", "printf", "select", "for", "wait"}
 _BINDS_ANY = {"source", ".", "eval", "let", "shopt", "trap"}
 _OPENS, _CLOSES = {"if", "while", "until", "case", "for", "select", "{", "function"}, {"fi", "done", "esac", "}"}
 
@@ -1055,7 +1061,7 @@ def _certain(text, known):
     return value
 
 
-def _follow(cmds):
+def _follow(cmds, inherited):
     """For each command, the variables whose value is certain there: assigned once in the text, by a command that surely ran before."""
     times, places, depth, parens, chain = {}, [], 0, 0, 0
     for cmd in cmds:
@@ -1065,10 +1071,13 @@ def _follow(cmds):
                 times[m.group(1)] = times.get(m.group(1), 0) + 1
         argv = unwrap(cmd.argv)[0] or cmd.argv
         name = argv[0] if argv else ""
-        if name in _BINDS_ANY or name.startswith("(("):
+        alias = name in ("declare", "typeset", "local") and any(re.match(r"^-\w*n", a) for a in argv)  # a second name for a variable
+        if name in _BINDS_ANY or name.startswith("((") or alias or "coproc" in cmd.argv:
             return [{}] * len(cmds)
         for word in (cmd.argv if name in _BINDS else re.findall(r"\$\{(\w+):?=", " ".join(cmd.argv))):
             times[word] = 2
+        if any(posixpath.basename(a) == "env" for a in cmd.argv):
+            times["TMPDIR"] = 2  # it can start the program without it
     out, sure = [], {}  # name -> (value, chain or None when it always runs)
     for cmd in cmds:
         if cmd.after != "&&":
@@ -1081,7 +1090,7 @@ def _follow(cmds):
                 depth = max(0, depth - 1)
             elif word not in _KEYWORDS:
                 break
-        known = {"TMPDIR": "/opt/data/cache/scratch"} if "TMPDIR" not in times else {}
+        known = {k: v for k, v in inherited.items() if k == "TMPDIR" and k not in times}  # the only one that is surely exported
         known.update({k: v for k, (v, where) in sure.items() if where in (None, chain)})
         out.append(known)
         words = cmd.argv[1:] if cmd.argv[:1] in (["export"], ["readonly"]) else cmd.argv
@@ -1256,7 +1265,7 @@ def check_shell(text, ctx=None):
     for i in range(len(cmds) - 2, -1, -1):
         if cmds[i].piped_out:
             tails[i] = (cmds[i + 1],) + tails[i + 1][:3]
-    for cmd, tail, ctx.known in zip(cmds, tails, _follow(cmds)):
+    for cmd, tail, ctx.known in zip(cmds, tails, _follow(cmds, ctx.known)):
         if cmd.argv in (["("], [")"]):
             if cmd.argv == ["("]:
                 folders.append(ctx.cwd)

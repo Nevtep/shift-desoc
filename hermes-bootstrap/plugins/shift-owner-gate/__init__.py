@@ -73,8 +73,10 @@ def attached(req):
     return [f for f in req.finding.files if f[2] is not None] if len(_whole(req)) > MAX_ACTION_CHARS else []
 
 
-def action_text(req):
-    """What the owner reads: the command whole, always, and the scripts whole, here or as attached files."""
+def action_text(req, clean=str):
+    """What the owner reads: the command whole, always, and the scripts whole, here or as attached files.
+
+    `clean` masks each finding before it is cut: half a secret would no longer look like one."""
     files = attached(req)
     if not files:
         return _whole(req)
@@ -84,7 +86,7 @@ def action_text(req):
         shown += f"\n• {path}{size}\n  sha256 {digest}"
     shown += "\n\nLo que encontraron las reglas:"
     for _, reason, where in req.finding.notes[:MAX_NOTES]:
-        shown += f"\n• {reason}" + (f" — {where[:160]}" if where else "")
+        shown += f"\n• {reason}" + (f" — {clean(where)[:160]}" if where else "")
     rest = req.finding.notes[MAX_NOTES:]
     return shown + (f"\n• y {len(rest)} más ({', '.join(sorted({n[0] for n in rest}))}), en los adjuntos" if rest else "")
 
@@ -136,10 +138,11 @@ def redacted_file(text, redact):
 
 
 def card(req, redact):
+    clean = lambda text: mask(text, redact)
     names = {"destructive": "borra o reescribe datos", "secrets": "accede a secretos", "infrastructure": "cambia infraestructura o despliegues",
              "privileges": "cambia permisos o la configuración de Hermes"}
     return (f"🔐 Mycelia pide permiso: {names[req.finding.category]}\n\nMotivo: {redact(req.finding.reason)}\nHerramienta: {req.tool}\n\n"
-            f"{mask(action_text(req), redact)}\n\nVale para esta acción exacta y una sola vez. Mientras tanto sigue con lo demás.")
+            f"{clean(action_text(req, clean))}\n\nVale para esta acción exacta y una sola vez. Mientras tanto sigue con lo demás.")
 
 
 def is_owner(user, allowed):
@@ -228,8 +231,9 @@ class Telegram:
         if self.app is None or self.loop is None or self.loop.is_closed():
             return False
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-        text, action = card(req, self.redact), action_text(req)
-        if len(text) > 4096 or hides_code(action, mask(action, self.redact)):
+        clean = lambda text: mask(text, self.redact)
+        text, action = card(req, self.redact), action_text(req, clean)
+        if len(text) > 4096 or hides_code(action, clean(action)):
             return False
         keys = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Permitir una vez", callback_data=f"og:y:{req.id}"),
                                       InlineKeyboardButton("❌ Rechazar", callback_data=f"og:n:{req.id}")]])
@@ -242,8 +246,8 @@ class Telegram:
             """The scripts first: without all of them there are no buttons to press."""
             for path, digest, script, shown in files:
                 hidden = "\nCon valores secretos ocultos: el archivo no coincide con el sha256" if shown != script else ""
-                await self.app.bot.send_document(document=shown.encode(), filename=f"{req.id[:4]}-{os.path.basename(path)[-60:]}.txt",
-                                                 caption=f"{path[-600:]}\nsha256 {digest}{hidden}", disable_notification=True, **where)
+                await self.app.bot.send_document(document=shown.encode(), filename=f"{req.id[:4]}-{os.path.basename(clean(path))[-60:]}.txt",
+                                                 caption=f"{clean(path)[-600:]}\nsha256 {digest}{hidden}", disable_notification=True, **where)
             await self.app.bot.send_message(text=text, reply_markup=keys, disable_notification=False, **where)
 
         future = asyncio.run_coroutine_threadsafe(deliver(), self.loop)

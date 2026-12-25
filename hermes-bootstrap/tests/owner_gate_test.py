@@ -574,6 +574,40 @@ class Deletions(unittest.TestCase):
                 self.assertIsNotNone(found)
                 self.assertEqual(found.category, "destructive")
 
+    def test_code_that_runs_later_sees_what_changed_meanwhile(self):
+        late = "T = []\ndef clean():\n    for t in T:\n        shutil.rmtree(t)\n"
+        fill = "T.append('/opt/data/x')\n"
+        for body in (late + "atexit.register(clean)\n" + fill, late + "t = threading.Thread(target=clean)\n" + fill + "t.start()",
+                     late + "def scan():\n    " + fill + "C = {'clean': clean, 'scan': scan}\nfor n in sys.argv[1:]:\n    C[n]()",
+                     "T = []\nclass A:\n    def clean(self):\n        for t in T:\n            shutil.rmtree(t)\n    def add(self, t):\n        T.append(t)\na = A()\na.add('/opt/data/x')\na.clean()",
+                     "import argparse\np = argparse.ArgumentParser()\np.add_argument('--out', default='/tmp/a')\na = p.parse_args()\ndef clean():\n    shutil.rmtree(a.out)\natexit.register(clean)\na.out = '/opt/data/x'",
+                     "T = []\ng = (shutil.rmtree(t) for t in T)\n" + fill + "list(g)", "T = []\nf = lambda: [shutil.rmtree(t) for t in T]\n" + fill + "f()",
+                     "def g(ts):\n    for t in ts:\n        yield shutil.rmtree(t)\nT = []\nx = g(T)\n" + fill + "list(x)",
+                     # A late function that opens the way for the rest of the program.
+                     "import argparse\np = argparse.ArgumentParser()\np.add_argument('--wipe', action='store_true')\na = p.parse_args()\nT = []\ndef late():\n    if T:\n        a.wipe = True\nhook(late)\nT.append(1)\ngo()\nif a.wipe:\n    shutil.rmtree('/opt/data/x')"):
+            with self.subTest(body=body):
+                self.assertIsNotNone(reads(MKDTEMP + body, "scan", "clean") if "sys.argv" in body else reads(MKDTEMP + body))
+        self.assertIsNone(reads(MKDTEMP + "D = tempfile.mkdtemp()\ndef clean():\n    shutil.rmtree(D)\natexit.register(clean)\nT = []\nT.append(1)"))
+
+    def test_a_program_that_resolves_a_link_itself(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as d, tempfile.TemporaryDirectory(dir=Path.home()) as real:
+            Path(d, "live").symlink_to(real)
+            for body, arg in (("shutil.rmtree(Path(sys.argv[1]).resolve())", f"{d}/live"), ("shutil.rmtree(os.path.realpath(sys.argv[1]))", f"{d}/live"),
+                              ("shutil.rmtree(sys.argv[1])", f"{d}/live/"), ("shutil.rmtree(sys.argv[1])", f"{d}/live/."), ("shutil.rmtree(os.path.join(sys.argv[1], ''))", f"{d}/live")):
+                with self.subTest(body=body, arg=arg):
+                    self.assertIsNotNone(reads(MKDTEMP + body, arg))
+        self.assertIsNone(reads(MKDTEMP + "shutil.rmtree(Path(sys.argv[1]).resolve())", "/opt/data/cache/scratch/none"))
+
+    def test_the_temporary_folder_of_the_shell_can_change(self):
+        with tempfile.TemporaryDirectory() as d:
+            inner = Path(os.path.realpath(d), "r.sh")
+            inner.write_text(f'python3 {REELS}/reels_env.py sync "$TMPDIR/work"\n')
+            self.assertIsNone(shell(f"bash {inner}"))
+            for command in (f"export TMPDIR=/opt/data/live; bash {inner}", f"TMPDIR=/opt/data/live bash {inner}", f"unset TMPDIR; bash {inner}",
+                            f"S=/tmp/a; declare -n r=S; r=/opt/data; python3 {REELS}/reels_env.py sync $S"):
+                with self.subTest(command=command):
+                    self.assertIsNotNone(shell(command))
+
     def test_options_mean_what_they_mean_to_the_program(self):
         parser = MKDTEMP + "import argparse\nap = argparse.ArgumentParser(description='x')\nap.add_argument('--out', default='/opt/data/x')\nap.add_argument('--wipe', action='store_true')\n"
         use = "a = ap.parse_args()\nif a.wipe:\n    shutil.rmtree(a.out)\n"
@@ -637,6 +671,17 @@ class LongScripts(unittest.TestCase):
         text = og.card(self.sent[0], str)
         for part in ("deletes a folder", "terraform", "holds secrets", "línea 2002"):
             self.assertIn(part, text)
+
+    def test_a_line_of_the_card_is_masked_before_it_is_cut(self):
+        value = "Secret" + "z9" * 40
+        for pad in range(0, 120, 20):  # the script path changes the length, so the cut falls inside the value in some of these
+            with self.subTest(pad=pad):
+                self.script.write_text("import subprocess\n" + "# x\n" * 2000 + f"subprocess.run('terraform apply {'a' * pad} postgres://u:{value}@db/x', shell=True)\n")
+                self.gate = og.Gate(send=lambda r: self.sent.append(r) or True, clock=Clock())
+                self.ask()
+                text = og.card(self.sent[-1], lambda t: og.re.sub(r"(postgres://u:)\w+(?=@)", r"\1***", t))
+                self.assertIn("terraform apply", text)
+                self.assertNotIn("Secretz9", text)
 
     def test_what_cannot_be_reviewed_whole_is_refused(self):
         self.cmd["command"] += " " + "a" * 5000
