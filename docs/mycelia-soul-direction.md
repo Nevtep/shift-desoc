@@ -4,16 +4,28 @@ The single source of the artistic direction of Mycelia's voice. Skills point her
 
 Mycelia Soul is the definitive vocal identity for Telegram and reels. Gemini (`gemini-3.8-flash-tts`) is the active provider of both channels, with the same voice id. Each channel reads its own selector; if a selector is missing the code falls back to the previous provider, which is the rollback path. Qwen3 (reels, narrative-D) and ZONOS3 with Piper (Telegram) stay installed for technical rollback only: `docs/gemini-tts-config.md` says how to switch a channel back. Nothing in this direction depends on them.
 
-## Four layers, kept apart
+## Three layers of the voice, and the synthesis
+
+Decided by the owner on 2026-12-25 after listening to four candidate styles with the same Voice ID (SHI-413). The editorial voice of Mycelia Soul is closed: it is recognised by its timbre and by one base style that every reel shares.
 
 | Layer | What it is | Where it lives | Changes when |
 |---|---|---|---|
-| Identity | The voice: Mycelia Soul | `GEMINI_TTS_VOICE_ID` in the Gemini env file (same id for both channels) | Never per story. Redesigned only in Gemini Voice design |
-| Oral writing | The words, written to be heard | The spec (`narration.*`) and `shift-voice-oral.py` | Per story and per channel |
-| Interpretation | How this story is told: turn-level `style` and inline tags | `voice_style` in the spec; tags inside the narration text | Per story |
+| 1. Identity | The voice: Mycelia Soul | `GEMINI_TTS_VOICE_ID` in the Gemini env file (same id for both channels; its value is never recorded) | Never per story. Redesigned only in Gemini Voice design |
+| 2. Base narrative style | Naturalness, cadence, accent, closeness, rhythm and narrative personality, identical for every reel | `hermes-bootstrap/voice/mycelia-soul-style-v1.txt`, loaded by `reels/scripts/soul_style.py` | Only as a new version (`mycelia-soul-style-v2`), by the owner's decision, never per episode |
+| 3. Emotional direction | A short optional line per episode and inline expression tags, each justified | `voice_style` and `tag_notes` in the spec | Per story |
 | Synthesis | The API call | `reels/scripts/gemini_tts.py` | Only when Google's API changes |
 
-Why the interpretation is short: Gemini 3.8 TTS reads the input as a verbatim transcript. Sustained direction goes in `speech_metadata.style`; momentary effects go inline in angle brackets. Google's prompting guide says long "Audio Profile" paragraphs and "Director's Notes" blocks are the most common cause of voice drift, and that the persona belongs in Voice design, not in each call. The long voice design text of Mycelia Soul stays in Voice design. Each call carries one or two lines of `voice_style`.
+The style sent to Gemini is the base text, and the emotional direction after it as its own paragraph when there is one. The base is never altered, shortened or reinterpreted by the agent. The text is pinned by its sha256 in `tests/soul_style_test.py`: editing the file without a new version fails the tests.
+
+The emotional direction carries emotion only: what the story feels like and where it turns (curiosity, complicity, surprise, worry, hope). It is refused before any API call when it is longer than 240 characters or when it asks for speed, pace, rhythm, pauses, silence, whispering, accent, pitch, breathing or a change of voice identity, because the base style fixes those. An inline expression tag (`<short pause>` and similar) is refused when `tag_notes` does not give it a written reason in the spec: `[{"tag": "<short pause>", "why": "the question lands after the situation is set"}]`. There is no minimum number of tags.
+
+Why the base is short: Gemini 3.8 TTS reads the input as a verbatim transcript. Sustained direction goes in `speech_metadata.style`; momentary effects go inline in angle brackets. Google's prompting guide says long "Audio Profile" paragraphs and "Director's Notes" blocks are the most common cause of voice drift. The owner compared the original Taller de tres style, his full proposal, this condensed text and a one-line story style on 2026-12-25: all four kept the timbre (ECAPA 0.85 to 0.88 against the original take), but the one-line style spoke 14 to 25 percent slower than the original and the full proposal was slower in the second story. The condensed text kept the original pace and was chosen. The long voice design text of Mycelia Soul stays in Voice design.
+
+Reproducibility: the API did not return the same audio for the same text, style and seed (measured on 2026-12-25), so reproducibility rests on the recorded configuration, not on the seed.
+
+Reference takes (T_C, F_C and the original Taller de tres WAV) live outside the repository and outside scratch, in a private folder of the server. They are quality references, not inputs.
+
+Telegram keeps its own conversational style and the same identity. The reels base style is never applied to it.
 
 ## Cinematic narrative (reels)
 
@@ -28,7 +40,7 @@ Each reel is a small audiovisual story that creates mental images, identificatio
 
 ## Performance direction
 
-- Define the emotional intention of the story before synthesising it, and write it as `voice_style` for that episode (English, one or two lines).
+- Define the emotional intention of the story before synthesising it, and write it as `voice_style` for that episode (English, one or two lines, emotion only: see the three layers above).
 - Keep one consistent vocal identity: the same person tells every story.
 - Vary rhythm, intensity, intonation and silences naturally, as the story asks.
 - Convey curiosity, complicity, surprise, worry or hope when the story justifies it.
@@ -73,6 +85,9 @@ Answer four things before writing `voice_style`:
 Worked example (Taller de tres): `voice_style`: "curious and warm, like telling a friend a story that raises a hard question; a little more thoughtful as the dilemma grows; the final questions sound personal and spontaneous". The three characters come through emphasis, not through three voices: Lucía protective, Mateo proud of his craft, Inés wanting her dedication recognised. "Los tres tienen razón" carries a small realisation.
 
 ## Provenance and checks
+
+Every generation also records its effective configuration in `narration.json`: the style version and sha256, the emotional direction, the tag justifications, the sha256 of the exact style sent, the model, the seed (null when none was sent), the usage, the latency and the attempts.
+
 
 Every narration records its real provenance: provider `gemini`, profile `mycelia-soul`, origin (`api` when the adapter produced it, `ai_studio_manual` when the owner generated the take by hand in Google AI Studio and delivered the WAV), model, voice label and the sha256 of the exact file. A delivered WAV is used byte for byte. The quality gate checks provenance, language, transcript against the clean script, identity against the delivered Mycelia Soul take, duration (40 to 60 seconds, the video following the audio), subtitle sync, mix and logo. A human still listens before anything is published. Individual approval of each reel and its idempotency are unchanged.
 
