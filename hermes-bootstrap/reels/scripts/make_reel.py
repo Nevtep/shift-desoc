@@ -14,6 +14,7 @@ import argparse, glob, json, os, re, shutil, subprocess, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import narration  # noqa: E402  (voz, tiempos, subtitulos y mezcla)
+import gemini_tts  # noqa: E402
 import logo_check  # noqa: E402  (el cierre debe mostrar el logo oficial)
 import reels_env  # noqa: E402  (todas las rutas fuera de git, en un solo lugar)
 FPS = 30
@@ -262,6 +263,10 @@ def main():
     ap.add_argument('--preview', help='lista de cuadros separados por coma; renderiza PNG sueltos')
     ap.add_argument('--validate-only', action='store_true')
     ap.add_argument('--narrate', action='store_true', help='genera la voz (identidad C, narrador Qwen3 narrative-D), ajusta escenas y subtitulos al audio real y la mezcla con la musica')
+    ap.add_argument('--narration-wav', help='usa este WAV tal cual como narracion (Gemini, Mycelia Soul) en vez de generar la voz; pide --voice-origin')
+    ap.add_argument('--voice-origin', choices=narration.GEMINI_ORIGINS, help='como se produjo el audio entregado')
+    ap.add_argument('--voice-model', default=narration.GEMINI_MODEL)
+    ap.add_argument('--voice-label', default='Mycelia Soul')
     ap.add_argument('--intro-style', choices=INTRO_STYLES, help='fuerza el estilo de apertura (si no, el de spec.intro.style o rotacion auto)')
     a = ap.parse_args()
 
@@ -289,7 +294,20 @@ def main():
     if a.narrate:
         if not spec.get('narration'):
             die('--narrate pide un campo narration en el spec')
-        narr = narration.narrate(spec, out, state_path=os.path.join(out, 'state.json'))
+        if a.narration_wav:
+            if not a.voice_origin:
+                die('--narration-wav pide --voice-origin: la procedencia se registra, no se supone')
+            try:
+                prov = narration.gemini_provenance(a.voice_origin, a.voice_model, a.voice_label)
+            except narration.NarrationError as e:
+                die('needs_human: ' + str(e))
+            narr = narration.narrate_wav(spec, out, a.narration_wav, prov, state_path=os.path.join(out, 'state.json'))
+        elif gemini_tts.reels_provider() == 'gemini':
+            def synth(text, wav, style):
+                return gemini_tts.synthesize(text, wav, gemini_tts.load_config(), style)
+            narr = narration.narrate_gemini(spec, out, synth, state_path=os.path.join(out, 'state.json'))
+        else:
+            narr = narration.narrate(spec, out, state_path=os.path.join(out, 'state.json'))
         if narr['status'] != 'ok':
             print('needs_human:', narr.get('error'), file=sys.stderr)
             die('needs_human: la narracion fallo y no se usa otra voz; ver ' + os.path.join(out, 'narration.json'))

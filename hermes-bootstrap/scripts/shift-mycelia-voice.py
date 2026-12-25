@@ -223,13 +223,30 @@ def _oral():
     return module
 
 
-def _log_incident(path, profile, error):
+def gemini_synth(env_path=None):
+    """The Gemini synthesiser for the Telegram channel, only when MYCELIA_TELEGRAM_TTS_PROVIDER=gemini; otherwise None.
+    The selector, the key and the voice id all come from the files named in docs/gemini-tts-config.md."""
+    spec = importlib.util.spec_from_file_location("gemini_tts", HERE.parent / "reels" / "scripts" / "gemini_tts.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if (module.telegram_provider(env_path) if env_path else module.telegram_provider()) != "gemini":
+        return None
+
+    def synth(text, output):
+        try:
+            return module.synthesize(text, output, module.load_config())
+        except module.GeminiTtsError as error:
+            raise VoiceError(str(error)) from None
+    return synth
+
+
+def _log_incident(path, profile, error, provider="zonos3"):
     if not path:
         return
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as f:
-        f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} provider=zonos3 profile={profile} error={str(error)[:300]!r}\n")
+        f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} provider={provider} profile={profile} error={str(error)[:300]!r}\n")
 
 
 def _wav_seconds(path):
@@ -250,7 +267,7 @@ def _post(config, body):
 
 
 def synthesize(text, output, config, profile_name, alternative=False, fallback=None, incident_log=None,
-               autostart=True, dictionary=None):
+               autostart=True, dictionary=None, gemini=None):
     """Write `output` (wav) and return {provider, audio_s, gen_s, text}. Raises VoiceError when no voice is available."""
     profile = load_profile(config, profile_name)
     spoken = text
@@ -263,6 +280,16 @@ def synthesize(text, output, config, profile_name, alternative=False, fallback=N
         raise VoiceError("nothing to say after oral adaptation")
     output = Path(output)
     started = time.time()
+    if gemini is not None and profile_name == "telegram_conversational":
+        try:
+            r = gemini(spoken, output)
+            return {"provider": "gemini", "audio_s": r.get("audio_s"), "gen_s": time.time() - started, "text": spoken}
+        except (VoiceError, OSError, wave.Error) as error:
+            _log_incident(incident_log, profile_name, error, provider="gemini")
+            if fallback is None:
+                raise VoiceError(str(error)) from error
+            fallback(spoken, output)
+            return {"provider": "piper", "audio_s": None, "gen_s": time.time() - started, "text": spoken}
     try:
         embedding = Path(config["assets_dir"]) / config["embedding"]
         emb_b64 = base64.b64encode(embedding.read_bytes()).decode()
@@ -347,7 +374,8 @@ def main(argv):
         with synthesis_lock(STATE_DIR / "synthesis.lock"):
             result = synthesize(text, wav, config, args.profile, args.alternative,
                                 fallback=_piper_fallback if args.cmd == "say" else None,
-                                incident_log=STATE_DIR / "incidents.log")
+                                incident_log=STATE_DIR / "incidents.log",
+                                gemini=gemini_synth() if args.cmd == "say" else None)
         if wav != out:
             _encode(wav, out)
     except VoiceError as e:

@@ -18,6 +18,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO_REELS = HERE.parent                     # hermes-bootstrap/reels in a checkout, the runtime directory when installed
 DATA_DIR = Path(os.environ.get("SHIFT_DATA_DIR", "/opt/data"))
+GEMINI_ENV_FILE = DATA_DIR / ".env.gemini-tts"     # key, model and voice id (docs/gemini-tts-config.md)
+MAIN_ENV_FILE = DATA_DIR / ".env"                 # holds the two TTS provider selectors
 HERMES_PLAYWRIGHT = Path(os.environ.get("SHIFT_PLAYWRIGHT_DIR", "/opt/hermes/.playwright"))
 # data roots the narrator configuration may point into (voice/narrator-D.json)
 DECLARED_DATA_ROOTS = (f"{DATA_DIR}/voices", f"{DATA_DIR}/cache/voice-lab")

@@ -173,6 +173,68 @@ class SynthesisTest(unittest.TestCase):
             mv.synthesize("Hola.", Path(self.tmp.name) / "o.wav", self.cfg, "reels_narrative", autostart=False)
 
 
+class GeminiChannelTest(unittest.TestCase):
+    """MYCELIA_TELEGRAM_TTS_PROVIDER=gemini: same command, same Piper fallback, nothing else changes."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cfg = json.loads(json.dumps(CONFIG))
+        self.out = Path(self.tmp.name) / "o.wav"
+        self.log = Path(self.tmp.name) / "incidents.log"
+
+    def say(self, gemini, fallback=None, text="Mirá **esto** en 5 minutos."):
+        return mv.synthesize(text, self.out, self.cfg, "telegram_conversational", fallback=fallback,
+                             incident_log=self.log, autostart=False, gemini=gemini)
+
+    def test_a_selected_gemini_gets_the_oral_text_and_never_starts_zonos(self):
+        seen = {}
+        def gemini(text, out):
+            seen["text"] = text
+            out.write_bytes(wav_bytes(1.0, 24000))
+            return {"provider": "gemini", "audio_s": 1.0, "latency_s": 0.4}
+        with mock.patch.object(mv, "start_server", side_effect=AssertionError("ZONOS must not start")):
+            r = self.say(gemini)
+        self.assertEqual(r["provider"], "gemini")
+        self.assertNotIn("*", seen["text"]); self.assertIn("cinco", seen["text"])
+        self.assertFalse(self.log.exists())
+
+    def test_a_gemini_failure_falls_back_to_piper_and_is_logged_without_the_key(self):
+        def gemini(text, out):
+            raise mv.VoiceError("Gemini failed after 3 attempts")
+        calls = []
+        r = self.say(gemini, fallback=lambda t, o: calls.append(t))
+        self.assertEqual(r["provider"], "piper")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("provider=gemini", self.log.read_text())
+
+    def test_without_a_selected_gemini_zonos_still_runs_first(self):
+        stub = Stub(); self.addCleanup(stub.close)
+        emb = Path(self.tmp.name) / "emb.npy"; emb.write_bytes(b"\x93NUMPY-stub")
+        self.cfg["assets_dir"], self.cfg["embedding"] = self.tmp.name, "emb.npy"
+        self.cfg["server"]["port"] = stub.port
+        r = self.say(None)
+        self.assertEqual(r["provider"], "zonos3")
+
+    def test_the_selector_picks_the_provider_from_the_environment_file(self):
+        p = Path(self.tmp.name) / "env"
+        p.write_text("MYCELIA_TELEGRAM_TTS_PROVIDER=gemini\n")
+        self.assertIsNotNone(mv.gemini_synth(p))
+        p.write_text("MYCELIA_TELEGRAM_TTS_PROVIDER=zonos3\n")
+        self.assertIsNone(mv.gemini_synth(p))
+        self.assertIsNone(mv.gemini_synth(Path(self.tmp.name) / "missing"))
+
+    def test_a_reels_profile_never_uses_the_telegram_selector(self):
+        called = []
+        stub = Stub(); self.addCleanup(stub.close)
+        emb = Path(self.tmp.name) / "emb.npy"; emb.write_bytes(b"\x93NUMPY-stub")
+        self.cfg["assets_dir"], self.cfg["embedding"] = self.tmp.name, "emb.npy"
+        self.cfg["server"]["port"] = stub.port
+        r = mv.synthesize("Hola.", self.out, self.cfg, "reels_narrative", incident_log=self.log, autostart=False,
+                          gemini=lambda t, o: called.append(1))
+        self.assertEqual(r["provider"], "zonos3"); self.assertEqual(called, [])
+
+
 class TimingsTest(unittest.TestCase):
     def test_sentence_timings_cover_the_audio_in_order(self):
         t = mv.sentence_timings("Hola, Tom. ¿Querés que te cuente cómo lo haría? Me gusta la idea.", 6.0)
