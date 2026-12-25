@@ -63,11 +63,13 @@ def load_config(path=ENV_FILE):
 
 
 def _selector(path, name, current, other):
+    """Only the line of the selector counts: the main file also holds lists and quoted values, which are not for this program."""
     try:
-        value = _parse(path).get(name, "")
-    except (OSError, GeminiTtsError):
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
         return current
-    return other if value == other else current
+    values = [line.partition("=")[2].strip() for line in lines if line.startswith(name + "=")]
+    return other if values and values[-1] == other else current
 
 
 def reels_provider(path=ENV_MAIN):

@@ -52,7 +52,7 @@ The file belongs to the `hermes` user, and agent terminals run as that same user
    docker exec -u hermes shift-hermes grep _TTS_PROVIDER= /opt/data/.env             # qwen3 and zonos3
    ```
 
-   `update.sh` does not refresh the reels runtime. Before reels use a new version, copy it (this replaces its code, so the owner gate asks):
+   `update.sh` does not refresh the reels runtime. Before reels use a new version, copy it. This replaces the code of the live runtime, so run it only when no reel is being made:
 
    ```bash
    docker exec -u hermes shift-hermes python3 /opt/shift-hermes/bootstrap/reels/scripts/reels_env.py sync

@@ -254,6 +254,15 @@ class GeminiChannelTest(unittest.TestCase):
                 self.assertIsNone(module.gemini_synth(incident_log=self.log))
                 self.assertIn("provider=gemini", self.log.read_text())
 
+    def test_the_command_logs_a_broken_adapter_in_the_incident_file(self):
+        source = Path(self.tmp.name) / "in.txt"; source.write_text("Hola.")
+        with mock.patch.object(mv, "STATE_DIR", Path(self.tmp.name)), mock.patch.object(mv, "_load_gemini", side_effect=OSError), \
+                mock.patch.object(mv, "load_config", return_value=self.cfg), \
+                mock.patch.object(mv, "synthesize", return_value={"provider": "zonos3", "audio_s": None, "text": ""}) as said:
+            self.assertEqual(mv.main(["say", "telegram_conversational", str(source), str(self.out)]), 0)
+        self.assertIsNone(said.call_args.kwargs["gemini"])
+        self.assertIn("provider=gemini", self.log.read_text())
+
     def test_every_attempt_fits_in_the_budget_of_the_command(self):
         say = (HERE / "scripts" / "shift-mycelia-voice-say.sh").read_text()
         budget = int(re.search(r"SHIFT_MYCELIA_VOICE_BUDGET_S:-(\d+)", say).group(1))

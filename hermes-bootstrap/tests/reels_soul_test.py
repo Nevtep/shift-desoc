@@ -171,7 +171,7 @@ class DurationTest(unittest.TestCase):
             for n in names:
                 stack.enter_context(mock.patch.object(qc, n, return_value=good))
             seconds = stack.enter_context(mock.patch.object(qc, "video_seconds"))
-            for logo, video, ok in ((None, 56.35, True), (3.0, 56.55, True), (3.0, 55.9, False)):
+            for logo, video, ok in ((None, 56.35, True), (3.0, 56.55, True), (3.0, 55.9, False), (2.5, 55.7, True), (None, 55.7, False)):
                 with self.subTest(logo=logo, video=video):
                     seconds.return_value = video
                     spec = {"narration": {"intro": "Hola.", "steps": ["Uno."], "outro": "Fin."}, **({"logoSec": logo} if logo else {})}
