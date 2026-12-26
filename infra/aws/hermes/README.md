@@ -70,6 +70,11 @@ So load the id that is on the server today. To change the person later, remove t
 first. To check without printing other keys:
 `docker exec -u hermes shift-hermes grep -E '^SHIFT_(COMMUNITY_MANAGER|REEL_APPROVER)_ID=' /opt/data/.env`.
 
+`META_PUBLISH_ENABLED` (`true` or `false`, not a secret, default `false`) uses the same path and
+ends in `/opt/data/.env`. Every deploy writes it, so a value edited by hand on the server does not
+last. To turn it off, load `false`: an empty value is not uploaded. Activation and rollback:
+`docs/instagram-reels-publishing.md`, Runbooks 5 and 6.
+
 `GEMINI_API_KEY`, `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE_ID`, `MYCELIA_REELS_TTS_PROVIDER` and
 `MYCELIA_TELEGRAM_TTS_PROVIDER` use the same path. The three `GEMINI_*` values end in the 0600
 `/opt/data/.env.gemini-tts`, which Hermes does not load; the selectors end in `/opt/data/.env`.

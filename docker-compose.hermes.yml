@@ -101,6 +101,9 @@ services:
       META_ACCESS_TOKEN: ${META_ACCESS_TOKEN:-}
       META_APP_ID: ${META_APP_ID:-}
       META_APP_SECRET: ${META_APP_SECRET:-}
+      # Switch of the reel publisher, not a secret. bootstrap.sh writes true or false to $HERMES_HOME/.env, which the Hermes
+      # scheduler reads again before every run of the publisher cron.
+      META_PUBLISH_ENABLED: ${META_PUBLISH_ENABLED:-false}
       # Telegram id of the community manager. bootstrap.sh writes it to $HERMES_HOME/.env, the only copy the gateway and its
       # plugins read.
       SHIFT_COMMUNITY_MANAGER_ID: ${SHIFT_COMMUNITY_MANAGER_ID:-}

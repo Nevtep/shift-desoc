@@ -1,4 +1,4 @@
-"""The SHI-373 runbook (docs/instagram-reels-publishing.md) must carry the five numbered operating sections and the exact
+"""The SHI-373 runbook (docs/instagram-reels-publishing.md) must carry the six numbered operating sections and the exact
 strings an operator copies, and its cron definition and tick wrapper must be versioned."""
 import re
 import unittest
@@ -8,7 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "instagram-reels-publishing.md"
 CRON = ROOT / "hermes-bootstrap" / "cron" / "shift-reel-publisher.cron.md"
 TICK = ROOT / "hermes-bootstrap" / "scripts" / "shift-reel-publisher-tick.sh"
-SECTIONS = ("Enable", "Install the publisher cron", "Verify", "First controlled publication", "Rollback")
+SECTIONS = ("Enable", "Install the publisher cron", "Verify", "First controlled publication", "Activate automatic publishing",
+            "Rollback")
 STRINGS = ("SHIFT_REEL_APPROVER_ID", "META_PUBLISH_ENABLED", "instagram_content_publish", "instagram_business_content_publish",
            "shift-instagram-publish.py advance", "reel-approval", "Rechazar", "shift-reel-approval.py request",
            "shift-instagram-meta.py check", "shift-instagram-publish.py status", "needs_human", "--paused")
@@ -18,9 +19,9 @@ class Runbook(unittest.TestCase):
     def setUp(self):
         self.text = DOC.read_text()
 
-    def test_five_numbered_sections_in_order(self):
+    def test_six_numbered_sections_in_order(self):
         found = re.findall(r"^## Runbook (\d)\. (.+)$", self.text, re.M)
-        self.assertEqual([n for n, _ in found], ["1", "2", "3", "4", "5"])
+        self.assertEqual([n for n, _ in found], ["1", "2", "3", "4", "5", "6"])
         for (_, title), want in zip(found, SECTIONS):
             self.assertIn(want.lower(), title.lower())
 

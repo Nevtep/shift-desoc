@@ -14,7 +14,7 @@ Branch `imp/SHI-433/reel-publishing-circuit`, one PR against `main`, one commit 
 ## Tasks
 
 - [x] T1 (S1) upload reconciliation, inline
-- [ ] T2 (S2) configuration path, inline
+- [x] T2 (S2) configuration path, inline
 - [ ] T3 (S3) review copy, inline
 - [ ] T4 (S4) Linux run, audit, PR
 
@@ -24,3 +24,4 @@ Branch `imp/SHI-433/reel-publishing-circuit`, one PR against `main`, one commit 
 - Evidence of the failure: container `FINISHED` with `bytes_transferred: 0`, `source_file_size: 0`, error 1363008. Meta documents a finished upload as `uploading_phase.status: complete` with `bytes_transferred` equal to the file size.
 - T1: 13 of the new tests failed before the change; all pass after it.
 - Found, not changed (outside S1 to S3): after a `failed` publication `tick` proposes the same key again when the slot passes, and that approval can never publish because the key is closed in the ledger.
+- T2: 23 checks of the new wiring test, 3 of put-secrets and 1 of meta-secret-wiring failed before the change; all pass after it. The cron reads `/opt/data/.env` again on every run, checked on the server with the flag off, which settles item 2 of SHI-391.

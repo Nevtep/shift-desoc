@@ -81,17 +81,13 @@ The numbered runbook below is the exact procedure. Nothing in it runs from this 
 
 ## Runbook 1. Enable (after the image rebuild)
 
-Who: the owner or Claudio. Not the agent. Where the values live, from `scripts/bootstrap.sh`: `/opt/data/.env` (0600) is on the persistent data volume; `bootstrap.sh` only touches the keys it is given by Compose (`write_secret` deletes that one `KEY=` line and appends the new one) and never truncates the file, and `update.sh` renders the host's `.env.hermes` from SSM, a different file. So a line added by hand to `/opt/data/.env` survives a reboot and an `update.sh`. `SHIFT_COMMUNITY_MANAGER_ID` comes from SSM (`infra/aws/hermes/README.md`): `bootstrap.sh` copies it to `/opt/data/.env` as it is, so a hand-edited value of that name is replaced by the one in SSM. Its old name and `META_PUBLISH_ENABLED` are not in `bootstrap.sh`, `docker-compose.hermes.yml` or SSM: they stay hand-edited lines on the volume.
+Who: the owner or Claudio. Not the agent. Where the values live, from `scripts/bootstrap.sh`: `/opt/data/.env` (0600) is on the persistent data volume; `bootstrap.sh` only touches the keys it is given by Compose (`write_secret` deletes that one `KEY=` line and appends the new one) and never truncates the file, and `update.sh` renders the host's `.env.hermes` from SSM, a different file. So a line added by hand to `/opt/data/.env` survives a reboot and an `update.sh`. `SHIFT_COMMUNITY_MANAGER_ID` comes from SSM (`infra/aws/hermes/README.md`): `bootstrap.sh` copies it to `/opt/data/.env` as it is, so a hand-edited value of that name is replaced by the one in SSM. `META_PUBLISH_ENABLED` uses the same path and is written on every boot, `false` when nobody set it, so a hand-edited value does not survive a deploy. The old name of the id is not in `bootstrap.sh`, `docker-compose.hermes.yml` or SSM: it stays a hand-edited line on the volume.
 
 1. Rebuild and restart the stack the way Claudio already does for the image rebuild (`infra/aws/hermes/update.sh`, which pulls, re-renders `.env.hermes` and restarts the stack). That boot installs the `reel-approval` plugin and enables it. There is no other restart command in this repository docs; Claudio restarts the stack as in the image rebuild.
-2. Set the owner's numeric Telegram id (not a secret) as `SHIFT_COMMUNITY_MANAGER_ID` in the local `.env.hermes` and run `infra/aws/hermes/put-secrets.sh --dry-run`, then `put-secrets.sh`. Add the publish flag to `/opt/data/.env`:
-   ```
-   META_PUBLISH_ENABLED=false
-   ```
-   Write `META_PUBLISH_ENABLED=false` explicitly so the state is visible; the code treats anything other than the exact string `true` as off. Do not put a token in that command line or in a chat.
+2. Set the owner's numeric Telegram id (not a secret) as `SHIFT_COMMUNITY_MANAGER_ID` in the local `.env.hermes` and run `infra/aws/hermes/put-secrets.sh --dry-run`, then `put-secrets.sh`. Keep `META_PUBLISH_ENABLED=false` in the same file; anything other than the exact word `true` is off. Do not put a token in that command line or in a chat.
 3. Restart the stack again as in step 1 so the gateway loads the plugin with the id (the gateway reads the environment at start).
-4. `META_PUBLISH_ENABLED` stays `false` until the first controlled publication (Runbook 4). Value before: `false`. Value during that one run: `true`. Value after: `false`.
-5. Whether the cron and the one-shot `advance` run see the flag from `/opt/data/.env` (Hermes loads that file into its own process and its terminals) or only from the process environment is to confirm: Runbook 3 step 8 checks it with the flag off, and Runbook 4 checks it again with the flag on before the cron is resumed.
+4. `META_PUBLISH_ENABLED` stays `false` until Runbook 5.
+5. The cron takes the flag from `/opt/data/.env`: the Hermes scheduler reads that file again before every run and passes it to the script (verified on the server on 2026-12-25), so no extra restart is needed after the deploy that writes it. A command started by hand with `docker exec` does not receive it.
 
 ## Runbook 2. Install the publisher cron (created paused)
 
@@ -126,17 +122,25 @@ hermes cron list
 1. The owner is at the phone, the prerequisites of Runbook 3 are all green, the real reel has passed the quality control and the cron from Runbook 2 is still paused.
    **Gate: no test request may be live.** Run `python3 /opt/shift-hermes/bootstrap/scripts/shift-reel-approval.py list` and check every row whose key starts with `runbook-test` (or any other throwaway key): its status (4th column) must be `rejected`, `superseded`, `expired` or `slot_passed`. If one is `pending`, `approved`, `consumed`, `awaiting_changes` or `changes_received`, do not set `META_PUBLISH_ENABLED=true`: reject it from its Telegram message or let it expire, then list again. Only then continue.
 2. Request approval for the real reel (`shift-reel-approval.py request ...` as in Runbook 3 step 5, with the real key, video, caption and a slot a few minutes ahead, inside the 2 h window). The owner reads the video and caption in Telegram and taps **Aprobar**.
-3. Set the flag for this run only: edit `/opt/data/.env`, change the line to `META_PUBLISH_ENABLED=true` and restart the stack as in Runbook 1 step 1 (the gateway and the cron read the environment at start).
-4. Run once by hand and watch it: `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py advance`. Before the slot it prints a `wait` state and sends nothing; at the slot it publishes. Note the quota number printed in the ledger/`status` output and the Telegram notice (the quota is read from `content_publishing_limit` before the publication; the exact place the number is printed is to confirm). Only after this manual run works, `hermes cron resume <job id>` so the cron takes over.
+3. The flag is given to this one process only, on the host, and nothing is written: the file keeps `META_PUBLISH_ENABLED=false` and the cron stays paused.
+4. Run once and watch it: `docker exec -u hermes -e HOME=/opt/data -e META_PUBLISH_ENABLED=true shift-hermes python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py advance`. Before the slot it prints a `wait` state and sends nothing; at the slot it publishes. Note the quota number printed in the ledger/`status` output and the Telegram notice (the quota is read from `content_publishing_limit` before the publication; the exact place the number is printed is to confirm). Only after this manual run works, continue with Runbook 5.
 5. Check on the profile: the owner opens @shiftdesoc and looks at the Reels tab and the main grid. The reel is created with `share_to_feed=false`: it should be in the Reels tab, but Meta does not guarantee its absence from the grid (see above). The AI label ("AI info") must be visible, since `is_ai_generated=true` is sent on every reel; whether the label really appears is to confirm. Open the permalink from the Telegram notice.
 6. Check the registration for metrics: `python3 /opt/shift-hermes/bootstrap/scripts/shift-social-analytics.py due` lists the new post's windows (the id is the media id). Then, as the daily job does, `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-meta.py track` (read-only) and report `registered`, `unmatched`, `not_yet`.
 7. `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py status` shows the key ending in `verified` / `registered`.
-8. Put the flag back: `META_PUBLISH_ENABLED=false` in `/opt/data/.env` and restart as in Runbook 1 step 1. If the owner decides to keep publishing, that is a separate decision recorded in the issue, with the cron running and the flag `true`.
 
-## Runbook 5. Rollback
+## Runbook 5. Activate automatic publishing (after a successful Runbook 4)
 
-1. Stop new writes: `META_PUBLISH_ENABLED=false` in `/opt/data/.env` and restart as in Runbook 1 step 1. The code then sends no POST; a reel already published is still read back and registered.
-2. Stop the schedule: `hermes cron pause <job id>` (find the id with `hermes cron list`). To remove it entirely, `hermes cron remove <job id>`.
+Two switches, both needed: the flag allows writes to Meta and the cron starts the runs. Every reel still needs its own approval in Telegram.
+
+1. In the local `.env.hermes` set `META_PUBLISH_ENABLED=true`. Run `infra/aws/hermes/put-secrets.sh --dry-run`: the only publisher line must be `would create META_PUBLISH_ENABLED (= true)` or `would update META_PUBLISH_ENABLED (false -> true)`. Then `infra/aws/hermes/put-secrets.sh` and `infra/aws/hermes/update.sh`.
+2. Check it: `docker exec -u hermes shift-hermes grep '^META_PUBLISH_ENABLED=' /opt/data/.env` prints `true`.
+3. `shift-reel-approval.py list`: the only `approved` rows are reels that must go out (same gate as Runbook 4 step 1).
+4. `hermes cron resume <job id>` and `hermes cron list`.
+
+## Runbook 6. Rollback
+
+1. Stop the runs now, with no deploy: `hermes cron pause <job id>` (find the id with `hermes cron list`; to remove it entirely, `hermes cron remove <job id>`). A run already in progress finishes.
+2. Take the permission away: `META_PUBLISH_ENABLED=false` in the local `.env.hermes`, then `put-secrets.sh --dry-run`, `put-secrets.sh` and `update.sh` as in Runbook 5. Write `false`: an empty value or a removed line is not uploaded and SSM keeps `true`. The code then sends no POST; a reel already published is still read back and registered.
 3. Delete nothing: keep `/opt/data/instagram-publish/ledger.jsonl` and `/opt/data/instagram-publish/approvals.db` as they are. They are the only record of what was sent and approved; `media_publish` is sent at most once per key because of them.
 4. Read the state with `python3 /opt/shift-hermes/bootstrap/scripts/shift-instagram-publish.py status` (one line per key and version: key, first 8 characters of the version, last event) and `shift-reel-approval.py list`.
 5. `needs_human` means the publisher could not decide what happened (the outcome of `media_publish` is unknown, the permalink could not be read in 48 h, the quota could not be read or is used up, or the ledger is damaged). It never resends. A person looks at Instagram and the ledger. To ask for a new attempt, request approval again with a **new** `--key`; a new approval of identical content under the same key never sends it again. A `failed` reel (definite Meta refusal) needs a new key too.
