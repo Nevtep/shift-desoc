@@ -147,6 +147,7 @@ case "${META_PUBLISH_ENABLED:-false}" in
      write_secret META_PUBLISH_ENABLED false ;;
 esac
 # <<< publish-switch
+write_secret SHIFT_REEL_MEDIA_BUCKET "${SHIFT_REEL_MEDIA_BUCKET:-}"
 
 # >>> gemini-tts (contract: docs/gemini-tts-config.md)
 # Only the speech adapter reads this file. In .env the key would reach Hermes, which can also use it as a chat provider.
