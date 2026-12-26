@@ -1198,6 +1198,26 @@ class UploadReconciliation(Base):
         self.assertEqual(ev["kind"], "recoverable")
         self.assertEqual((ev["meta"]["http"], ev["meta"]["type"], ev["meta"]["retriable"]), (400, "ProcessingFailedError", False))
 
+    def test_the_ledger_keeps_the_whole_answer_the_seconds_and_every_state_of_the_container(self):
+        answer = (400, {"debug_info": {"type": "ProcessingFailedError", "message": "m"}, "a_field_nobody_documents": f"x {TOKEN}"})
+        e = self.refused(answer=answer, phases=BROKEN, statuses=("IN_PROGRESS", "IN_PROGRESS", "FINISHED"))
+        real = e.meta._do
+
+        def slow(step, *a):
+            if step == "upload":
+                e.clock.now += 36.5
+            return real(step, *a)
+        e.meta._do = slow
+        e.pub.advance(e.row())
+        ev = e.events("upload_error")[0]
+        self.assertIn("a_field_nobody_documents", ev["meta"]["raw"])
+        self.assertEqual((ev["seconds"], ev["bytes"]), (36.5, 24000))
+        states = [x["raw"] for x in e.events("container_state")]
+        self.assertEqual(len(states), 2)                     # one line per change, not one per reading
+        self.assertIn("IN_PROGRESS", states[0])
+        self.assertIn("source_file_size", states[1])
+        self.assertNotIn(TOKEN, (e.dir / "ledger.jsonl").read_text())
+
     def test_a_refusal_whose_bytes_did_arrive_is_published_once_without_a_second_upload(self):
         e = self.refused(statuses=("IN_PROGRESS", "FINISHED"))
         out = e.pub.advance(e.row())
@@ -1212,7 +1232,9 @@ class UploadReconciliation(Base):
 
     def test_each_contradiction_blocks_even_an_upload_meta_confirmed(self):
         size = len(b"VIDEO-" * 4000)
-        cases = [BROKEN, {"uploading_phase": {"status": "error"}}, {"uploading_phase": {"status": "complete", "bytes_transferred": size - 1}},
+        cases = [BROKEN, {"uploading_phase": {"status": "in_progress"}}, {"uploading_phase": {"status": "not_started"}},
+                 {"uploading_phase": {"status": "complete", "bytes_transferred": "0"}},
+                 {"uploading_phase": {"status": "complete"}, "publishing_phase": {"status": "error"}}, {"uploading_phase": {"status": "error"}}, {"uploading_phase": {"status": "complete", "bytes_transferred": size - 1}},
                  {"uploading_phase": {"status": "complete", "bytes_transferred": 0}},
                  {"uploading_phase": {"status": "complete"}, "processing_phase": {"status": "error"}},
                  {"uploading_phase": {"status": "complete", "errors": [{"code": 1, "message": "x"}]}},
@@ -1239,22 +1261,29 @@ class UploadReconciliation(Base):
         self.assertEqual(e.pub.advance(e.row())["state"], "published")
         self.assertEqual(e.meta.count("publish"), 1)
 
-    def test_still_processing_waits_and_later_runs_only_read(self):
-        e = self.refused(statuses=("IN_PROGRESS",))
-        row = e.row()
-        self.assertEqual(e.pub.advance(row)["state"], "wait")
-        self.assertEqual(e.make_pub().advance(row)["state"], "wait")
-        self.assertEqual((e.meta.count("upload"), e.meta.count("container"), e.meta.count("publish")), (1, 1, 0))
-        e.meta.status_after_upload = ["FINISHED"]
-        self.assertEqual(e.make_pub().advance(row)["state"], "published")
+    def test_a_refused_upload_that_never_settles_is_declared_failed_in_the_same_run(self):
+        for received in (True, False):      # False: Meta even says that nothing arrived; a refused file is still not sent again
+            e = self.refused(statuses=("IN_PROGRESS",), received=received)
+            out = e.pub.advance(e.row())
+            self.assertEqual(out["state"], "failed")
+            self.assertEqual((e.meta.count("upload"), e.meta.count("publish"), e.meta.count("poll")), (1, 0, 20))
+            self.assertIn("ProcessingFailedError", out["detail"])
+            self.assertTrue([o for o in e.store.pending_outbox() if "ProcessingFailedError" in o["text"]])
+
+    def test_a_refused_upload_that_settles_late_is_published(self):
+        e = self.refused(statuses=("IN_PROGRESS",) * 12 + ("FINISHED",))
+        self.assertEqual(e.pub.advance(e.row())["state"], "published")
         self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 1))
 
-    def test_a_refused_upload_is_not_repeated_even_if_the_container_says_nothing_arrived(self):
-        e = self.refused(received=False)
+    def test_a_restart_while_waiting_reads_and_does_not_upload_again(self):
+        e = self.refused(statuses=("IN_PROGRESS", "FINISHED"))
         row = e.row()
-        self.assertEqual(e.pub.advance(row)["state"], "wait")
-        self.assertEqual(e.make_pub().advance(row)["state"], "wait")
-        self.assertEqual(e.meta.count("upload"), 1)
+        e.meta.crash = {("poll", "before")}
+        with self.assertRaises(Crash):
+            e.pub.advance(row)
+        e.meta.crash = set()
+        self.assertEqual(e.make_pub().advance(row)["state"], "published")
+        self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 1))
 
     def test_a_definitive_refusal_stops_at_once(self):
         cases = [(400, {"debug_info": {"retriable": False, "type": "ProcessingFailedError",
@@ -1321,13 +1350,45 @@ class UploadReconciliation(Base):
         self.assertEqual((out["state"], e.meta.count("publish")), ("needs_human", 0))
 
     def test_the_approval_window_still_rules_while_waiting(self):
-        e = self.refused(statuses=("IN_PROGRESS",))
-        row = e.row()
-        self.assertEqual(e.pub.advance(row)["state"], "wait")
-        e.meta.status_after_upload = ["FINISHED"]
-        e.clock.now = SLOT + 3 * HOUR
-        self.assertEqual(e.make_pub().advance(row)["state"], "lapsed")
+        e = self.refused(statuses=("IN_PROGRESS", "FINISHED"))
+        e.pub.sleep = lambda s: setattr(e.clock, "now", SLOT + 3 * HOUR)
+        self.assertEqual(e.pub.advance(e.row())["state"], "lapsed")
         self.assertEqual(e.meta.count("publish"), 0)
+
+    def test_a_coded_processing_error_is_reconciled_too(self):
+        e = self.refused(answer=(400, {"error": {"message": "File not found", "code": 1363008, "type": "OAuthException"}}))
+        self.assertEqual(e.pub.advance(e.row())["state"], "published")
+
+    def test_a_credential_in_a_field_of_an_unexpected_type_is_redacted_and_bounded(self):
+        long = "y" * 5000
+        for answer in ({"debug_info": [f"OAuth {TOKEN}", long]}, {"error": [f"x {APP_SECRET}", long]},
+                       {"debug_info": {"type": {"a": TOKEN}, "message": {"b": [APP_SECRET, long]}}},
+                       {"error": {"code": [TOKEN], "error_subcode": {"c": APP_SECRET}, "message": long}}):
+            e = self.refused(answer=(400, answer), phases=BROKEN)
+            out = e.pub.advance(e.row())
+            self.assertEqual(out["state"], "failed", answer)
+            line = json.dumps(e.events("upload_error"))
+            for secret in (TOKEN, APP_SECRET):
+                self.assertNotIn(secret, (e.dir / "ledger.jsonl").read_text() + json.dumps(out))
+            self.assertLess(len(line), 3000)
+
+    def test_a_token_that_is_not_ours_is_redacted_by_its_header(self):
+        e = self.refused(answer=(400, {"debug_info": {"message": "sent OAuth zz.other-credential and Bearer qq.other-credential"}}), phases=BROKEN)
+        e.pub.advance(e.row())
+        self.assertNotIn("other-credential", (e.dir / "ledger.jsonl").read_text())
+
+    def test_odd_answers_to_the_status_and_publish_calls_stop_cleanly(self):
+        for answer in ((200, ["x"]), (200, {"error": "text"}), (400, {"error": {"code": ["x"], "message": "m"}}), (500, "down")):
+            e = Env(self)
+            e.meta.script["poll"] = [answer]
+            e.approve()
+            self.assertIn(e.pub.advance(e.row())["state"], ("wait", "failed"), answer)
+            self.assertEqual(e.meta.count("publish"), 0)
+        e = Env(self)
+        e.meta.script["publish"] = [(200, ["x"])]       # an unreadable yes: it may have been published, so it is watched, not resent
+        e.approve()
+        self.assertEqual(e.pub.advance(e.row())["state"], "needs_human")
+        self.assertEqual(e.meta.count("publish"), 1)
 
 
 class HttpBodies(unittest.TestCase):

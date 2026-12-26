@@ -36,7 +36,7 @@ def _sha(path):
 def _run(cmd, what):
     # Low priority and two threads: this runs next to the gateway.
     try:
-        return subprocess.run(["nice", "-n", "10", *cmd], capture_output=True, text=True, timeout=TIMEOUT_S, check=True, stdin=subprocess.DEVNULL)
+        return subprocess.run(["nice", "-n", "10", *cmd], capture_output=True, text=True, errors="replace", timeout=TIMEOUT_S, check=True, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as e:
         raise ReviewError(f"{what} ({type(e).__name__})") from e
 
@@ -85,7 +85,7 @@ def _encode(video, target):
         raise ReviewError("el video es demasiado largo para una copia legible")
     _run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast",
           "-threads", "2", "-b:v", str(rate), "-maxrate", str(rate * 3 // 2), "-bufsize", str(rate * 2), "-pix_fmt", "yuv420p",
-          "-c:a", "aac", "-b:a", str(AUDIO_BITRATE), "-movflags", "+faststart", "-f", "mp4", str(target)], "el codificador falló")
+          "-c:a", "aac", "-b:a", str(AUDIO_BITRATE), "-map_metadata", "-1", "-movflags", "+faststart", "-f", "mp4", str(target)], "el codificador falló")
 
 
 def _reusable(copy, note, video_sha):

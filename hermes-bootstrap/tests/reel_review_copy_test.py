@@ -94,6 +94,13 @@ class Correspondence(unittest.TestCase):
         self.assertFalse(rc.ensure(self.video, ra.sha256_file(self.video))["reused"])
         self.assertNotEqual((self.dir / "reel.review.mp4").read_bytes(), old)
 
+    def test_metadata_that_is_not_utf8_does_not_stop_the_copy(self):
+        make(self.video, 1, "4M")
+        named = self.dir / "named.mp4"
+        subprocess.run([b"ffmpeg", b"-v", b"error", b"-y", b"-i", str(self.video).encode(), b"-c", b"copy", b"-metadata", b"title=caf\xe9",
+                        str(named).encode()], check=True)
+        self.assertFalse(rc.ensure(named, ra.sha256_file(named))["reused"])
+
     def test_a_silent_reel_stays_silent(self):
         make(self.video, 1, "4M", audio=False)
         self.assertFalse(rc.facts(rc.ensure(self.video, ra.sha256_file(self.video))["path"])["audio"])

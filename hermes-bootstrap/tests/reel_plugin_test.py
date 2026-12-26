@@ -6,6 +6,7 @@ import asyncio
 import importlib.util
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -325,7 +326,8 @@ class Backoff(Base):
         with open(big, "wb") as f:
             f.truncate(61_876_699)
         req = self.store.create_request(key="big", video_path=big, caption="Texto", title="Grande", series="S", duration_s=5.0, slot=SLOT, qc_ok=True)
-        calls = []
+        calls, threads = [], []
+        self.in_main_thread = threads
 
         class Copies:
             class ReviewError(Exception):
@@ -334,6 +336,7 @@ class Backoff(Base):
             @staticmethod
             def ensure(path, sha):
                 calls.append((str(path), sha))
+                threads.append(threading.current_thread() is threading.main_thread())
                 if error:
                     raise Copies.ReviewError(error)
                 return {"path": str(copy), "bytes": Path(copy).stat().st_size, "source_bytes": 61_876_699, "reused": False}
@@ -352,6 +355,7 @@ class Backoff(Base):
         big, req, calls = self.heavy(copy)
         run(plugin.deliver(self.bot, self.store))
         self.assertEqual(calls, [(str(big), req["video_sha"])])
+        self.assertEqual(self.in_main_thread, [False])      # the bot keeps answering while the copy is made
         self.assertIn(str(copy), [v[4] for v in self.videos()])
         self.assertNotIn(str(big), [v[4] for v in self.videos()])
         msg = next(m for m in self.messages() if "Grande" in m[2])
@@ -390,6 +394,16 @@ class Backoff(Base):
         self.assertEqual(len(self.videos()), sent)
         msg = next(m for m in self.messages() if "Grande" in m[2])
         self.assertEqual(msg[2].count("copia de revisión"), 1)
+
+    def test_a_copy_that_telegram_never_accepts_degrades_without_saying_it_is_attached(self):
+        self.heavy(self.copy_file())
+        self.bot.fail_video = True
+        for i in range(8):
+            self.clock.now = T0 + i * 20 * 60
+            run(plugin.deliver(self.bot, self.store))
+        msg = next(m for m in self.messages() if len(m[3]) == 3 and "Grande" in m[2])
+        self.assertIn("no se pudo enviar", msg[2])
+        self.assertNotIn("copia de revisión", msg[2])
 
     def test_under_the_limit_no_copy_is_asked_for(self):
         old, plugin._review_module = plugin._review_module, lambda: self.fail("no copy is needed")

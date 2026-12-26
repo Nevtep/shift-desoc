@@ -46,7 +46,7 @@ create table if not exists outbox (
   id integer primary key autoincrement, request_id integer not null, kind text not null, text text not null,
   buttons text not null, video_path text, created_at real not null, sent_at real, message_id integer,
   attempts integer not null default 0, next_try_at real not null default 0, video_sent_at real, degraded integer not null default 0,
-  edit_done integer not null default 0);
+  edit_done integer not null default 0, note text);
 create table if not exists changes (id integer primary key autoincrement, request_id integer not null, text text not null, at real not null);
 create table if not exists seen_updates (update_id integer primary key, at real not null);
 """
@@ -126,7 +126,7 @@ class Store:
             have = {r["name"] for r in c.execute("pragma table_info(outbox)")}
             for col, decl in (("attempts", "integer not null default 0"), ("next_try_at", "real not null default 0"),
                               ("video_sent_at", "real"), ("degraded", "integer not null default 0"),
-                              ("edit_done", "integer not null default 0")):
+                              ("edit_done", "integer not null default 0"), ("note", "text")):
                 if col not in have:
                     c.execute(f"alter table outbox add column {col} {decl}")
 
@@ -310,7 +310,7 @@ class Store:
             text = c.execute("select text from outbox where id = ?", (outbox_id,)).fetchone()["text"]
             if note not in text:
                 text = f"{text}\n\n{note}"
-                c.execute("update outbox set text = ? where id = ?", (text, outbox_id))
+                c.execute("update outbox set text = ?, note = ? where id = ?", (text, note, outbox_id))
             return text
 
     def degrade(self, outbox_id, reason):
@@ -324,6 +324,7 @@ class Store:
     def _degrade(self, c, row, reason):
         req = c.execute("select * from requests where id = ?", (row["request_id"],)).fetchone()
         path = row["video_path"]
+        row["text"] = row["text"].replace(f"\n\n{row['note']}", "") if row["note"] else row["text"]     # the copy it announced did not go
         where = f"\n\n⚠️ El video no se pudo enviar por Telegram ({reason}). Está en el servidor: {path}"
         if req is not None:
             where += f"\nClave: {req['key']}"
