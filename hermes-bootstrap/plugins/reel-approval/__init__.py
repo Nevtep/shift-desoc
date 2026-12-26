@@ -25,20 +25,28 @@ DEFAULT_DIR = "/opt/data/instagram-publish"
 TELEGRAM_VIDEO_LIMIT = 50 * 1024 * 1024
 
 
-def _script_path():
+def _script_path(name="shift-reel-approval.py"):
     """Repo layout (tests) has the script two levels up; the installed copy lives under HERMES_HOME/plugins, so the
     bootstrap directory comes from SHIFT_BOOTSTRAP_DIR (default /opt/shift-hermes/bootstrap)."""
-    near = Path(__file__).resolve().parents[2] / "scripts" / "shift-reel-approval.py"
+    near = Path(__file__).resolve().parents[2] / "scripts" / name
     if near.exists():
         return near
-    return Path(os.environ.get("SHIFT_BOOTSTRAP_DIR", "/opt/shift-hermes/bootstrap")) / "scripts" / "shift-reel-approval.py"
+    return Path(os.environ.get("SHIFT_BOOTSTRAP_DIR", "/opt/shift-hermes/bootstrap")) / "scripts" / name
 
 
-def _approval_module():
-    spec = importlib.util.spec_from_file_location("shift_reel_approval", _script_path())
+def _load(module, name):
+    spec = importlib.util.spec_from_file_location(module, _script_path(name))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _approval_module():
+    return _load("shift_reel_approval", "shift-reel-approval.py")
+
+
+def _review_module():
+    return _load("shift_reel_review_copy", "shift-reel-review-copy.py")
 
 
 def Keyboard(rows):
@@ -108,6 +116,24 @@ async def on_text(update, context, store):
         store.notice(got["request_id"], "Anotado, preparo una nueva versión.")
 
 
+async def _review_copy(item):
+    """(copy, None) or (None, why not). Encoding takes a minute or more: off the event loop, so the bot keeps answering."""
+    try:
+        copies = _review_module()
+    except Exception as e:      # a missing or broken module must not stop the request: it goes as text
+        logger.warning("the review copy module could not be loaded (%s)", type(e).__name__)
+        return None, "falta el módulo de copias"
+    try:
+        return await asyncio.to_thread(copies.ensure, item["video_path"], item["request_video_sha"]), None
+    except copies.ReviewError as e:
+        logger.warning("no review copy for reel approval message %s: %s", item["id"], e)
+        return None, str(e)
+
+
+def _mb(size):
+    return f"{size / 1_000_000:.1f} MB"
+
+
 async def deliver(bot, store):
     """Each outbox item is tried with backoff (the store keeps the counter); the video and the message are marked sent
     separately so a failed message never uploads the video again; an item whose video cannot go degrades to text."""
@@ -128,12 +154,17 @@ async def deliver(bot, store):
                 if size is None:
                     item = dict(item, text=item["text"] + "\n\n⚠️ no pude adjuntar el video; está guardado en el servidor.", buttons=[])
                 elif size > TELEGRAM_VIDEO_LIMIT:
-                    text = store.degrade(item["id"], "el video pesa más que el límite de 50 MB de Telegram")
-                    item = dict(item, text=text)
+                    copy, problem = await _review_copy(item)
+                    if copy is None:
+                        text = store.degrade(item["id"], "pesa más que el límite de 50 MB de Telegram y no se pudo preparar la copia de "
+                                                         f"revisión: {problem}")
+                        item = dict(item, text=text)
+                    else:
+                        item = dict(item, text=store.annotate(item["id"], f"🎞️ El video adjunto es una copia de revisión comprimida "
+                                    f"({_mb(copy['bytes'])}). Lo que aprobás y se publica es el original ({_mb(copy['source_bytes'])})."))
+                        await _send_video(bot, store, chat, item, copy["path"])
                 else:
-                    with open(item["video_path"], "rb") as video:
-                        await bot.send_video(chat, video=video, caption=_short(item["text"]), supports_streaming=True)
-                    store.mark_video_sent(item["id"])
+                    await _send_video(bot, store, chat, item, item["video_path"])
             markup = Keyboard([item["buttons"]]) if item["buttons"] else None
             sent = await bot.send_message(chat, item["text"], reply_markup=markup)
             message_id = getattr(sent, "message_id", None)
@@ -142,6 +173,12 @@ async def deliver(bot, store):
             store.delivery_failed(item["id"])
             continue
         store.mark_sent(item["id"], message_id)
+
+
+async def _send_video(bot, store, chat, item, path):
+    with open(path, "rb") as video:
+        await bot.send_video(chat, video=video, caption=_short(item["text"]), supports_streaming=True)
+    store.mark_video_sent(item["id"])
 
 
 def _short(text):
