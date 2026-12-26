@@ -1285,6 +1285,16 @@ class UploadReconciliation(Base):
         self.assertEqual(e.make_pub().advance(row)["state"], "published")
         self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 1))
 
+    def test_a_restart_after_a_refusal_never_uploads_again_even_if_nothing_arrived(self):
+        e = self.refused(received=False)
+        row = e.row()
+        e.meta.crash = {("poll", "before")}
+        with self.assertRaises(Crash):
+            e.pub.advance(row)
+        e.meta.crash = set()
+        self.assertEqual(e.make_pub().advance(row)["state"], "failed")
+        self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 0))
+
     def test_a_definitive_refusal_stops_at_once(self):
         cases = [(400, {"debug_info": {"retriable": False, "type": "ProcessingFailedError",
                                        "message": '{"success":false,"error":{"message":"unauthorized user request"}}'}}),
