@@ -34,7 +34,7 @@ The agent and the Telegram gateway run as the same system user, so the approval 
 
 Each external step writes its intent to `ledger.jsonl` (append-only) before it is sent and its result after. `media_publish` is sent **at most once per key, ever**. The approval is consumed before the first external step and checked again (still claimed, inside its expiry and slot window) right before `media_publish`; if it was superseded, renewed, retired or expired in between, nothing is sent. If the response is lost or Meta answers 5xx, the container status and the recent media are polled for 90 s every 10 s: if the media appears it is recorded as published, otherwise the reel goes to `needs_human` with a message and is never sent again (the owner checks Instagram; a new attempt needs a new request with a different `--key`, because a new approval of identical content never sends it again). A definite Meta refusal is recorded as `failed`, also without a resend. The `failed` notice says the same: a new key is required. A restart resumes from the ledger; a half-written last ledger line is ignored when reading, the next record starts on its own line, and a key whose last event cannot be decided is `needs_human`.
 
-**How Meta gets the video (SHI-434).** Meta downloads it: the container is created with `video_url`, the address of a private S3 bucket signed for that one object and valid for at most one hour. The first design sent the bytes to `rupload.facebook.com`. On 2026-12-25 Meta refused the same 62 MB reel there three times, after 36 to 37 s, while a 3 MB clip was accepted after 22 s: that request includes the processing, so it cannot be used for a reel at full quality.
+**How Meta gets the video (SHI-434).** Meta downloads it: the container is created with `video_url`, the address of a private S3 bucket signed for that one object and valid for at most one hour. The first design sent the bytes to `rupload.facebook.com`. On 2026-12-25 Meta refused the same 62 MB reel there three times, after 36 to 37 s, while a 3 MB clip was accepted after 22 s: that request includes the processing, so it cannot be used for a reel at full quality. The same file through `video_url` was `FINISHED` after 93 s, in a container that was not published. Such a container has no `video_status`: asking for that field is refused (100/2207065), so only `status_code` and `status` are read.
 
 1. The approved bytes are stored as `reels/<random name>.mp4`. S3 compares them with the approved SHA-256 and refuses a difference.
 2. The container is created and read, up to 5 times per run, 60 s apart. While it says `IN_PROGRESS` the next runs go on reading, inside the approval window, without a second file or container.
@@ -42,10 +42,10 @@ Each external step writes its intent to `ledger.jsonl` (append-only) before it i
 
 | What happens | What the publisher does |
 | --- | --- |
-| `FINISHED` with no error | Publishes, if the approval window is still open |
-| `IN_PROGRESS` with no error | Waits. It is the only state that is waited for |
+| `FINISHED` | Publishes, if the approval window is still open |
+| `IN_PROGRESS` | Waits. It is the only state that is waited for |
 | `ERROR` with a code Meta documents as "try again" or "generate a new container" (2207001, 2207003, 2207032, 2207053), or the same codes when the container is created | One new file and container, once per approval. A second error is final |
-| Any other `ERROR`, `EXPIRED`, or an error inside `video_status` whatever the status says | `failed` at once, with Meta's code and text |
+| Any other `ERROR`, or `EXPIRED` | `failed` at once, with Meta's code and text |
 | `PUBLISHED` before this publisher sent `media_publish` | `needs_human` |
 | The bucket does not answer, or Meta answers 5xx, a rate limit or a refusal it calls transient | Waits; the next run repeats that step. After 5 files with no confirmed container it is `failed` |
 | The bucket refuses (permission, name) or the server has no AWS credentials | `needs_human` with one notice; the approval stays valid and the next run tries again |
@@ -159,4 +159,4 @@ Two switches, both needed: the flag allows writes to Meta and the cron starts th
 
 ## What was not verified yet
 
-The download of a full reel through `video_url`, the real behavior of `share_to_feed=false` on the profile, the real quota number and the real response of `is_ai_generated` need the first controlled publication with the owner present. The tests use a stand-in for Meta; none of them calls it.
+The real behavior of `share_to_feed=false` on the profile, the real quota number and the real response of `is_ai_generated` need the first controlled publication with the owner present. The tests use a stand-in for Meta; none of them calls it.
