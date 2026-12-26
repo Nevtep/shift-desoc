@@ -1219,6 +1219,51 @@ class Hosting(Base):
             e.host.error = None
             self.assertEqual(e.make_pub().advance(row)["state"], "published")      # nothing was closed
 
+    def test_the_file_leaves_the_bucket_when_the_attempt_ends_in_any_other_way(self):
+        def refused(e):
+            e.meta.script["poll"] = [(400, {"error": {"message": "no", "code": 100}})]
+
+        def published(e):
+            e.meta.statuses = ["PUBLISHED"]
+
+        def lapsed(e):
+            e.meta.statuses = ["IN_PROGRESS"]
+        for setup, state in ((refused, "failed"), (published, "needs_human"), (lapsed, "lapsed")):
+            e = Env(self)
+            setup(e)
+            e.approve()
+            row = e.row()
+            out = e.pub.advance(row)
+            if state == "lapsed":
+                self.assertEqual((out["state"], len(e.meta.bucket)), ("wait", 1))
+                e.clock.now = SLOT + 5 * HOUR
+                out = e.make_pub().advance(row)
+            self.assertEqual((out["state"], e.meta.bucket), (state, {}))
+
+    def test_a_block_that_a_later_run_can_leave_keeps_the_file_meta_is_downloading(self):
+        e = self.e
+        e.meta.statuses = ["IN_PROGRESS"] * 5 + ["FINISHED"]
+        e.approve()
+        row = e.row()
+        e.pub.advance(row)
+        pub = e.make_pub()
+        pub._account_id = lambda: (_ for _ in ()).throw(ip.Stop("refused", "the token cannot be read now"))
+        self.assertEqual(pub.advance(row)["state"], "refused")
+        self.assertEqual(len(e.meta.bucket), 1)
+        self.assertEqual(e.make_pub().advance(row)["state"], "published")
+
+    def test_answers_that_never_say_yes_or_no_stop_after_five_files(self):
+        e = self.e
+        e.meta.script["container"] = [(500, {"error": {"message": "boom", "error_subcode": 2207003}})] * 30
+        e.approve()
+        row = e.row()
+        states = [e.make_pub().advance(row)["state"] for _ in range(8)]
+        self.assertEqual(states, ["wait"] * 5 + ["failed"] * 3)
+        self.assertEqual((e.meta.count("host"), e.meta.count("container"), e.meta.bucket), (5, 5, {}))
+        notice = [o for o in e.store.pending_outbox() if o["kind"] == "notice"]
+        self.assertEqual(len(notice), 1)
+        self.assertIn("boom", notice[0]["text"])
+
     def test_every_name_in_the_bucket_is_new_and_says_nothing_about_the_reel(self):
         names = set()
         for _ in range(3):
@@ -1232,7 +1277,9 @@ class Hosting(Base):
 
     def test_a_signed_address_never_reaches_the_ledger_the_notices_or_the_output(self):
         leak = lambda e: e.host.signed[-1]
-        for quote in (lambda u: u, lambda u: json.dumps(u.replace("&", "\\u0026")), lambda u: ip.urllib.parse.quote(u, safe="")):
+        for quote in (lambda u: u, lambda u: json.dumps(u.replace("&", "\\u0026")), lambda u: ip.urllib.parse.quote(u, safe=""),
+                      lambda u: ip.urllib.parse.quote(ip.urllib.parse.quote(u, safe=""), safe=""), lambda u: u.replace("=", "\\u003d"),
+                      lambda u: u.replace("=", "%3d").replace("X-Amz-", "x-amz-")):
             for step, state in (("container", "failed"), ("poll", "failed"), ("publish", "failed")):
                 e = Env(self)
                 real = e.meta._do
@@ -1287,6 +1334,25 @@ class ContainerStates(Base):
             e.approve()
             self.assertEqual(e.pub.advance(e.row())["state"], "published", code)
             self.assertEqual((e.meta.count("container"), e.meta.count("publish"), e.meta.bucket), (2, 1, {}))
+
+    def test_a_try_again_code_counts_wherever_the_container_says_it(self):
+        for status in ("ERROR", "IN_PROGRESS"):
+            e = Env(self)
+            e.meta.script["poll"] = [(200, {"status_code": status, "video_status": {"processing_phase": {
+                "status": "error", "errors": [{"code": 2207053, "message": "unknown upload error"}]}}})]
+            e.approve()
+            self.assertEqual(e.pub.advance(e.row())["state"], "published", status)
+            self.assertEqual(e.meta.count("container"), 2)
+
+    def test_a_refusal_meta_calls_transient_waits(self):
+        for step in ("poll", "container"):
+            e = Env(self)
+            e.meta.script[step] = [(400, {"error": {"message": "try later", "code": 1, "is_transient": True}})]
+            e.approve()
+            row = e.row()
+            self.assertEqual(e.pub.advance(row)["state"], "wait", step)
+            self.assertEqual(e.make_pub().advance(row)["state"], "published", step)
+            self.assertEqual(e.meta.count("publish"), 1)
 
     def test_the_second_error_is_final_and_a_restart_does_not_give_a_third_container(self):
         e = Env(self)
@@ -1438,16 +1504,30 @@ class Bucket(unittest.TestCase):
         self.assertEqual((a[0], kw["Params"], kw["ExpiresIn"]), ("get_object", {"Bucket": "shift-reels", "Key": "reels/n.mp4"}, 3600))
 
     def test_failures_are_told_apart_and_carry_no_detail_of_the_request(self):
+        class NoCredentialsError(Exception):
+            pass
+
         class ClientError(Exception):
             def __init__(self, status, code):
                 super().__init__(f"{code} {SESSION}")
                 self.response = {"Error": {"Code": code}, "ResponseMetadata": {"HTTPStatusCode": status}}
         for err, transient in ((ClientError(403, "AccessDenied"), False), (ClientError(404, "NoSuchBucket"), False),
-                               (ClientError(503, "SlowDown"), True), (ConnectionError(SESSION), True)):
+                               (ClientError(503, "SlowDown"), True), (ConnectionError(SESSION), True),
+                               (TimeoutError(SESSION), True), (NoCredentialsError(SESSION), False), (ValueError(SESSION), False)):
             with self.assertRaises(ip.HostError) as c:
                 self.host(err).put("n", b"d", ip.hashlib.sha256(b"d").hexdigest())
             self.assertEqual(c.exception.transient, transient)
             self.assertNotIn(SESSION, str(c.exception))
+
+    @unittest.skipUnless(importlib.util.find_spec("boto3"), "boto3 is not installed")
+    def test_the_real_network_errors_are_transient_and_missing_credentials_are_not(self):
+        from botocore import exceptions as b
+        url = {"endpoint_url": "https://x"}
+        for err, transient in ((b.EndpointConnectionError(**url), True), (b.ConnectTimeoutError(**url), True), (b.ReadTimeoutError(**url), True),
+                               (b.ConnectionClosedError(**url), True), (b.NoCredentialsError(), False)):
+            with self.assertRaises(ip.HostError) as c:
+                self.host(err).put("n", b"d", ip.hashlib.sha256(b"d").hexdigest())
+            self.assertEqual(c.exception.transient, transient, type(err).__name__)
 
     @unittest.skipUnless(importlib.util.find_spec("boto3"), "boto3 is not installed")
     def test_the_real_signature_is_for_the_regional_address_without_redirects(self):

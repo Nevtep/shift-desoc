@@ -50,6 +50,7 @@ RAW_CHARS = 1500                  # and how much of a whole answer, in the ledge
 RATE_CODES = {4, 17, 32, 613}
 # The errors Meta itself answers with "try again" or "generate a new container": the reel gets one new container, once.
 TRY_AGAIN_CODES = {2207001, 2207003, 2207032, 2207053}
+MAX_FILES = 5                     # containers of one approval, counting the ones Meta never confirmed or refused
 URL_SECONDS = 3600                # Meta downloads when the container is created
 DEFAULT_DIR = "/opt/data/instagram-publish"
 MAX_VIDEO_BYTES = 300 * 1024 * 1024
@@ -143,8 +144,9 @@ class MediaHost:
             answer = getattr(e, "response", None) or {}
             status = (answer.get("ResponseMetadata") or {}).get("HTTPStatusCode")
             code = (answer.get("Error") or {}).get("Code") or type(e).__name__
-            raise HostError(f"the media bucket could not {what} the video ({code})",
-                            not isinstance(e, ImportError) and (status is None or status >= 500 or status == 429)) from None
+            network = {c.__name__ for c in type(e).__mro__} & {"ConnectionError", "HTTPClientError", "TimeoutError"}
+            transient = bool(network) if status is None else status >= 500 or status == 429
+            raise HostError(f"the media bucket could not {what} the video ({code})", transient) from None
 
     def put(self, name, data, sha):
         """S3 itself compares what it received with the approved SHA-256."""
@@ -317,6 +319,10 @@ class Stop(Exception):
         self.state, self.detail, self.extra = state, detail, extra
 
 
+class Ended(Stop):
+    """The attempt is over: no later run goes on with it."""
+
+
 def classify(e):
     """transient (Meta may or may not have acted), ratelimit (it did not), rejected (a definitive no)."""
     if e.status in (0, None) or (e.status or 0) >= 500:
@@ -324,6 +330,11 @@ def classify(e):
     if e.status == 429 or e.code in RATE_CODES:
         return "ratelimit"
     return "rejected"
+
+
+def try_later(e):
+    """For the steps that are safe to repeat: everything but a definitive no, and also a refusal Meta itself calls transient."""
+    return classify(e) != "rejected" or getattr(e, "is_transient", False)
 
 
 def _dict(value):
@@ -380,7 +391,7 @@ class Publisher:
                     text = text.replace(form, "[redacted]")
         text = re.sub(r"\b(OAuth|Bearer)\s+[^\s\"',\\]+", r"\1 [redacted]", text)
         text = re.sub(r"\b(?:EAA|IG)[A-Za-z0-9_-]{20,}", "[redacted]", text)
-        text = re.sub(r"X-Amz-[A-Za-z-]+(?:=|%3D)[^&\s\"'\\]+", "X-Amz-[redacted]", text)     # a signed address, whole or quoted
+        text = re.sub(r"(?i)x-amz-[^\s\"'<>]+", "x-amz-[redacted]", text)     # a signed address: all of its query, in any encoding
         return re.sub(r"((?:access|input)_token=)[^&\s\"']+", r"\1[redacted]", text)
 
     def _graph(self, method, path, params=None):
@@ -391,7 +402,7 @@ class Publisher:
         if status != 200 or "error" in body:
             err = _error_of(body)
             error = MetaError(self._redact(str(err.get("message", f"HTTP {status}")))[:4 * DETAIL_CHARS], _int(err.get("code")), status)
-            error.subcode = _int(err.get("error_subcode"))
+            error.subcode, error.is_transient = _int(err.get("error_subcode")), err.get("is_transient") is True
             raise error
         return body
 
@@ -436,7 +447,7 @@ class Publisher:
     def _scan(self, key, ver):
         events = [e for e in self.ledger.events() if e.get("key") == key]
         other = [e for e in events if e["ver"] != ver]
-        st = SimpleNamespace(cid=None, hosted=None, retried=False, finished=False, attempts=0, published=None,
+        st = SimpleNamespace(cid=None, hosted=None, files=0, doubt="", retried=False, finished=False, attempts=0, published=None,
                              verified=None, registered=False, notified=False, pending=False, terminal=None, consumed=None, blocked=None,
                              other_published=any(e["ev"] == "published" for e in other),
                              other_open=False, content=False)
@@ -458,7 +469,9 @@ class Publisher:
             elif ev == "result" and step == "container":
                 st.cid, old_transfer = e.get("id"), bool(e.get("uri"))
             elif ev == "result" and step == "host":
-                st.hosted = e.get("name")
+                st.hosted, st.files = e.get("name"), st.files + 1
+            elif ev == "container_unknown":
+                st.doubt = e.get("detail", "")
             elif ev == "container_retry":
                 st.cid, st.retried = None, True
             elif ev == "finished":
@@ -553,6 +566,13 @@ class Publisher:
         if st.attempts:    # media_publish was sent (or was about to be) and its outcome is not recorded: watch, never resend
             self._account = self._account_id()
             return self._decide_unknown(row, ver, st)
+        try:
+            return self._attempt(row, ver, st, data, video_sha, caption_sha)
+        except Ended:
+            self._unhost(st)
+            raise
+
+    def _attempt(self, row, ver, st, data, video_sha, caption_sha):
         if st.consumed:
             self._resume_claim(row, ver, st)
         else:
@@ -578,7 +598,7 @@ class Publisher:
     # -- the approval -----------------------------------------------------------------------------------------------
     def _withdraw(self, row, ver, why):
         self._log(row, ver, "withdrawn", detail=why)
-        raise Stop("lapsed" if "window" in why else "refused", why)
+        raise Ended("lapsed" if "window" in why else "refused", why)
 
     def _log_content(self, row, ver, st, video_sha, caption_sha):
         """What was approved, in the ledger, so the reel can be resumed without the database row. Written before `consumed`."""
@@ -632,7 +652,7 @@ class Publisher:
         self._log(row, ver, "terminal", state=state, detail=detail)
         self.store.notice(row["id"], f"❌ El reel «{row.get('title') or row['key']}» quedó detenido ({state}): {detail}\n"
                                      "No se reintenta solo; el material y el historial se conservan.")
-        raise Stop(state, detail)
+        raise Ended(state, detail)
 
     def _quota_gate(self, row, ver, st):
         self._log(row, ver, "intent", step="quota")
@@ -656,7 +676,7 @@ class Publisher:
                 raise Stop("wait", str(e))
             self._blocked(row, ver, st, "needs_human", str(e))
         self._log(row, ver, "result", step="host", name=name, sent_sha=video_sha, sent_bytes=len(data), seconds=round(self.clock() - began, 1))
-        st.hosted = name
+        st.hosted, st.files = name, st.files + 1
         return url
 
     def _unhost(self, st):
@@ -678,6 +698,8 @@ class Publisher:
                                            "request with a different key (shift-reel-approval.py request --key <otra clave>)")
 
     def _create_container(self, row, ver, st, data, video_sha):
+        if st.files >= MAX_FILES:
+            self._retry_or_fail(row, ver, st, None, f"Meta did not confirm any of {st.files} containers. The last answer: {st.doubt}")
         url = self._host_file(row, ver, st, data, video_sha)
         self._log(row, ver, "intent", step="container")
         params = {"media_type": "REELS", "video_url": url, "share_to_feed": False, "is_ai_generated": True, "caption": row["caption"]}
@@ -685,10 +707,11 @@ class Publisher:
             body = self._graph("POST", f"{self._account}/media", params)
         except MetaError as e:
             kind, subcode = classify(e), getattr(e, "subcode", None)
-            if kind == "rejected":
+            if not try_later(e):
                 return self._retry_or_fail(row, ver, st, subcode if subcode in TRY_AGAIN_CODES else None,
                                            f"Meta refused the container: {e} (code {e.code}, subcode {subcode})")
             self._unhost(st)      # whatever Meta did with it, this container is not used: the next run makes another
+            self._log(row, ver, "container_unknown", detail=self._redact(str(e))[:DETAIL_CHARS])
             raise Stop("wait", f"container not created ({kind}): {e}")
         if not body.get("id"):
             self._retry_or_fail(row, ver, st, None, "Meta did not return a container id")
@@ -710,7 +733,7 @@ class Publisher:
         try:
             return self._container(st.cid)
         except MetaError as e:
-            if classify(e) == "rejected":
+            if not try_later(e):
                 self._terminal(row, ver, "failed", f"Meta refused the status request: {e}")
             raise Stop("wait", f"container status unreadable: {e}")
 
@@ -727,8 +750,9 @@ class Publisher:
             if status == "PUBLISHED":     # this run never sent media_publish, so it must not send it now
                 self._terminal(row, ver, "needs_human", "the container is already PUBLISHED and this publisher did not send media_publish; "
                                                         "check Instagram by hand")
-            if status in ("ERROR", "EXPIRED") or container_problems(box):
-                return self._retry_or_fail(row, ver, st, try_again_code(box.get("status")) if status == "ERROR" else None, self._describe(box))
+            problems = container_problems(box)
+            if status in ("ERROR", "EXPIRED") or problems:
+                return self._retry_or_fail(row, ver, st, try_again_code([box.get("status"), *problems]), self._describe(box))
             if status == "FINISHED":
                 self._log(row, ver, "finished")
                 st.finished = True

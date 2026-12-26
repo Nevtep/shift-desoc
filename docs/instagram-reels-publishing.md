@@ -38,7 +38,7 @@ Each external step writes its intent to `ledger.jsonl` (append-only) before it i
 
 1. The approved bytes are stored as `reels/<random name>.mp4`. S3 compares them with the approved SHA-256 and refuses a difference.
 2. The container is created and read, up to 5 times per run, 60 s apart. While it says `IN_PROGRESS` the next runs go on reading, inside the approval window, without a second file or container.
-3. The object is deleted when Meta has the video or the attempt ended. A crash can leave one behind; the bucket deletes it by itself (one day, S3 applies it with some delay).
+3. The object is deleted when Meta has the video or the attempt ended. A crash or a failed delete can leave one behind; the bucket deletes it by itself (one day, S3 applies it with some delay).
 
 | What happens | What the publisher does |
 | --- | --- |
@@ -47,11 +47,11 @@ Each external step writes its intent to `ledger.jsonl` (append-only) before it i
 | `ERROR` with a code Meta documents as "try again" or "generate a new container" (2207001, 2207003, 2207032, 2207053), or the same codes when the container is created | One new file and container, once per approval. A second error is final |
 | Any other `ERROR`, `EXPIRED`, or an error inside `video_status` whatever the status says | `failed` at once, with Meta's code and text |
 | `PUBLISHED` before this publisher sent `media_publish` | `needs_human` |
-| The bucket does not answer, or Meta answers 5xx or a rate limit | Waits; the next run starts that step again |
-| The bucket refuses (permission, name) | `needs_human` with one notice; the approval stays valid and the next run tries again |
+| The bucket does not answer, or Meta answers 5xx, a rate limit or a refusal it calls transient | Waits; the next run repeats that step. After 5 files with no confirmed container it is `failed` |
+| The bucket refuses (permission, name) or the server has no AWS credentials | `needs_human` with one notice; the approval stays valid and the next run tries again |
 | `SHIFT_REEL_MEDIA_BUCKET` is not set | `refused` with one notice, before anything is consumed or sent |
 
-The signed address is never written: the ledger keeps only the random name, and any `X-Amz-*` value in an answer of Meta is removed. The ledger has the events `intent` and `result` of the step `host` (name, hash, bytes, seconds), `container_state` (each different answer of the container, up to 1500 characters) and `container_retry`. A `failed` reel is not retried by itself: it needs a new request with a different `--key`.
+The signed address is never written: the ledger keeps only the random name, and any `X-Amz-*` value in an answer of Meta is removed. The ledger has the events `intent` and `result` of the step `host` (name, hash, bytes, seconds), `container_state` (each different answer of the container, up to 1500 characters), `container_unknown` and `container_retry`. A `failed` reel is not retried by itself: it needs a new request with a different `--key`.
 
 **After `media_publish` (permalink and metrics).** `media_publish` returns only an id, so the permalink, Meta's timestamp and `is_shared_to_feed` come from a readback (`GET <media id>`). A reel is finished only when a `verified` event with a permalink exists: until then it stays in the publisher's unfinished list and every `advance` run retries the readback, for up to 48 h (injectable clock); after 48 h it goes to `needs_human` with a Telegram notice and is not registered (no second `media_publish`, ever). The owner gets one notice when the media is published with the permalink still pending (it says only that: published, id, permalink pending) and a second one when it is verified and registered. `notified` and `registered` are logged only once a permalink exists. With `META_PUBLISH_ENABLED` off, a reel that is already published is still read back, registered and noticed (readback and registration are read-only GETs plus a local store write; the 48 h window applies the same); the flag only gates new writes to Meta (container, upload, `media_publish`) and a flag-off run sends no POST. `scheduled_at` is not stored in the analytics post: `try_add` of `shift-social-analytics.py` keeps a fixed set of fields and that script is not changed here. Registration in the analytics store is idempotent (key = media id, with the permalink from Meta, `published_at` from Meta's timestamp and `caption_start` from the caption), so a re-run or a crash between the store write and the ledger line adds nothing twice.
 

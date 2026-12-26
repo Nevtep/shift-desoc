@@ -28,3 +28,8 @@ Branch `imp/SHI-434/reel-video-url`, one PR against `main`. Runner: `python3 -m 
 - T1: the tests were rewritten first and failed (104 errors); one more was written for a finished container of the old transfer and failed before its fix.
 - T2: the check of the wiring failed before the change. The template passed `validate-template`; nothing was created.
 - Not proven yet: that Meta accepts this file through `video_url`. T4 proves it.
+- T3, audit of `fb19fcef` by an independent agent: mergeable, no blockers, six smaller findings. All fixed, six new tests failed before: missing AWS credentials no longer look like an outage; at most 5 files per approval; a try-again code counts wherever the container says it; a refusal Meta calls transient waits; the signed address is removed in any encoding; the object is deleted in every ending.
+- T3, Linux (Hermes image v2026.9.24, boto3 1.42.89, nothing skipped in the publisher tests): 14 related test files pass.
+- Checked on the server, read only: boto3 inside the container gets the role of the instance.
+
+Risk: items 2 and 5 (IAM permission, new cloud resource, delivery path of the publisher), audited independently.
