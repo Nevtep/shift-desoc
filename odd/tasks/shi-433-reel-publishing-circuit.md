@@ -26,3 +26,7 @@ Branch `imp/SHI-433/reel-publishing-circuit`, one PR against `main`, one commit 
 - Found, not changed (outside S1 to S3): after a `failed` publication `tick` proposes the same key again when the slot passes, and that approval can never publish because the key is closed in the ledger.
 - T2: 23 checks of the new wiring test, 3 of put-secrets and 1 of meta-secret-wiring failed before the change; all pass after it. The cron reads `/opt/data/.env` again on every run, checked on the server with the flag off, which settles item 2 of SHI-391.
 - T3: the copy is made by the plugin at delivery, not by a pipeline step as SHI-408 first proposed, so requests, renewals and automatic re-proposals are all covered. The copy tests passed with ffmpeg 7.1.5 in the Hermes image.
+- T4, Linux (Hermes image v2026.9.24, ffmpeg 7.1.5): 55 test files pass. Four do not (`mycelia_voice_test`, `owner_gate_test`, `owner-gate.test.sh`, `reels_qwen_narrator_test`) and fail with the same cases on `main` in the same container.
+- The outcome of the audit and of CI is recorded in Linear SHI-433 and in the PR.
+
+Risk: items 2, 3 and 6 (the last gate before a public write, a configuration contract of the deploy, and the real answers of Meta, which no test can reach). An independent audit covers them.
