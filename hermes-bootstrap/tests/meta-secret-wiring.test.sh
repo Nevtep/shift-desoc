@@ -25,7 +25,7 @@ for key in META_ACCESS_TOKEN META_APP_ID META_APP_SECRET; do
   check "compose gives $key to init" grep -qF "$key: \${$key:-}" <<<"$init"
   check "infra README names $key" grep -q "$key" "$ROOT/infra/aws/hermes/README.md"
 done
-check "put-secrets allows no other META key" test "$(grep -E '^ALLOWED=' "$ROOT/infra/aws/hermes/put-secrets.sh" | grep -oE 'META_[A-Z_]+' | sort | tr '\n' ' ')" = "META_ACCESS_TOKEN META_APP_ID META_APP_SECRET "
+check "put-secrets allows no other META key" test "$(grep -E '^ALLOWED=' "$ROOT/infra/aws/hermes/put-secrets.sh" | grep -oE 'META_[A-Z_]+' | sort | tr '\n' ' ')" = "META_ACCESS_TOKEN META_APP_ID META_APP_SECRET META_PUBLISH_ENABLED "
 check "put-secrets has no META wildcard" bash -c "! grep -E '^ALLOWED=' '$ROOT/infra/aws/hermes/put-secrets.sh' | grep -qE 'META_\\['"
 lacks_token() { ! grep -q META_ <<<"$1"; }
 check "compose does not put it in the shared environment anchor" lacks_token "$anchor"

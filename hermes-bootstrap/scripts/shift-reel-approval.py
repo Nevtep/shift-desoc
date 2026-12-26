@@ -46,7 +46,7 @@ create table if not exists outbox (
   id integer primary key autoincrement, request_id integer not null, kind text not null, text text not null,
   buttons text not null, video_path text, created_at real not null, sent_at real, message_id integer,
   attempts integer not null default 0, next_try_at real not null default 0, video_sent_at real, degraded integer not null default 0,
-  edit_done integer not null default 0);
+  edit_done integer not null default 0, note text);
 create table if not exists changes (id integer primary key autoincrement, request_id integer not null, text text not null, at real not null);
 create table if not exists seen_updates (update_id integer primary key, at real not null);
 """
@@ -126,7 +126,7 @@ class Store:
             have = {r["name"] for r in c.execute("pragma table_info(outbox)")}
             for col, decl in (("attempts", "integer not null default 0"), ("next_try_at", "real not null default 0"),
                               ("video_sent_at", "real"), ("degraded", "integer not null default 0"),
-                              ("edit_done", "integer not null default 0")):
+                              ("edit_done", "integer not null default 0"), ("note", "text")):
                 if col not in have:
                     c.execute(f"alter table outbox add column {col} {decl}")
 
@@ -196,7 +196,10 @@ class Store:
             return self._insert(c, key, str(video_path), video_sha, caption, caption_sha, title, series, duration_s, float(slot))
 
     def check_video_path(self, video_path):
-        """The video must resolve (symlinks and .. followed) to a place under one of the allowed directories."""
+        """The video must resolve (symlinks and .. followed) to a place under one of the allowed directories.
+        A Telegram review copy (shift-reel-review-copy.py) is only for watching: it is never a video to approve or publish."""
+        if any(".review." in p.name for p in (Path(video_path), Path(video_path).resolve())):
+            raise ApprovalError("this file is a Telegram review copy; use the original video")
         if self.allowed_dirs is None:
             return
         real = Path(video_path).resolve()
@@ -261,7 +264,7 @@ class Store:
         """What is due now: not sent and past its backoff. Each item says which of its parts (video, message) already went."""
         now = self.clock()
         with self._tx() as c:
-            rows = c.execute("select o.*, r.message_id as request_message_id from outbox o left join requests r on r.id = o.request_id "
+            rows = c.execute("select o.*, r.message_id as request_message_id, r.video_sha as request_video_sha from outbox o left join requests r on r.id = o.request_id "
                              "where o.sent_at is null and o.next_try_at <= ? order by o.id", (now,)).fetchall()
         out = []
         for r in rows:
@@ -301,6 +304,15 @@ class Store:
                       (tries, now + BACKOFF[min(tries, len(BACKOFF)) - 1], outbox_id))
             return "retry"
 
+    def annotate(self, outbox_id, note):
+        """Add a line to the text of an item that was not sent yet, once: a retry finds it there."""
+        with self._tx() as c:
+            text = c.execute("select text from outbox where id = ?", (outbox_id,)).fetchone()["text"]
+            if note not in text:
+                text = f"{text}\n\n{note}"
+                c.execute("update outbox set text = ?, note = ? where id = ?", (text, note, outbox_id))
+            return text
+
     def degrade(self, outbox_id, reason):
         """Send this item as text only (the video cannot go): the same buttons, the key, title, series, slot and the video's
         path on the server, plus a notice that delivery degraded."""
@@ -312,6 +324,7 @@ class Store:
     def _degrade(self, c, row, reason):
         req = c.execute("select * from requests where id = ?", (row["request_id"],)).fetchone()
         path = row["video_path"]
+        row["text"] = row["text"].replace(f"\n\n{row['note']}", "") if row["note"] else row["text"]     # the copy it announced did not go
         where = f"\n\n⚠️ El video no se pudo enviar por Telegram ({reason}). Está en el servidor: {path}"
         if req is not None:
             where += f"\nClave: {req['key']}"

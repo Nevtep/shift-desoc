@@ -6,6 +6,7 @@ import asyncio
 import importlib.util
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -318,6 +319,97 @@ class Backoff(Base):
         degraded = [m for m in self.messages() if str(big) in m[2]]
         self.assertEqual(len(degraded), 1)
         self.assertEqual(len(degraded[0][3]), 3)
+
+    def heavy(self, copy=None, error=None):
+        """A request over the limit; `copy` stands for what the review copy module returns, `error` for its failure."""
+        big = Path(self.tmp.name) / "big.mp4"
+        with open(big, "wb") as f:
+            f.truncate(61_876_699)
+        req = self.store.create_request(key="big", video_path=big, caption="Texto", title="Grande", series="S", duration_s=5.0, slot=SLOT, qc_ok=True)
+        calls, threads = [], []
+        self.in_main_thread = threads
+
+        class Copies:
+            class ReviewError(Exception):
+                pass
+
+            @staticmethod
+            def ensure(path, sha):
+                calls.append((str(path), sha))
+                threads.append(threading.current_thread() is threading.main_thread())
+                if error:
+                    raise Copies.ReviewError(error)
+                return {"path": str(copy), "bytes": Path(copy).stat().st_size, "source_bytes": 61_876_699, "reused": False}
+        old, plugin._review_module = plugin._review_module, lambda: Copies
+        self.addCleanup(setattr, plugin, "_review_module", old)
+        return big, req, calls
+
+    def copy_file(self):
+        copy = Path(self.tmp.name) / "big.review.mp4"
+        with open(copy, "wb") as f:
+            f.truncate(28_900_000)
+        return copy
+
+    def test_over_the_limit_the_review_copy_goes_with_the_official_request(self):
+        copy = self.copy_file()
+        big, req, calls = self.heavy(copy)
+        run(plugin.deliver(self.bot, self.store))
+        self.assertEqual(calls, [(str(big), req["video_sha"])])
+        self.assertEqual(self.in_main_thread, [False])      # the bot keeps answering while the copy is made
+        self.assertIn(str(copy), [v[4] for v in self.videos()])
+        self.assertNotIn(str(big), [v[4] for v in self.videos()])
+        msg = next(m for m in self.messages() if "Grande" in m[2])
+        self.assertEqual(msg[3], [f"rv:{a}:{req['id']}:{req['nonce']}" for a in "acr"])
+        for part in ("copia de revisión", "28.9 MB", "61.9 MB", "original"):
+            self.assertIn(part, msg[2])
+        self.assertFalse(any("degradó" in m[2] for m in self.messages()))
+
+    def test_the_approval_is_of_the_original_whatever_telegram_showed(self):
+        copy = self.copy_file()
+        big, req, _ = self.heavy(copy)
+        run(plugin.deliver(self.bot, self.store))
+        q = Query(f"rv:a:{req['id']}:{req['nonce']}", OWNER, OWNER)
+        run(plugin.on_callback(SimpleNamespace(callback_query=q, update_id=9), None, self.store))
+        copy.unlink()
+        self.clock.now = SLOT + 60
+        row = self.store.valid_approval("big", str(big), "Texto")
+        self.assertEqual(row["video_sha"], ra.sha256_file(big))
+        self.assertEqual(self.store.latest("big")["video_path"], str(big))
+
+    def test_a_copy_that_cannot_be_made_degrades_with_the_reason_and_keeps_the_buttons(self):
+        big, _, _ = self.heavy(error="el codificador falló")
+        run(plugin.deliver(self.bot, self.store))
+        msg = next(m for m in self.messages() if len(m[3]) == 3 and "Grande" in m[2])
+        self.assertIn("el codificador falló", msg[2])
+        self.assertIn(str(big), msg[2])
+
+    def test_a_retry_after_the_video_went_keeps_the_label_once(self):
+        self.heavy(self.copy_file())
+        self.bot.fail_message = True
+        run(plugin.deliver(self.bot, self.store))
+        sent = len(self.videos())
+        self.bot.fail_message = False
+        self.clock.now = T0 + HOUR
+        run(plugin.deliver(self.bot, self.store))
+        self.assertEqual(len(self.videos()), sent)
+        msg = next(m for m in self.messages() if "Grande" in m[2])
+        self.assertEqual(msg[2].count("copia de revisión"), 1)
+
+    def test_a_copy_that_telegram_never_accepts_degrades_without_saying_it_is_attached(self):
+        self.heavy(self.copy_file())
+        self.bot.fail_video = True
+        for i in range(8):
+            self.clock.now = T0 + i * 20 * 60
+            run(plugin.deliver(self.bot, self.store))
+        msg = next(m for m in self.messages() if len(m[3]) == 3 and "Grande" in m[2])
+        self.assertIn("no se pudo enviar", msg[2])
+        self.assertNotIn("copia de revisión", msg[2])
+
+    def test_under_the_limit_no_copy_is_asked_for(self):
+        old, plugin._review_module = plugin._review_module, lambda: self.fail("no copy is needed")
+        self.addCleanup(setattr, plugin, "_review_module", old)
+        run(plugin.deliver(self.bot, self.store))
+        self.assertEqual([v[4] for v in self.videos()], [str(self.video)])
 
     def test_when_the_video_went_and_the_message_failed_the_video_is_not_sent_again(self):
         self.bot.fail_message = True

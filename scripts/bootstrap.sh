@@ -138,6 +138,16 @@ write_secret TELEGRAM_HOME_CHANNEL "${TELEGRAM_HOME_CHANNEL:-}"
 # valid and whether it contradicts the previous name, SHIFT_REEL_APPROVER_ID; repairing either here would hide the problem.
 write_secret SHIFT_COMMUNITY_MANAGER_ID "${SHIFT_COMMUNITY_MANAGER_ID:-}"
 
+# >>> publish-switch (docs/instagram-reels-publishing.md)
+# Always written, so .env shows the state and a deploy that does not ask for publishing leaves it off.
+case "${META_PUBLISH_ENABLED:-false}" in
+  true) write_secret META_PUBLISH_ENABLED true ;;
+  false) write_secret META_PUBLISH_ENABLED false ;;
+  *) echo "WARN: META_PUBLISH_ENABLED is not 'true' or 'false'; the reel publisher stays off" >&2
+     write_secret META_PUBLISH_ENABLED false ;;
+esac
+# <<< publish-switch
+
 # >>> gemini-tts (contract: docs/gemini-tts-config.md)
 # Only the speech adapter reads this file. In .env the key would reach Hermes, which can also use it as a chat provider.
 if [[ -n "${GEMINI_API_KEY:-}" ]]; then

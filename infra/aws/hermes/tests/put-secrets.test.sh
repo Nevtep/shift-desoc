@@ -87,6 +87,13 @@ check "unlisted GEMINI_ and MYCELIA_ keys are never uploaded" test -z "$(stored 
 gemini_env gemini; run "$WORK/gem2.out" --dry-run
 check "the dry run shows the selector change" grep -q 'would update MYCELIA_REELS_TTS_PROVIDER (qwen3 -> gemini)' "$WORK/gem2.out"
 check "the Gemini key and the voice id are never printed" no_secret_in "$WORK/gem.out" "$WORK/gem2.out"
+# The publisher switch (SHI-433) is not secret: turning it on or off must be visible in the dry run.
+printf 'META_PUBLISH_ENABLED=false\n' > "$ENVF"; run "$WORK/pub.out"
+check "the publisher switch is stored" test "$(stored META_PUBLISH_ENABLED)" = false
+printf 'META_PUBLISH_ENABLED=true\n' > "$ENVF"; run "$WORK/pub2.out" --dry-run
+check "the dry run shows the switch being turned on" grep -q 'would update META_PUBLISH_ENABLED (false -> true)' "$WORK/pub2.out"
+run "$WORK/pub3.out"; printf 'META_PUBLISH_ENABLED=false\n' > "$ENVF"; run "$WORK/pub4.out"
+check "an explicit false turns it off again" test "$(stored META_PUBLISH_ENABLED)" = false
 write_env "$TOKEN"
 
 echo '{"Parameters":[]}' > "$WORK/state/current.json"

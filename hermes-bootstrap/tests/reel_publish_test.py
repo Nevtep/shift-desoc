@@ -64,6 +64,7 @@ class FakeMeta:
         self.crash = set()      # {(step, "before"|"after")}
         self.script = {}        # step -> list of one-shot answers: (status, body) or "lose" (do it, then lose the answer)
         self.status_after_upload = ["FINISHED"]
+        self.phases = None      # overrides video_status of every poll; "absent" leaves it out, as an unexpected answer would
         self.shared = False
         self.config_issue = None
         self.caption_seen = None
@@ -124,7 +125,7 @@ class FakeMeta:
             return 200, {"id": cid, "uri": uri}
         if step == "upload":
             cid = path.rsplit("/", 1)[1]
-            self.containers[cid]["uploaded"] = True
+            self.containers[cid].update(uploaded=True, bytes=len(body))
             return 200, {"success": True, "message": "Upload successful."}
         if step == "poll":
             cid = path
@@ -133,7 +134,12 @@ class FakeMeta:
                 return 200, {"id": cid, "status_code": "PUBLISHED"}
             c["polls"] += 1
             script = self.status_after_upload
-            return 200, {"id": cid, "status_code": script[min(c["polls"] - 1, len(script) - 1)] if c["uploaded"] else "IN_PROGRESS"}
+            out = {"id": cid, "status_code": script[min(c["polls"] - 1, len(script) - 1)] if c["uploaded"] else "IN_PROGRESS"}
+            phases = self.phases or ({"uploading_phase": {"status": "complete", "bytes_transferred": c["bytes"]}} if c["uploaded"]
+                                     else {"uploading_phase": {"status": "not_started", "bytes_transferred": 0}})
+            if "video_status" in str(params.get("fields", "")) and phases != "absent":
+                out["video_status"] = phases
+            return 200, out
         if step == "publish":
             cid = params.get("creation_id")
             c = self.containers.get(cid)
@@ -1145,6 +1151,274 @@ class Hardening(Base):
         self.assertEqual(out["state"], "refused")
         self.assertIn("allowed", out["detail"])
         self.assertEqual(e.meta.calls, [])
+
+
+# What rupload and the container answered on 2026-12-25 for the first supervised publication (SHI-433). The error body of the
+# upload was lost by the publisher of that day; the shape is the one Meta documents for this address.
+REFUSED = (400, {"debug_info": {"retriable": False, "type": "ProcessingFailedError", "message": "Request processing failed"}})
+BROKEN = {"uploading_phase": {"status": "error", "bytes_transferred": 0, "source_file_size": 0,
+                              "errors": [{"code": 1363008, "message": "OIL Error[FILE_NOT_FOUND: 6]: File not found."}]},
+          "processing_phase": {"status": "error"}}
+
+
+class UploadReconciliation(Base):
+    def refused(self, answer=REFUSED, phases=None, statuses=("FINISHED",), received=True):
+        """Meta refuses the upload; the container then answers `statuses` with `phases` (None: every byte arrived)."""
+        e = Env(self)
+        e.meta.status_after_upload = list(statuses)
+        e.meta.phases = phases
+        real = e.meta._do
+
+        def do(step, method, host, path, params, body):
+            out = real(step, method, host, path, params, body)
+            if step == "upload":
+                e.meta.containers[path.rsplit("/", 1)[1]]["uploaded"] = received
+                return answer
+            return out
+        e.meta._do = do
+        e.approve()
+        return e
+
+    def test_the_real_failure_finished_with_zero_bytes_is_never_published(self):
+        e = self.refused(phases=BROKEN)
+        out = e.pub.advance(e.row())
+        self.assertEqual(out["state"], "failed")
+        self.assertEqual((e.meta.count("upload"), e.meta.count("container"), e.meta.count("publish")), (1, 1, 0))
+        self.assertEqual(e.meta.count("poll"), 5)            # bounded: it waits for the answer to settle, then declares the failure
+        self.assertEqual(e.sleeps, [60.0] * 4)
+        for part in ("ProcessingFailedError", "Request processing failed", "FINISHED", "1363008", "media_publish"):
+            self.assertIn(part, out["detail"])
+        notice = [o for o in e.store.pending_outbox() if o["kind"] == "notice"][-1]["text"]
+        self.assertIn("1363008", notice)
+
+    def test_the_diagnostic_detail_of_the_refusal_is_kept_in_the_ledger(self):
+        e = self.refused(phases=BROKEN)
+        e.pub.advance(e.row())
+        ev = e.events("upload_error")[0]
+        self.assertEqual(ev["kind"], "recoverable")
+        self.assertEqual((ev["meta"]["http"], ev["meta"]["type"], ev["meta"]["retriable"]), (400, "ProcessingFailedError", False))
+
+    def test_the_ledger_keeps_the_whole_answer_the_seconds_and_every_state_of_the_container(self):
+        answer = (400, {"debug_info": {"type": "ProcessingFailedError", "message": "m"}, "a_field_nobody_documents": f"x {TOKEN}"})
+        e = self.refused(answer=answer, phases=BROKEN, statuses=("IN_PROGRESS", "IN_PROGRESS", "FINISHED"))
+        real = e.meta._do
+
+        def slow(step, *a):
+            if step == "upload":
+                e.clock.now += 36.5
+            return real(step, *a)
+        e.meta._do = slow
+        e.pub.advance(e.row())
+        ev = e.events("upload_error")[0]
+        self.assertIn("a_field_nobody_documents", ev["meta"]["raw"])
+        self.assertEqual((ev["seconds"], ev["bytes"]), (36.5, 24000))
+        states = [x["raw"] for x in e.events("container_state")]
+        self.assertEqual(len(states), 2)                     # one line per change, not one per reading
+        self.assertIn("IN_PROGRESS", states[0])
+        self.assertIn("source_file_size", states[1])
+        self.assertNotIn(TOKEN, (e.dir / "ledger.jsonl").read_text())
+
+    def test_a_refusal_whose_bytes_did_arrive_is_published_once_without_a_second_upload(self):
+        e = self.refused(statuses=("IN_PROGRESS", "FINISHED"))
+        out = e.pub.advance(e.row())
+        self.assertEqual(out["state"], "published")
+        self.assertEqual((e.meta.count("upload"), e.meta.count("publish"), len(e.meta.media)), (1, 1, 1))
+
+    def test_a_refusal_followed_by_finished_without_proof_of_the_transfer_is_not_published(self):
+        for phases in ("absent", {"uploading_phase": {}}, {"uploading_phase": {"status": "in_progress"}}):
+            e = self.refused(phases=phases)
+            out = e.pub.advance(e.row())
+            self.assertEqual((out["state"], e.meta.count("publish")), ("failed", 0), phases)
+
+    def test_each_contradiction_blocks_even_an_upload_meta_confirmed(self):
+        size = len(b"VIDEO-" * 4000)
+        cases = [BROKEN, {"uploading_phase": {"status": "in_progress"}}, {"uploading_phase": {"status": "not_started"}},
+                 {"uploading_phase": {"status": "complete", "bytes_transferred": "0"}},
+                 {"uploading_phase": {"status": "complete"}, "publishing_phase": {"status": "error"}}, {"uploading_phase": {"status": "error"}}, {"uploading_phase": {"status": "complete", "bytes_transferred": size - 1}},
+                 {"uploading_phase": {"status": "complete", "bytes_transferred": 0}},
+                 {"uploading_phase": {"status": "complete"}, "processing_phase": {"status": "error"}},
+                 {"uploading_phase": {"status": "complete", "errors": [{"code": 1, "message": "x"}]}},
+                 {"uploading_phase": {"status": "complete"}, "processing_phase": {"status": "complete", "error": {"message": "x"}}}]
+        for phases in cases:
+            e = Env(self)
+            e.meta.phases = phases
+            e.approve()
+            out = e.pub.advance(e.row())
+            self.assertEqual((out["state"], e.meta.count("publish"), e.meta.count("upload")), ("failed", 0, 1), phases)
+
+    def test_a_confirmed_upload_needs_no_phase_detail(self):
+        e = Env(self)
+        e.meta.phases = "absent"
+        e.approve()
+        self.assertEqual(e.pub.advance(e.row())["state"], "published")
+
+    def test_a_contradiction_that_clears_inside_the_wait_is_published(self):
+        e = Env(self)
+        good = {"uploading_phase": {"status": "complete", "bytes_transferred": len(e.video.read_bytes())}}
+        e.meta.script["poll"] = [(200, {"status_code": "FINISHED", "video_status": BROKEN})]
+        e.meta.phases = good
+        e.approve()
+        self.assertEqual(e.pub.advance(e.row())["state"], "published")
+        self.assertEqual(e.meta.count("publish"), 1)
+
+    def test_a_refused_upload_that_never_settles_is_declared_failed_in_the_same_run(self):
+        for received in (True, False):      # False: Meta even says that nothing arrived; a refused file is still not sent again
+            e = self.refused(statuses=("IN_PROGRESS",), received=received)
+            out = e.pub.advance(e.row())
+            self.assertEqual(out["state"], "failed")
+            self.assertEqual((e.meta.count("upload"), e.meta.count("publish"), e.meta.count("poll")), (1, 0, 20))
+            self.assertIn("ProcessingFailedError", out["detail"])
+            self.assertTrue([o for o in e.store.pending_outbox() if "ProcessingFailedError" in o["text"]])
+
+    def test_a_refused_upload_that_settles_late_is_published(self):
+        e = self.refused(statuses=("IN_PROGRESS",) * 12 + ("FINISHED",))
+        self.assertEqual(e.pub.advance(e.row())["state"], "published")
+        self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 1))
+
+    def test_a_restart_while_waiting_reads_and_does_not_upload_again(self):
+        e = self.refused(statuses=("IN_PROGRESS", "FINISHED"))
+        row = e.row()
+        e.meta.crash = {("poll", "before")}
+        with self.assertRaises(Crash):
+            e.pub.advance(row)
+        e.meta.crash = set()
+        self.assertEqual(e.make_pub().advance(row)["state"], "published")
+        self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 1))
+
+    def test_a_restart_after_a_refusal_never_uploads_again_even_if_nothing_arrived(self):
+        e = self.refused(received=False)
+        row = e.row()
+        e.meta.crash = {("poll", "before")}
+        with self.assertRaises(Crash):
+            e.pub.advance(row)
+        e.meta.crash = set()
+        self.assertEqual(e.make_pub().advance(row)["state"], "failed")
+        self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 0))
+
+    def test_a_definitive_refusal_stops_at_once(self):
+        cases = [(400, {"debug_info": {"retriable": False, "type": "ProcessingFailedError",
+                                       "message": '{"success":false,"error":{"message":"unauthorized user request"}}'}}),
+                 (400, {"error": {"message": "Error validating access token", "code": 190, "type": "OAuthException"}}),
+                 (401, {}), (403, {"debug_info": {"type": "Forbidden", "message": "no"}})]
+        for answer in cases:
+            e = self.refused(answer=answer)
+            out = e.pub.advance(e.row())
+            self.assertEqual((out["state"], e.meta.count("poll"), e.meta.count("publish")), ("failed", 0, 0), answer)
+            self.assertEqual(e.events("upload_error")[0]["kind"], "definitive")
+
+    def test_answers_of_any_shape_are_read_without_crashing(self):
+        for answer in ((400, {}), (400, {"error": "plain text"}), (400, {"error": None}), (400, {"debug_info": "text"}),
+                       (200, {"success": False})):
+            e = self.refused(answer=answer, phases=BROKEN)
+            self.assertEqual(e.pub.advance(e.row())["state"], "failed", answer)
+            self.assertEqual(e.meta.count("publish"), 0)
+
+    def test_credentials_inside_the_diagnostic_are_redacted_and_it_is_bounded(self):
+        leak = f"bad header Authorization: OAuth {TOKEN} access_token=abc123 EAAGm0PX4ZCpsBAOZBQx7YzT9 {APP_SECRET} " + "x" * 5000
+        e = self.refused(answer=(400, {"debug_info": {"type": "ProcessingFailedError", "message": leak}}),
+                         phases={"uploading_phase": {"status": "error", "errors": [{"code": 1, "message": leak}]}})
+        out = e.pub.advance(e.row())
+        blob = (e.dir / "ledger.jsonl").read_text() + json.dumps(e.store.pending_outbox()) + json.dumps(out)
+        for secret in (TOKEN, APP_SECRET, "abc123", "EAAGm0PX4ZCpsBAOZBQx7YzT9"):
+            self.assertNotIn(secret, blob)
+        self.assertLess(len(out["detail"]), 2000)
+
+    def test_a_credential_at_the_cut_of_a_long_text_does_not_survive_in_part(self):
+        for pad in range(270, 300, 5):
+            leak = "x" * pad + " " + TOKEN
+            e = self.refused(answer=(400, {"debug_info": {"type": "ProcessingFailedError", "message": leak}}),
+                             phases={"uploading_phase": {"status": "error", "errors": [{"code": 1, "message": leak}]}})
+            out = e.pub.advance(e.row())
+            self.assertNotIn(TOKEN[:8], (e.dir / "ledger.jsonl").read_text() + json.dumps(out), pad)
+
+    def test_an_uncertain_upload_is_not_repeated_while_the_remote_state_cannot_be_read(self):
+        e = Env(self)
+        e.meta.script["upload"] = [(0, {"error": {"message": "network error: timed out"}})]
+        e.approve()
+        row = e.row()
+        self.assertEqual(e.pub.advance(row)["state"], "wait")
+        e.meta.script["poll"] = [(500, {"error": {"message": "down"}})]
+        self.assertEqual(e.make_pub().advance(row)["state"], "wait")
+        self.assertEqual(e.meta.count("upload"), 1)
+        self.assertEqual(e.make_pub().advance(row)["state"], "published")      # Meta says 0 bytes arrived: the one safe repetition
+        self.assertEqual((e.meta.count("upload"), e.meta.count("container"), e.meta.count("publish")), (2, 1, 1))
+
+    def test_an_uncertain_upload_that_did_arrive_is_not_repeated(self):
+        e = Env(self)
+        e.meta.script["upload"] = ["lose"]
+        e.approve()
+        row = e.row()
+        self.assertEqual(e.pub.advance(row)["state"], "wait")
+        self.assertEqual(e.make_pub().advance(row)["state"], "published")
+        self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 1))
+
+    def test_a_container_already_published_by_someone_else_gets_no_second_publish(self):
+        e = Env(self)
+        e.meta.status_after_upload = ["PUBLISHED"]
+        e.approve()
+        out = e.pub.advance(e.row())
+        self.assertEqual((out["state"], e.meta.count("publish")), ("needs_human", 0))
+
+    def test_the_approval_window_still_rules_while_waiting(self):
+        e = self.refused(statuses=("IN_PROGRESS", "FINISHED"))
+        e.pub.sleep = lambda s: setattr(e.clock, "now", SLOT + 3 * HOUR)
+        self.assertEqual(e.pub.advance(e.row())["state"], "lapsed")
+        self.assertEqual(e.meta.count("publish"), 0)
+
+    def test_a_coded_processing_error_is_reconciled_too(self):
+        e = self.refused(answer=(400, {"error": {"message": "File not found", "code": 1363008, "type": "OAuthException"}}))
+        self.assertEqual(e.pub.advance(e.row())["state"], "published")
+
+    def test_a_credential_in_a_field_of_an_unexpected_type_is_redacted_and_bounded(self):
+        long = "y" * 5000
+        for answer in ({"debug_info": [f"OAuth {TOKEN}", long]}, {"error": [f"x {APP_SECRET}", long]},
+                       {"debug_info": {"type": {"a": TOKEN}, "message": {"b": [APP_SECRET, long]}}},
+                       {"error": {"code": [TOKEN], "error_subcode": {"c": APP_SECRET}, "message": long}}):
+            e = self.refused(answer=(400, answer), phases=BROKEN)
+            out = e.pub.advance(e.row())
+            self.assertEqual(out["state"], "failed", answer)
+            line = json.dumps(e.events("upload_error"))
+            for secret in (TOKEN, APP_SECRET):
+                self.assertNotIn(secret, (e.dir / "ledger.jsonl").read_text() + json.dumps(out))
+            self.assertLess(len(line), 3000)
+
+    def test_a_token_that_is_not_ours_is_redacted_by_its_header(self):
+        e = self.refused(answer=(400, {"debug_info": {"message": "sent OAuth zz.other-credential and Bearer qq.other-credential"}}), phases=BROKEN)
+        e.pub.advance(e.row())
+        self.assertNotIn("other-credential", (e.dir / "ledger.jsonl").read_text())
+
+    def test_odd_answers_to_the_status_and_publish_calls_stop_cleanly(self):
+        for answer in ((200, ["x"]), (200, {"error": "text"}), (400, {"error": {"code": ["x"], "message": "m"}}), (500, "down")):
+            e = Env(self)
+            e.meta.script["poll"] = [answer]
+            e.approve()
+            self.assertIn(e.pub.advance(e.row())["state"], ("wait", "failed"), answer)
+            self.assertEqual(e.meta.count("publish"), 0)
+        e = Env(self)
+        e.meta.script["publish"] = [(200, ["x"])]       # an unreadable yes: it may have been published, so it is watched, not resent
+        e.approve()
+        self.assertEqual(e.pub.advance(e.row())["state"], "needs_human")
+        self.assertEqual(e.meta.count("publish"), 1)
+
+
+class HttpBodies(unittest.TestCase):
+    def answer(self, code, raw):
+        import urllib.error
+        opener = type("O", (), {"open": lambda self, req, timeout: (_ for _ in ()).throw(
+            urllib.error.HTTPError(req.full_url, code, "x", {}, io.BytesIO(raw)))})()
+        old, ip.ig._OPENER = ip.ig._OPENER, opener
+        try:
+            return ip._http("POST", "https://rupload.facebook.com/x", {}, {}, b"v")
+        finally:
+            ip.ig._OPENER = old
+
+    def test_a_body_that_is_not_json_is_kept(self):
+        status, body = self.answer(400, b"<html>Request Entity Too Large</html>")
+        self.assertEqual(status, 400)
+        self.assertIn("Request Entity Too Large", body["error"]["message"])
+
+    def test_a_json_body_that_is_not_an_object_is_kept(self):
+        self.assertIn("boom", self.answer(400, b'["boom"]')[1]["error"]["message"])
 
 
 class Failures(Base):
