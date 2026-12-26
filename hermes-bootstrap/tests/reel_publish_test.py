@@ -67,7 +67,6 @@ class FakeMeta:
         self.script = {}        # step -> list of one-shot answers: (status, body) or "lose" (do it, then lose the answer)
         self.statuses = ["FINISHED"]
         self.status_text = ""   # the `status` field: Meta puts the error code there
-        self.phases = None      # video_status of every poll, when Meta sends it
         self.shared = False
         self.config_issue = None
         self.caption_seen = None
@@ -129,6 +128,9 @@ class FakeMeta:
             return 200, {"id": cid}
         if step == "poll":
             cid = path
+            if "video_status" in params["fields"]:      # the real answer for a container made with video_url (2026-12-25)
+                return 400, {"error": {"message": "Invalid parameter", "code": 100, "type": "OAuthException", "error_subcode": 2207065,
+                                       "is_transient": False}}
             c = self.containers[cid]
             if c["published"]:
                 return 200, {"id": cid, "status_code": "PUBLISHED"}
@@ -136,8 +138,6 @@ class FakeMeta:
             script = self.statuses
             status = script[min(c["polls"] - 1, len(script) - 1)] if c["file"] else "ERROR"
             out = {"id": cid, "status_code": status, "status": self.status_text}
-            if self.phases:
-                out["video_status"] = self.phases
             return 200, out
         if step == "publish":
             cid = params.get("creation_id")
@@ -1162,10 +1162,6 @@ class Hardening(Base):
         self.assertEqual(e.meta.calls, [])
 
 
-# What the container answered on 2026-12-25 after the refused uploads (SHI-433).
-BROKEN = {"uploading_phase": {"status": "error", "bytes_transferred": 0, "source_file_size": 0,
-                              "errors": [{"code": 1363008, "message": "OIL Error[FILE_NOT_FOUND: 6]: File not found."}]},
-          "processing_phase": {"status": "error"}}
 ROW = dict(key=KEY, caption=CAPTION, id=1, title="t", series="s", duration_s=5.0)
 
 
@@ -1299,26 +1295,18 @@ class Hosting(Base):
 
 
 class ContainerStates(Base):
-    def advance(self, statuses=("FINISHED",), phases=None, text=""):
+    def advance(self, statuses=("FINISHED",), text=""):
         e = Env(self)
-        e.meta.statuses, e.meta.phases, e.meta.status_text = list(statuses), phases, text
+        e.meta.statuses, e.meta.status_text = list(statuses), text
         e.approve()
         return e, e.pub.advance(e.row())
 
-    def test_an_error_meta_reports_ends_at_once_whatever_the_status_code_says(self):
-        for status in ("IN_PROGRESS", "FINISHED"):
-            e, out = self.advance([status], BROKEN)
-            self.assertEqual((out["state"], e.meta.count("poll"), e.meta.count("publish"), e.sleeps), ("failed", 1, 0, []), status)
-            for part in ("1363008", "media_publish", "--key"):
-                self.assertIn(part, out["detail"])
-            self.assertTrue([o for o in e.store.pending_outbox() if "1363008" in o["text"]])
-
-    def test_the_bytes_of_a_download_are_not_a_condition(self):
-        """With video_url Meta does not promise a transfer count, only the status code and its errors."""
-        for phases in (None, {}, "odd", {"uploading_phase": {"status": "not_started", "bytes_transferred": 0}},
-                       {"uploading_phase": {"status": "complete"}, "processing_phase": {"status": "complete"}}):
-            e, out = self.advance(phases=phases)
-            self.assertEqual((out["state"], e.meta.count("publish")), ("published", 1), phases)
+    def test_the_error_meta_explains_ends_at_once_and_reaches_the_owner(self):
+        e, out = self.advance(["ERROR"], text="Error: Media upload has failed with error code 2207076")
+        self.assertEqual((out["state"], e.meta.count("poll"), e.meta.count("publish"), e.sleeps), ("failed", 1, 0, []))
+        for part in ("2207076", "media_publish", "--key"):
+            self.assertIn(part, out["detail"])
+        self.assertTrue([o for o in e.store.pending_outbox() if "2207076" in o["text"]])
 
     def test_a_long_processing_is_waited_for_in_later_runs_without_repeating_anything(self):
         e, out = self.advance(["IN_PROGRESS"] * 12 + ["FINISHED"])
@@ -1334,15 +1322,6 @@ class ContainerStates(Base):
             e.approve()
             self.assertEqual(e.pub.advance(e.row())["state"], "published", code)
             self.assertEqual((e.meta.count("container"), e.meta.count("publish"), e.meta.bucket), (2, 1, {}))
-
-    def test_a_try_again_code_counts_wherever_the_container_says_it(self):
-        for status in ("ERROR", "IN_PROGRESS"):
-            e = Env(self)
-            e.meta.script["poll"] = [(200, {"status_code": status, "video_status": {"processing_phase": {
-                "status": "error", "errors": [{"code": 2207053, "message": "unknown upload error"}]}}})]
-            e.approve()
-            self.assertEqual(e.pub.advance(e.row())["state"], "published", status)
-            self.assertEqual(e.meta.count("container"), 2)
 
     def test_a_refusal_meta_calls_transient_waits(self):
         for step in ("poll", "container"):
@@ -1440,13 +1419,11 @@ class ContainerStates(Base):
     def test_credentials_inside_the_diagnostic_are_redacted_and_it_is_bounded(self):
         for pad in (0, 270, 280, 290, 1480):
             leak = "x" * pad + f" {TOKEN} OAuth zz.other-credential access_token=abc123 EAAGm0PX4ZCpsBAOZBQx7YzT9 {APP_SECRET} " + "x" * 5000
-            for phases in ({"uploading_phase": {"status": "error", "errors": [{"code": 1, "message": leak}]}},
-                           {"uploading_phase": {"status": "error", "errors": [[leak], {"code": {"a": leak}}]}}):
-                e, out = self.advance(["ERROR"], phases, leak)
-                blob = (e.dir / "ledger.jsonl").read_text() + json.dumps(e.store.pending_outbox()) + json.dumps(out)
-                for secret in (TOKEN[:8], APP_SECRET, "abc123", "EAAGm0PX4ZCpsBAOZBQx7YzT9", "other-credential"):
-                    self.assertNotIn(secret, blob, pad)
-                self.assertLess(len(out["detail"]), 3000)
+            e, out = self.advance(["ERROR"], leak)
+            blob = (e.dir / "ledger.jsonl").read_text() + json.dumps(e.store.pending_outbox()) + json.dumps(out)
+            for secret in (TOKEN[:8], APP_SECRET, "abc123", "EAAGm0PX4ZCpsBAOZBQx7YzT9", "other-credential"):
+                self.assertNotIn(secret, blob, pad)
+            self.assertLess(len(out["detail"]), 3000)
 
     def test_odd_answers_to_the_status_and_publish_calls_stop_cleanly(self):
         for answer in ((200, ["x"]), (200, {"error": "text"}), (400, {"error": {"code": ["x"], "message": "m"}}), (500, "down")):

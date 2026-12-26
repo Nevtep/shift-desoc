@@ -337,10 +337,6 @@ def try_later(e):
     return classify(e) != "rejected" or getattr(e, "is_transient", False)
 
 
-def _dict(value):
-    return value if isinstance(value, dict) else {}
-
-
 def _int(value):
     try:
         return None if isinstance(value, bool) else int(value)
@@ -352,21 +348,6 @@ def _error_of(body):
     """The `error` of an answer as an object, whatever shape Meta gave it."""
     err = body.get("error")
     return err if isinstance(err, dict) else {} if err is None else {"message": err}
-
-
-def container_problems(container):
-    """The errors Meta lists in `video_status`. On 2026-12-25 it answered status_code FINISHED, and IN_PROGRESS for many
-    minutes, together with them (SHI-433), so they count whatever the status code says."""
-    video, out = _dict(container.get("video_status")), []
-    for name in ("uploading_phase", "processing_phase", "publishing_phase"):
-        phase = _dict(video.get(name))
-        if phase.get("status") == "error":
-            out.append(f"{name} error")
-        errors = phase.get("errors") or phase.get("error") or []
-        for err in errors if isinstance(errors, list) else [errors]:
-            err = err if isinstance(err, dict) else {"message": err}
-            out.append(f"{name}: {err.get('code', 'no code')} {err.get('message', '')}")
-    return out
 
 
 def try_again_code(text):
@@ -722,12 +703,13 @@ class Publisher:
         return self._graph("GET", cid, {"fields": "status_code"}).get("status_code")
 
     def _container(self, cid):
-        """The container with the error Meta explains in `status` and the phases of the video, not only its status code."""
-        return self._graph("GET", cid, {"fields": "status_code,status,video_status"})
+        """The container with the error Meta explains in `status`. Meta refuses `video_status` here (100/2207065): only the
+        containers of a direct upload have it."""
+        return self._graph("GET", cid, {"fields": "status_code,status"})
 
     def _describe(self, container):
-        parts = [f"the container ended as {container.get('status_code')}", str(container.get("status") or ""), *container_problems(container)]
-        return "; ".join(self._redact(p)[:DETAIL_CHARS] for p in parts[:6] if p)
+        parts = [f"the container ended as {container.get('status_code')}", str(container.get("status") or "")]
+        return "; ".join(self._redact(p)[:DETAIL_CHARS] for p in parts if p)
 
     def _read_container(self, row, ver, st):
         try:
@@ -750,9 +732,8 @@ class Publisher:
             if status == "PUBLISHED":     # this run never sent media_publish, so it must not send it now
                 self._terminal(row, ver, "needs_human", "the container is already PUBLISHED and this publisher did not send media_publish; "
                                                         "check Instagram by hand")
-            problems = container_problems(box)
-            if status in ("ERROR", "EXPIRED") or problems:
-                return self._retry_or_fail(row, ver, st, try_again_code([box.get("status"), *problems]), self._describe(box))
+            if status in ("ERROR", "EXPIRED"):
+                return self._retry_or_fail(row, ver, st, try_again_code(box.get("status")), self._describe(box))
             if status == "FINISHED":
                 self._log(row, ver, "finished")
                 st.finished = True

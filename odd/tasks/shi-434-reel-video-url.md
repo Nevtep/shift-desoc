@@ -15,8 +15,8 @@ Branch `imp/SHI-434/reel-video-url`, one PR against `main`. Runner: `python3 -m 
 
 - [x] T1 (S1, S2, S3, S4) publisher with `video_url`, inline
 - [x] T2 (S2) bucket, permission and setting as code, inline, not applied
-- [ ] T3 Linux run, audit, PR
-- [ ] T4 (S5) after the authorization: apply, prove the transfer with an unpublished container
+- [x] T3 Linux run, audit, PR
+- [x] T4 (S5) after the authorization: apply, prove the transfer with an unpublished container
 
 ## Log
 
@@ -31,5 +31,9 @@ Branch `imp/SHI-434/reel-video-url`, one PR against `main`. Runner: `python3 -m 
 - T3, audit of `fb19fcef` by an independent agent: mergeable, no blockers, six smaller findings. All fixed, six new tests failed before: missing AWS credentials no longer look like an outage; at most 5 files per approval; a try-again code counts wherever the container says it; a refusal Meta calls transient waits; the signed address is removed in any encoding; the object is deleted in every ending.
 - T3, Linux (Hermes image v2026.9.24, boto3 1.42.89, nothing skipped in the publisher tests): 14 related test files pass.
 - Checked on the server, read only: boto3 inside the container gets the role of the instance.
+- T4, 2026-12-25, owner: "te autorizo a todo, verifica que la url que vas a enviar en video url tenga acceso publico o que al menos meta la pueda acceder, crea el bucket permiso y parametro; tras mi merge actualizá Hermes y probá que el fix funcione, si se verifica retomá el proceso de publicacion". Stack created; the signed address downloads the identical file from outside AWS and answers 403 without the signature; Hermes deployed at `6b579bdf`.
+- T4, test with the real file and an unpublished container: `FINISHED` after 93 s. The transfer is solved.
+- T4, defect found by the test: the publisher asked for `video_status`, which Meta refuses for these containers, so it would have ended in `failed`. The fake now answers like Meta; the tests failed before the fix. The code that read `video_status` is deleted.
+- T4, the fixed store, container and wait steps ran on the server against Meta with the real file and a temporary ledger: `FINISHED` in 62 s, object deleted, no signed address in the ledger, nothing published.
 
 Risk: items 2 and 5 (IAM permission, new cloud resource, delivery path of the publisher), audited independently.
