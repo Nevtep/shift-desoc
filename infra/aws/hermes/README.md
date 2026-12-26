@@ -75,6 +75,14 @@ ends in `/opt/data/.env`. Every deploy writes it, so a value edited by hand on t
 last. To turn it off, load `false`: an empty value is not uploaded. Activation and rollback:
 `docs/instagram-reels-publishing.md`, Runbooks 5 and 6.
 
+`SHIFT_REEL_MEDIA_BUCKET` (`<region>/<bucket>`, not a secret) is written to SSM by
+`deploy-reel-media.sh`, not by `put-secrets.sh`: do not put it in `.env.hermes`. That script creates a
+separate stack, `shift-hermes-reel-media`: a private bucket from which Meta downloads each reel while it
+is published, and the permission of the host to put, get and delete objects under `reels/`. It does not
+touch the `shift-hermes` stack. Run it with `--dry-run` first, then `update.sh`. To undo it: delete that
+stack (the bucket must be empty) and remove the line from `/opt/data/.env`; the publisher then refuses
+to start and says why.
+
 `GEMINI_API_KEY`, `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE_ID`, `MYCELIA_REELS_TTS_PROVIDER` and
 `MYCELIA_TELEGRAM_TTS_PROVIDER` use the same path. The three `GEMINI_*` values end in the 0600
 `/opt/data/.env.gemini-tts`, which Hermes does not load; the selectors end in `/opt/data/.env`.

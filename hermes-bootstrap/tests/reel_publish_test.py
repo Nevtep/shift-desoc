@@ -1,4 +1,4 @@
-"""Tests for the reel publisher (SHI-373, T2 to T4 and T6). A stateful stand-in for Graph and rupload replaces Meta: no network, no real token.
+"""Tests for the reel publisher (SHI-373, T2 to T4 and T6). Stateful stand-ins replace Meta (Graph) and the private bucket: no network, no real token.
 
     python3 -m unittest hermes-bootstrap/tests/reel_publish_test.py
 """
@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import re
 import sqlite3
 import subprocess
 import tempfile
@@ -32,6 +33,7 @@ an = load("an", "shift-social-analytics.py")
 
 TOKEN = "EAAB-SECRET-TOKEN-1234567890"
 APP_SECRET = "APP-SECRET-SENTINEL"
+SESSION, SIGNATURE = "SESSIONTOKENSENTINEL", "5167a7ure5e771ne1"
 OWNER = 8333518753
 ACCOUNT = "178414"
 KEY = "reel:2026-12-28:instagram_reel:el-mundo-que-aceptamos"
@@ -56,15 +58,16 @@ class Clock:
 
 
 class FakeMeta:
-    """Graph plus rupload with state: containers, uploads, published media. `crash` and `script` inject faults."""
+    """Graph with state: containers, the bucket Meta downloads from, published media. `crash` and `script` inject faults."""
 
     def __init__(self, scopes=FIVE, username="shiftdesoc", quota=(2, 50)):
-        self.calls, self.containers, self.media = [], {}, []
+        self.calls, self.containers, self.media, self.bucket = [], {}, [], {}
         self.scopes, self.username, self.quota = scopes, username, quota
         self.crash = set()      # {(step, "before"|"after")}
         self.script = {}        # step -> list of one-shot answers: (status, body) or "lose" (do it, then lose the answer)
-        self.status_after_upload = ["FINISHED"]
-        self.phases = None      # overrides video_status of every poll; "absent" leaves it out, as an unexpected answer would
+        self.statuses = ["FINISHED"]
+        self.status_text = ""   # the `status` field: Meta puts the error code there
+        self.phases = None      # video_status of every poll, when Meta sends it
         self.shared = False
         self.config_issue = None
         self.caption_seen = None
@@ -73,8 +76,6 @@ class FakeMeta:
         return sum(1 for c in self.calls if c["step"] == step)
 
     def _step(self, method, host, path, params):
-        if method == "POST" and host == "rupload.facebook.com":
-            return "upload"
         if method == "POST" and path.endswith("/media_publish"):
             return "publish"
         if method == "POST" and path.endswith("/media"):
@@ -89,27 +90,30 @@ class FakeMeta:
             return "readback"
         return "other"
 
-    def __call__(self, method, url, params, headers, body=None):
+    def __call__(self, method, url, params, headers):
         rest = url.split("://", 1)[1]
         host, _, tail = rest.partition("/")
         version, _, path = tail.partition("/")
-        step = self._step(method, host, path if host != "rupload.facebook.com" else tail, params)
+        step = self._step(method, host, path, params)
         self.calls.append({"method": method, "host": host, "version": version, "path": path, "params": dict(params), "step": step,
-                           "headers": dict(headers), "body": body})
+                           "headers": dict(headers)})
+        return self.fault(step, lambda: self._do(step, method, host, path, params))
+
+    def fault(self, step, do):
         if (step, "before") in self.crash:
             raise Crash(step)
         queue = self.script.get(step)
         scripted = queue.pop(0) if queue else None
         if isinstance(scripted, tuple):
             return scripted
-        answer = self._do(step, method, host, path, params, body)
+        answer = do()
         if scripted == "lose":
             return 0, {"error": {"message": "network error: timed out"}}
         if (step, "after") in self.crash:
             raise Crash(step)
         return answer
 
-    def _do(self, step, method, host, path, params, body):
+    def _do(self, step, method, host, path, params):
         if path == "debug_token":
             return 200, {"data": {"app_id": "111", "type": "SYSTEM_USER", "application": "Mycelia for Shift", "is_valid": True,
                                   "expires_at": 0, "data_access_expires_at": 0, "scopes": list(self.scopes), "user_id": "999",
@@ -120,30 +124,25 @@ class FakeMeta:
             return 200, {"data": [{"quota_usage": self.quota[0], "config": {"quota_total": self.quota[1], "quota_duration": 86400}}]}
         if step == "container":
             cid = f"cont{len(self.containers) + 1}"
-            self.containers[cid] = {"params": dict(params), "uploaded": False, "polls": 0, "published": None}
-            uri = getattr(self, "upload_uri", None) or f"https://rupload.facebook.com/ig-api-upload/v27.0/{cid}"
-            return 200, {"id": cid, "uri": uri}
-        if step == "upload":
-            cid = path.rsplit("/", 1)[1]
-            self.containers[cid].update(uploaded=True, bytes=len(body))
-            return 200, {"success": True, "message": "Upload successful."}
+            name = str(params.get("video_url", "")).split("?")[0].rsplit("/", 1)[-1]      # Meta downloads it now
+            self.containers[cid] = {"params": dict(params), "file": self.bucket.get(name), "polls": 0, "published": None}
+            return 200, {"id": cid}
         if step == "poll":
             cid = path
             c = self.containers[cid]
             if c["published"]:
                 return 200, {"id": cid, "status_code": "PUBLISHED"}
             c["polls"] += 1
-            script = self.status_after_upload
-            out = {"id": cid, "status_code": script[min(c["polls"] - 1, len(script) - 1)] if c["uploaded"] else "IN_PROGRESS"}
-            phases = self.phases or ({"uploading_phase": {"status": "complete", "bytes_transferred": c["bytes"]}} if c["uploaded"]
-                                     else {"uploading_phase": {"status": "not_started", "bytes_transferred": 0}})
-            if "video_status" in str(params.get("fields", "")) and phases != "absent":
-                out["video_status"] = phases
+            script = self.statuses
+            status = script[min(c["polls"] - 1, len(script) - 1)] if c["file"] else "ERROR"
+            out = {"id": cid, "status_code": status, "status": self.status_text}
+            if self.phases:
+                out["video_status"] = self.phases
             return 200, out
         if step == "publish":
             cid = params.get("creation_id")
             c = self.containers.get(cid)
-            if c is None or c["published"] or not c["uploaded"]:
+            if c is None or c["published"] or not c["file"]:
                 return 400, {"error": {"message": "container not ready", "code": 9007}}
             mid = f"media{len(self.media) + 1}"
             c["published"] = mid
@@ -160,6 +159,31 @@ class FakeMeta:
         if step == "readback":
             return 200, next(m for m in self.media if m["id"] == path)
         return 404, {"error": {"message": f"no route {path}", "code": 100}}
+
+
+class FakeHost:
+    """The private bucket. Its faults use the same `crash` and `script` of FakeMeta, under the steps `host` and `delete`."""
+
+    def __init__(self, meta):
+        self.meta, self.signed, self.deleted, self.error = meta, [], [], None
+
+    def put(self, name, data, sha):
+        self.meta.calls.append({"step": "host", "method": "PUT", "host": "s3", "name": name, "sha": sha})
+        if self.error:
+            raise self.error
+
+        def do():
+            self.meta.bucket[name] = data
+        self.meta.fault("host", do)
+
+    def url(self, name):
+        u = f"https://b.s3.us-east-1.amazonaws.com/reels/{name}?X-Amz-Credential=ASIAEXAMPLEEXAMPLE12%2Fus&X-Amz-Security-Token={SESSION}&X-Amz-Signature={SIGNATURE}"
+        self.signed.append(u)
+        return u
+
+    def delete(self, name):
+        self.deleted.append(name)
+        self.meta.fault("delete", lambda: self.meta.bucket.pop(name, None))
 
 
 GOOD_FACTS = {"container": "mov,mp4,m4a,3gp,3g2,mj2", "video_codec": "h264", "audio_codec": "aac", "width": 1080, "height": 1920,
@@ -179,6 +203,7 @@ class Env:
         self.store = ra.Store(d / "approvals.db", d / "approval.key", approver_id=OWNER, clock=self.clock,
                               next_slot=lambda now: now + 3 * HOUR)
         self.meta = FakeMeta()
+        self.host = FakeHost(self.meta)
         self.sleeps = []
         self.facts = dict(GOOD_FACTS, **(facts or {}))
         self.analytics = d / "analytics.json"
@@ -186,7 +211,7 @@ class Env:
         self.pub = self.make_pub()
 
     def make_pub(self, meta=None):
-        return ip.Publisher(token=TOKEN, app_id="111", app_secret=APP_SECRET, transport=meta or self.meta, store=self.store,
+        return ip.Publisher(token=TOKEN, app_id="111", app_secret=APP_SECRET, transport=meta or self.meta, host=self.host, store=self.store,
                             ledger_path=self.dir / "ledger.jsonl", analytics_path=self.analytics, clock=self.clock,
                             sleep=self.sleeps.append, inspect=lambda path: dict(self.facts), enabled=self.enabled)
 
@@ -362,30 +387,26 @@ class Publish(Base):
         self.assertEqual(out["state"], "published")
         self.assertEqual(out["media_id"], "media1")
         steps = [c["step"] for c in e.meta.calls if c["step"] != "other"]
-        self.assertEqual(steps, ["quota", "container", "upload", "poll", "publish", "readback"])
+        self.assertEqual(steps, ["quota", "host", "container", "poll", "publish", "readback"])
         post = next(c for c in e.meta.calls if c["step"] == "container")
-        for k, v in {"media_type": "REELS", "upload_type": "resumable", "share_to_feed": False, "is_ai_generated": True,
+        for k, v in {"media_type": "REELS", "video_url": e.host.signed[0], "share_to_feed": False, "is_ai_generated": True,
                      "caption": CAPTION}.items():
             self.assertEqual(post["params"][k], v, k)
         self.assertEqual(post["version"], "v27.0")
         self.assertEqual(post["path"], f"{ACCOUNT}/media")
-        up = next(c for c in e.meta.calls if c["step"] == "upload")
-        self.assertEqual(up["host"], "rupload.facebook.com")
-        self.assertEqual(up["headers"]["Authorization"], f"OAuth {TOKEN}")
-        self.assertEqual(up["headers"]["offset"], "0")
-        self.assertEqual(up["headers"]["file_size"], str(e.video.stat().st_size))
-        self.assertIsInstance(up["body"], bytes)
-        self.assertEqual(up["body"], e.video.read_bytes())
+        self.assertNotIn("upload_type", post["params"])
+        self.assertEqual(e.meta.containers["cont1"]["file"], e.video.read_bytes())
+        self.assertEqual(next(c for c in e.meta.calls if c["step"] == "host")["sha"], ra.sha256_file(e.video))
         pub = next(c for c in e.meta.calls if c["step"] == "publish")
         self.assertEqual(pub["params"], {"creation_id": "cont1"})
         self.assertEqual(e.meta.count("publish"), 1)
 
-    def test_only_the_two_allowed_hosts_and_the_token_stays_in_headers(self):
+    def test_only_graph_is_called_and_the_token_stays_in_headers(self):
         e = self.e
         e.approve()
         e.pub.advance(e.row())
-        for c in e.meta.calls:
-            self.assertIn(c["host"], ("graph.facebook.com", "rupload.facebook.com"))
+        for c in (c for c in e.meta.calls if c["step"] != "host"):
+            self.assertEqual(c["host"], "graph.facebook.com")
             if c["path"] != "debug_token":   # the one documented call that takes the token as `input_token`
                 self.assertNotIn(TOKEN, json.dumps(c["params"]))
             self.assertNotIn(APP_SECRET, json.dumps(c["params"]))
@@ -396,7 +417,7 @@ class Publish(Base):
         e.approve()
         e.pub.advance(e.row())
         events = e.ledger()
-        for step in ("container", "upload", "publish"):
+        for step in ("host", "container", "publish"):
             idx = [i for i, ev in enumerate(events) if ev.get("step") == step]
             self.assertEqual([events[i]["ev"] for i in idx][:2], ["intent", "result"], step)
 
@@ -456,12 +477,12 @@ class Publish(Base):
 
     def test_polling_waits_between_checks_and_gives_up_after_a_few(self):
         e = self.e
-        e.meta.status_after_upload = ["IN_PROGRESS", "IN_PROGRESS", "FINISHED"]
+        e.meta.statuses = ["IN_PROGRESS", "IN_PROGRESS", "FINISHED"]
         e.approve()
         self.assertEqual(e.pub.advance(e.row())["state"], "published")
         self.assertEqual(e.sleeps, [60.0, 60.0])
         e2 = Env(self)
-        e2.meta.status_after_upload = ["IN_PROGRESS"]
+        e2.meta.statuses = ["IN_PROGRESS"]
         e2.approve()
         out = e2.pub.advance(e2.row())
         self.assertEqual(out["state"], "wait")
@@ -477,18 +498,15 @@ class Toctou(Base):
         req = e.approve()
         original = e.video.read_bytes()
         approved = ra.sha256_file(e.video)
-        meta = e.meta
+        put = e.host.put
 
-        def swapping(method, url, params, headers, body=None):
-            if "rupload" in url:
-                e.video.write_bytes(b"SWAPPED" * 4000)
-            return meta(method, url, params, headers, body)
-        out = e.make_pub(meta=swapping).advance(e.row())
-        up = next(c for c in meta.calls if c["step"] == "upload")
-        self.assertEqual(up["body"], original)
-        self.assertEqual(ra.sha256_text(original.decode()), ra.sha256_text(up["body"].decode()))
-        sent = [x for x in e.events("result", "upload")]
-        self.assertEqual(sent[0]["sent_sha"], approved)
+        def swapping(name, data, sha):
+            e.video.write_bytes(b"SWAPPED" * 4000)
+            put(name, data, sha)
+        e.host.put = swapping
+        out = e.pub.advance(e.row())
+        self.assertEqual(e.meta.containers["cont1"]["file"], original)
+        self.assertEqual(e.events("result", "host")[0]["sent_sha"], approved)
         self.assertEqual(out["state"], "published")
 
     def test_a_file_swapped_before_the_bytes_are_read_is_refused_and_nothing_is_sent(self):
@@ -499,7 +517,7 @@ class Toctou(Base):
         out = e.pub.advance(row)
         self.assertEqual(out["state"], "refused")
         self.assertEqual(e.meta.count("container"), 0)
-        self.assertEqual(e.meta.count("upload"), 0)
+        self.assertEqual(e.meta.count("host"), 0)
 
     def test_a_video_over_the_size_cap_is_refused_before_anything_is_sent(self):
         e = self.e
@@ -579,7 +597,7 @@ class Crashes(Base):
         return e, out
 
     def test_every_crash_point_ends_in_exactly_one_publication(self):
-        for step in ("quota", "container", "upload", "poll", "publish", "readback"):
+        for step in ("quota", "host", "container", "poll", "delete", "publish", "readback"):
             for when in ("before", "after"):
                 e, out = self.crash_then_resume(step, when)
                 if (step, when) == ("publish", "before"):
@@ -593,11 +611,10 @@ class Crashes(Base):
                 self.assertEqual(sum(1 for c in e.meta.containers.values() if c["published"]), 1, (step, when))
 
     def test_a_finished_container_is_never_created_again(self):
-        e, _ = self.crash_then_resume("upload", "before")
+        e, _ = self.crash_then_resume("poll", "before")
         self.assertEqual(e.meta.count("container"), 1)
         e, _ = self.crash_then_resume("poll", "after")
-        self.assertEqual(e.meta.count("container"), 1)
-        self.assertEqual(e.meta.count("upload"), 1)
+        self.assertEqual((e.meta.count("container"), e.meta.count("host")), (1, 1))
 
     def test_a_crash_after_the_publish_request_is_reconciled_from_the_container_not_retried(self):
         e, out = self.crash_then_resume("publish", "after")
@@ -659,7 +676,7 @@ class Crashes(Base):
         def sleep(n):
             slept.append(n)
             if len(slept) == 3 and not e.meta.media:   # Meta finishes the publication asynchronously
-                e.meta._do("publish", "POST", "graph.facebook.com", f"{ACCOUNT}/media_publish", {"creation_id": "cont1"}, None)
+                e.meta._do("publish", "POST", "graph.facebook.com", f"{ACCOUNT}/media_publish", {"creation_id": "cont1"})
         pub = e.make_pub()
         pub.sleep = sleep
         out = pub.advance(e.row())
@@ -837,7 +854,7 @@ class FlagOffReadback(Base):
         self.assertEqual(len(notes), 2)
         self.assertEqual(len(self.posts_sent(e)), before)
         self.assertEqual(e.meta.count("publish"), 1)
-        self.assertEqual(e.meta.count("upload"), 1)
+        self.assertEqual(e.meta.count("host"), 1)
 
     def test_with_the_flag_off_a_new_reel_still_sends_nothing(self):
         e = Env(self, enabled=False)
@@ -859,7 +876,7 @@ class FlagOffReadback(Base):
             ip.main(["advance"], environ=env, transport=e.meta, clock=e.clock)
         self.assertEqual(list(an.load_store(str(e.analytics))["posts"]), ["media1"])
         self.assertEqual(e.meta.count("publish"), 1)
-        self.assertEqual([c for c in e.meta.calls if c["method"] == "POST"].__len__(), 3)
+        self.assertEqual([c for c in e.meta.calls if c["method"] == "POST"].__len__(), 2)      # the container and the publication
 
 
 
@@ -869,13 +886,13 @@ class Revocation(Base):
     def hook(self, e, when, action):
         meta, done = e.meta, []
 
-        def transport(method, url, params, headers, body=None):
+        def transport(method, url, params, headers):
             step = meta._step(method, url.split("://", 1)[1].partition("/")[0],
                               url.split("://", 1)[1].partition("/")[2].partition("/")[2], params)
             if step == when and not done:
                 done.append(1)
                 action()
-            return meta(method, url, params, headers, body)
+            return meta(method, url, params, headers)
         return transport
 
     def supersede(self, e):
@@ -890,7 +907,7 @@ class Revocation(Base):
     def test_a_new_request_during_the_run_withdraws_the_approval_and_nothing_is_published(self):
         e = self.e
         e.approve()
-        out = e.make_pub(meta=self.hook(e, "upload", self.supersede(e))).advance(e.row())
+        out = e.make_pub(meta=self.hook(e, "container", self.supersede(e))).advance(e.row())
         self.assertIn(out["state"], ("refused", "lapsed"))
         self.assertEqual(e.meta.count("publish"), 0)
         self.assertEqual(len(e.meta.media), 0)
@@ -945,10 +962,10 @@ class Revocation(Base):
         seen = []
         real = e.meta.__call__
 
-        def transport(method, url, params, headers, body=None):
+        def transport(method, url, params, headers):
             if method == "POST" and url.endswith("/media"):
                 seen.append(e.store.latest(KEY)["status"])
-            return real(method, url, params, headers, body)
+            return real(method, url, params, headers)
         e.make_pub(meta=transport).advance(e.row())
         self.assertEqual(seen, ["consumed"])
 
@@ -1016,7 +1033,7 @@ class ConsumeWindow(Base):
             return ip.run_advance(e.store, e.make_pub())
 
     def test_a_crash_at_each_ledger_append_resumes_and_publishes_at_most_once(self):
-        for n in range(1, 18):
+        for n in range(1, 20):
             for when in ("before", "after"):
                 e = Env(self)
                 e.approve()
@@ -1135,14 +1152,6 @@ class LedgerTail(Base):
 
 
 class Hardening(Base):
-    def test_an_http_upload_address_is_refused_and_nothing_is_sent_to_it(self):
-        e = self.e
-        e.approve()
-        e.meta.upload_uri = "http://rupload.facebook.com/ig-api-upload/v27.0/cont1"
-        out = e.pub.advance(e.row())
-        self.assertEqual(e.meta.count("upload"), 0)
-        self.assertNotEqual(out["state"], "published")
-
     def test_the_publisher_refuses_a_video_outside_the_allowed_directories(self):
         e = self.e
         e.approve()
@@ -1153,239 +1162,291 @@ class Hardening(Base):
         self.assertEqual(e.meta.calls, [])
 
 
-# What rupload and the container answered on 2026-12-25 for the first supervised publication (SHI-433). The error body of the
-# upload was lost by the publisher of that day; the shape is the one Meta documents for this address.
-REFUSED = (400, {"debug_info": {"retriable": False, "type": "ProcessingFailedError", "message": "Request processing failed"}})
+# What the container answered on 2026-12-25 after the refused uploads (SHI-433).
 BROKEN = {"uploading_phase": {"status": "error", "bytes_transferred": 0, "source_file_size": 0,
                               "errors": [{"code": 1363008, "message": "OIL Error[FILE_NOT_FOUND: 6]: File not found."}]},
           "processing_phase": {"status": "error"}}
+ROW = dict(key=KEY, caption=CAPTION, id=1, title="t", series="s", duration_s=5.0)
 
 
-class UploadReconciliation(Base):
-    def refused(self, answer=REFUSED, phases=None, statuses=("FINISHED",), received=True):
-        """Meta refuses the upload; the container then answers `statuses` with `phases` (None: every byte arrived)."""
-        e = Env(self)
-        e.meta.status_after_upload = list(statuses)
-        e.meta.phases = phases
-        real = e.meta._do
-
-        def do(step, method, host, path, params, body):
-            out = real(step, method, host, path, params, body)
-            if step == "upload":
-                e.meta.containers[path.rsplit("/", 1)[1]]["uploaded"] = received
-                return answer
-            return out
-        e.meta._do = do
+class Hosting(Base):
+    def test_without_a_bucket_nothing_is_consumed_or_sent_and_the_owner_is_told_once(self):
+        e = self.e
+        e.host = None
         e.approve()
-        return e
+        for _ in range(3):
+            out = e.make_pub().advance(e.row())
+            self.assertEqual(out["state"], "refused")
+        self.assertIn("SHIFT_REEL_MEDIA_BUCKET", out["detail"])
+        self.assertEqual([c for c in e.meta.calls if c["method"] == "POST"], [])
+        self.assertIsNotNone(e.row())                                      # the approval still stands
+        self.assertEqual(len([o for o in e.store.pending_outbox() if o["kind"] == "notice"]), 1)
 
-    def test_the_real_failure_finished_with_zero_bytes_is_never_published(self):
-        e = self.refused(phases=BROKEN)
-        out = e.pub.advance(e.row())
-        self.assertEqual(out["state"], "failed")
-        self.assertEqual((e.meta.count("upload"), e.meta.count("container"), e.meta.count("publish")), (1, 1, 0))
-        self.assertEqual(e.meta.count("poll"), 5)            # bounded: it waits for the answer to settle, then declares the failure
-        self.assertEqual(e.sleeps, [60.0] * 4)
-        for part in ("ProcessingFailedError", "Request processing failed", "FINISHED", "1363008", "media_publish"):
-            self.assertIn(part, out["detail"])
-        notice = [o for o in e.store.pending_outbox() if o["kind"] == "notice"][-1]["text"]
-        self.assertIn("1363008", notice)
-
-    def test_the_diagnostic_detail_of_the_refusal_is_kept_in_the_ledger(self):
-        e = self.refused(phases=BROKEN)
-        e.pub.advance(e.row())
-        ev = e.events("upload_error")[0]
-        self.assertEqual(ev["kind"], "recoverable")
-        self.assertEqual((ev["meta"]["http"], ev["meta"]["type"], ev["meta"]["retriable"]), (400, "ProcessingFailedError", False))
-
-    def test_the_ledger_keeps_the_whole_answer_the_seconds_and_every_state_of_the_container(self):
-        answer = (400, {"debug_info": {"type": "ProcessingFailedError", "message": "m"}, "a_field_nobody_documents": f"x {TOKEN}"})
-        e = self.refused(answer=answer, phases=BROKEN, statuses=("IN_PROGRESS", "IN_PROGRESS", "FINISHED"))
-        real = e.meta._do
-
-        def slow(step, *a):
-            if step == "upload":
-                e.clock.now += 36.5
-            return real(step, *a)
-        e.meta._do = slow
-        e.pub.advance(e.row())
-        ev = e.events("upload_error")[0]
-        self.assertIn("a_field_nobody_documents", ev["meta"]["raw"])
-        self.assertEqual((ev["seconds"], ev["bytes"]), (36.5, 24000))
-        states = [x["raw"] for x in e.events("container_state")]
-        self.assertEqual(len(states), 2)                     # one line per change, not one per reading
-        self.assertIn("IN_PROGRESS", states[0])
-        self.assertIn("source_file_size", states[1])
-        self.assertNotIn(TOKEN, (e.dir / "ledger.jsonl").read_text())
-
-    def test_a_refusal_whose_bytes_did_arrive_is_published_once_without_a_second_upload(self):
-        e = self.refused(statuses=("IN_PROGRESS", "FINISHED"))
-        out = e.pub.advance(e.row())
-        self.assertEqual(out["state"], "published")
-        self.assertEqual((e.meta.count("upload"), e.meta.count("publish"), len(e.meta.media)), (1, 1, 1))
-
-    def test_a_refusal_followed_by_finished_without_proof_of_the_transfer_is_not_published(self):
-        for phases in ("absent", {"uploading_phase": {}}, {"uploading_phase": {"status": "in_progress"}}):
-            e = self.refused(phases=phases)
-            out = e.pub.advance(e.row())
-            self.assertEqual((out["state"], e.meta.count("publish")), ("failed", 0), phases)
-
-    def test_each_contradiction_blocks_even_an_upload_meta_confirmed(self):
-        size = len(b"VIDEO-" * 4000)
-        cases = [BROKEN, {"uploading_phase": {"status": "in_progress"}}, {"uploading_phase": {"status": "not_started"}},
-                 {"uploading_phase": {"status": "complete", "bytes_transferred": "0"}},
-                 {"uploading_phase": {"status": "complete"}, "publishing_phase": {"status": "error"}}, {"uploading_phase": {"status": "error"}}, {"uploading_phase": {"status": "complete", "bytes_transferred": size - 1}},
-                 {"uploading_phase": {"status": "complete", "bytes_transferred": 0}},
-                 {"uploading_phase": {"status": "complete"}, "processing_phase": {"status": "error"}},
-                 {"uploading_phase": {"status": "complete", "errors": [{"code": 1, "message": "x"}]}},
-                 {"uploading_phase": {"status": "complete"}, "processing_phase": {"status": "complete", "error": {"message": "x"}}}]
-        for phases in cases:
+    def test_the_file_leaves_the_bucket_when_meta_has_it_or_the_reel_failed(self):
+        for statuses, state in ((["IN_PROGRESS", "FINISHED"], "published"), (["ERROR"], "failed"), (["EXPIRED"], "failed")):
             e = Env(self)
-            e.meta.phases = phases
+            e.meta.statuses = statuses
             e.approve()
-            out = e.pub.advance(e.row())
-            self.assertEqual((out["state"], e.meta.count("publish"), e.meta.count("upload")), ("failed", 0, 1), phases)
+            self.assertEqual(e.pub.advance(e.row())["state"], state)
+            self.assertEqual((e.meta.bucket, len(e.host.deleted)), ({}, 1), state)
 
-    def test_a_confirmed_upload_needs_no_phase_detail(self):
-        e = Env(self)
-        e.meta.phases = "absent"
+    def test_the_file_stays_while_meta_may_still_be_downloading_and_goes_later(self):
+        e = self.e
+        e.meta.statuses = ["IN_PROGRESS"] * 5 + ["FINISHED"]
+        e.approve()
+        row = e.row()
+        self.assertEqual(e.pub.advance(row)["state"], "wait")
+        self.assertEqual(len(e.meta.bucket), 1)
+        self.assertEqual(e.make_pub().advance(row)["state"], "published")
+        self.assertEqual((e.meta.bucket, e.meta.count("host"), e.meta.count("container")), ({}, 1, 1))
+
+    def test_a_delete_that_fails_changes_nothing(self):
+        e = self.e
+        e.host.delete = lambda name: (_ for _ in ()).throw(ip.HostError("down", True))
         e.approve()
         self.assertEqual(e.pub.advance(e.row())["state"], "published")
 
-    def test_a_contradiction_that_clears_inside_the_wait_is_published(self):
+    def test_a_bucket_that_is_down_waits_and_one_that_refuses_tells_the_owner_once(self):
+        for transient, state in ((True, "wait"), (False, "needs_human")):
+            e = Env(self)
+            e.host.error = ip.HostError("the bucket said no", transient)
+            e.approve()
+            row = e.row()
+            for _ in range(2):
+                self.assertEqual(e.make_pub().advance(row)["state"], state)
+            self.assertEqual(e.meta.count("container"), 0)
+            self.assertEqual(len([o for o in e.store.pending_outbox() if o["kind"] == "notice"]), 0 if transient else 1)
+            e.host.error = None
+            self.assertEqual(e.make_pub().advance(row)["state"], "published")      # nothing was closed
+
+    def test_the_file_leaves_the_bucket_when_the_attempt_ends_in_any_other_way(self):
+        def refused(e):
+            e.meta.script["poll"] = [(400, {"error": {"message": "no", "code": 100}})]
+
+        def published(e):
+            e.meta.statuses = ["PUBLISHED"]
+
+        def lapsed(e):
+            e.meta.statuses = ["IN_PROGRESS"]
+        for setup, state in ((refused, "failed"), (published, "needs_human"), (lapsed, "lapsed")):
+            e = Env(self)
+            setup(e)
+            e.approve()
+            row = e.row()
+            out = e.pub.advance(row)
+            if state == "lapsed":
+                self.assertEqual((out["state"], len(e.meta.bucket)), ("wait", 1))
+                e.clock.now = SLOT + 5 * HOUR
+                out = e.make_pub().advance(row)
+            self.assertEqual((out["state"], e.meta.bucket), (state, {}))
+
+    def test_a_block_that_a_later_run_can_leave_keeps_the_file_meta_is_downloading(self):
+        e = self.e
+        e.meta.statuses = ["IN_PROGRESS"] * 5 + ["FINISHED"]
+        e.approve()
+        row = e.row()
+        e.pub.advance(row)
+        pub = e.make_pub()
+        pub._account_id = lambda: (_ for _ in ()).throw(ip.Stop("refused", "the token cannot be read now"))
+        self.assertEqual(pub.advance(row)["state"], "refused")
+        self.assertEqual(len(e.meta.bucket), 1)
+        self.assertEqual(e.make_pub().advance(row)["state"], "published")
+
+    def test_answers_that_never_say_yes_or_no_stop_after_five_files(self):
+        e = self.e
+        e.meta.script["container"] = [(500, {"error": {"message": "boom", "error_subcode": 2207003}})] * 30
+        e.approve()
+        row = e.row()
+        states = [e.make_pub().advance(row)["state"] for _ in range(8)]
+        self.assertEqual(states, ["wait"] * 5 + ["failed"] * 3)
+        self.assertEqual((e.meta.count("host"), e.meta.count("container"), e.meta.bucket), (5, 5, {}))
+        notice = [o for o in e.store.pending_outbox() if o["kind"] == "notice"]
+        self.assertEqual(len(notice), 1)
+        self.assertIn("boom", notice[0]["text"])
+
+    def test_every_name_in_the_bucket_is_new_and_says_nothing_about_the_reel(self):
+        names = set()
+        for _ in range(3):
+            e = Env(self)
+            e.approve()
+            e.pub.advance(e.row())
+            names.add(e.host.deleted[0])
+        self.assertEqual(len(names), 3)
+        for n in names:
+            self.assertRegex(n, r"^[0-9a-f]{32,}\.mp4$")
+
+    def test_a_signed_address_never_reaches_the_ledger_the_notices_or_the_output(self):
+        leak = lambda e: e.host.signed[-1]
+        for quote in (lambda u: u, lambda u: json.dumps(u.replace("&", "\\u0026")), lambda u: ip.urllib.parse.quote(u, safe=""),
+                      lambda u: ip.urllib.parse.quote(ip.urllib.parse.quote(u, safe=""), safe=""), lambda u: u.replace("=", "\\u003d"),
+                      lambda u: u.replace("=", "%3d").replace("X-Amz-", "x-amz-")):
+            for step, state in (("container", "failed"), ("poll", "failed"), ("publish", "failed")):
+                e = Env(self)
+                real = e.meta._do
+
+                def do(st, *a, e=e, step=step, quote=quote, real=real):
+                    if st == step:
+                        text = ("p" * 250) + quote(leak(e))
+                        return (200, {"status_code": "ERROR", "status": text}) if step == "poll" else (400, {"error": {"message": text, "code": 100}})
+                    return real(st, *a)
+                e.meta._do = do
+                e.approve()
+                out = e.pub.advance(e.row())
+                self.assertEqual(out["state"], state)
+                blob = (e.dir / "ledger.jsonl").read_text() + json.dumps(e.store.pending_outbox()) + json.dumps(out)
+                for secret in (SESSION, SIGNATURE, "ASIAEXAMPLE"):
+                    self.assertNotIn(secret, blob, step)
+
+
+class ContainerStates(Base):
+    def advance(self, statuses=("FINISHED",), phases=None, text=""):
         e = Env(self)
-        good = {"uploading_phase": {"status": "complete", "bytes_transferred": len(e.video.read_bytes())}}
-        e.meta.script["poll"] = [(200, {"status_code": "FINISHED", "video_status": BROKEN})]
-        e.meta.phases = good
+        e.meta.statuses, e.meta.phases, e.meta.status_text = list(statuses), phases, text
+        e.approve()
+        return e, e.pub.advance(e.row())
+
+    def test_an_error_meta_reports_ends_at_once_whatever_the_status_code_says(self):
+        for status in ("IN_PROGRESS", "FINISHED"):
+            e, out = self.advance([status], BROKEN)
+            self.assertEqual((out["state"], e.meta.count("poll"), e.meta.count("publish"), e.sleeps), ("failed", 1, 0, []), status)
+            for part in ("1363008", "media_publish", "--key"):
+                self.assertIn(part, out["detail"])
+            self.assertTrue([o for o in e.store.pending_outbox() if "1363008" in o["text"]])
+
+    def test_the_bytes_of_a_download_are_not_a_condition(self):
+        """With video_url Meta does not promise a transfer count, only the status code and its errors."""
+        for phases in (None, {}, "odd", {"uploading_phase": {"status": "not_started", "bytes_transferred": 0}},
+                       {"uploading_phase": {"status": "complete"}, "processing_phase": {"status": "complete"}}):
+            e, out = self.advance(phases=phases)
+            self.assertEqual((out["state"], e.meta.count("publish")), ("published", 1), phases)
+
+    def test_a_long_processing_is_waited_for_in_later_runs_without_repeating_anything(self):
+        e, out = self.advance(["IN_PROGRESS"] * 12 + ["FINISHED"])
+        row = dict(ROW, video_path=str(e.video))
+        states = [out["state"]] + [e.make_pub().advance(row)["state"] for _ in range(2)]
+        self.assertEqual(states, ["wait", "wait", "published"])
+        self.assertEqual((e.meta.count("host"), e.meta.count("container"), e.meta.count("publish")), (1, 1, 1))
+
+    def test_an_error_meta_says_to_try_again_gets_one_new_container(self):
+        for code in (2207001, 2207003, 2207032, 2207053):
+            e = Env(self)
+            e.meta.script["poll"] = [(200, {"status_code": "ERROR", "status": f"Error: failed with error code {code}"})]
+            e.approve()
+            self.assertEqual(e.pub.advance(e.row())["state"], "published", code)
+            self.assertEqual((e.meta.count("container"), e.meta.count("publish"), e.meta.bucket), (2, 1, {}))
+
+    def test_a_try_again_code_counts_wherever_the_container_says_it(self):
+        for status in ("ERROR", "IN_PROGRESS"):
+            e = Env(self)
+            e.meta.script["poll"] = [(200, {"status_code": status, "video_status": {"processing_phase": {
+                "status": "error", "errors": [{"code": 2207053, "message": "unknown upload error"}]}}})]
+            e.approve()
+            self.assertEqual(e.pub.advance(e.row())["state"], "published", status)
+            self.assertEqual(e.meta.count("container"), 2)
+
+    def test_a_refusal_meta_calls_transient_waits(self):
+        for step in ("poll", "container"):
+            e = Env(self)
+            e.meta.script[step] = [(400, {"error": {"message": "try later", "code": 1, "is_transient": True}})]
+            e.approve()
+            row = e.row()
+            self.assertEqual(e.pub.advance(row)["state"], "wait", step)
+            self.assertEqual(e.make_pub().advance(row)["state"], "published", step)
+            self.assertEqual(e.meta.count("publish"), 1)
+
+    def test_the_second_error_is_final_and_a_restart_does_not_give_a_third_container(self):
+        e = Env(self)
+        e.meta.statuses, e.meta.status_text = ["ERROR"], "Error: 2207053"
+        e.approve()
+        row = e.row()
+        pub, count = e.pub, [0]
+        real = pub.ledger.append
+
+        def dies(ev):
+            real(ev)
+            if ev["ev"] == "container_retry":
+                raise Crash()
+        pub.ledger.append = dies
+        with self.assertRaises(Crash):
+            pub.advance(row)
+        out = e.make_pub().advance(row)
+        self.assertEqual((out["state"], e.meta.count("container"), e.meta.count("publish")), ("failed", 2, 0))
+        self.assertIn("2207053", out["detail"])
+
+    def test_every_other_error_is_final_at_once(self):
+        for text in ("", "Error: 2207026", "Error: 2207052", "Error: something new"):
+            e, out = self.advance(["ERROR"], text=text)
+            self.assertEqual((out["state"], e.meta.count("container"), e.meta.count("poll")), ("failed", 1, 1), text)
+            self.assertIn(text, out["detail"])
+
+    def test_a_refusal_of_the_container_with_a_try_again_subcode_gets_one_new_container(self):
+        e = Env(self)
+        e.meta.script["container"] = [(400, {"error": {"message": "timeout", "code": -2, "error_subcode": 2207003}})]
         e.approve()
         self.assertEqual(e.pub.advance(e.row())["state"], "published")
-        self.assertEqual(e.meta.count("publish"), 1)
+        self.assertEqual((e.meta.count("container"), e.meta.bucket), (2, {}))
 
-    def test_a_refused_upload_that_never_settles_is_declared_failed_in_the_same_run(self):
-        for received in (True, False):      # False: Meta even says that nothing arrived; a refused file is still not sent again
-            e = self.refused(statuses=("IN_PROGRESS",), received=received)
-            out = e.pub.advance(e.row())
-            self.assertEqual(out["state"], "failed")
-            self.assertEqual((e.meta.count("upload"), e.meta.count("publish"), e.meta.count("poll")), (1, 0, 20))
-            self.assertIn("ProcessingFailedError", out["detail"])
-            self.assertTrue([o for o in e.store.pending_outbox() if "ProcessingFailedError" in o["text"]])
+    def test_each_different_answer_of_the_container_is_in_the_ledger_once(self):
+        e, _ = self.advance(["IN_PROGRESS", "IN_PROGRESS", "FINISHED"])
+        states = [x["raw"] for x in e.events("container_state")]
+        self.assertEqual(len(states), 2)
+        self.assertIn("IN_PROGRESS", states[0])
 
-    def test_a_refused_upload_that_settles_late_is_published(self):
-        e = self.refused(statuses=("IN_PROGRESS",) * 12 + ("FINISHED",))
-        self.assertEqual(e.pub.advance(e.row())["state"], "published")
-        self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 1))
+    def test_a_container_of_the_old_transfer_that_finished_keeps_its_id(self):
+        e = Env(self)
+        e.approve()
+        row = e.row()
+        e.meta.crash = {("publish", "before")}
+        with self.assertRaises(Crash):
+            e.pub.advance(row)
+        p = e.dir / "ledger.jsonl"
+        lines = [json.loads(x) for x in p.read_text().splitlines()]
+        for x in lines:
+            if x["ev"] == "result" and x.get("step") == "container":
+                x["uri"] = "https://rupload.facebook.com/ig-api-upload/v27.0/cont1"
+        p.write_text("".join(json.dumps(x) + "\n" for x in lines))
+        st = e.make_pub()._scan(lines[0]["key"], lines[0]["ver"])
+        self.assertEqual((st.cid, st.finished, st.attempts), ("cont1", True, 1))
 
-    def test_a_restart_while_waiting_reads_and_does_not_upload_again(self):
-        e = self.refused(statuses=("IN_PROGRESS", "FINISHED"))
+    def test_an_unfinished_container_of_the_old_transfer_is_dropped_not_waited_for(self):
+        e = Env(self)
+        e.approve()
         row = e.row()
         e.meta.crash = {("poll", "before")}
         with self.assertRaises(Crash):
             e.pub.advance(row)
         e.meta.crash = set()
+        p = e.dir / "ledger.jsonl"
+        lines = [json.loads(x) for x in p.read_text().splitlines()]
+        for x in lines:
+            if x["ev"] == "result" and x.get("step") == "container":
+                x["uri"] = "https://rupload.facebook.com/ig-api-upload/v27.0/cont1"
+        p.write_text("".join(json.dumps(x) + "\n" for x in lines))
         self.assertEqual(e.make_pub().advance(row)["state"], "published")
-        self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 1))
-
-    def test_a_restart_after_a_refusal_never_uploads_again_even_if_nothing_arrived(self):
-        e = self.refused(received=False)
-        row = e.row()
-        e.meta.crash = {("poll", "before")}
-        with self.assertRaises(Crash):
-            e.pub.advance(row)
-        e.meta.crash = set()
-        self.assertEqual(e.make_pub().advance(row)["state"], "failed")
-        self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 0))
-
-    def test_a_definitive_refusal_stops_at_once(self):
-        cases = [(400, {"debug_info": {"retriable": False, "type": "ProcessingFailedError",
-                                       "message": '{"success":false,"error":{"message":"unauthorized user request"}}'}}),
-                 (400, {"error": {"message": "Error validating access token", "code": 190, "type": "OAuthException"}}),
-                 (401, {}), (403, {"debug_info": {"type": "Forbidden", "message": "no"}})]
-        for answer in cases:
-            e = self.refused(answer=answer)
-            out = e.pub.advance(e.row())
-            self.assertEqual((out["state"], e.meta.count("poll"), e.meta.count("publish")), ("failed", 0, 0), answer)
-            self.assertEqual(e.events("upload_error")[0]["kind"], "definitive")
-
-    def test_answers_of_any_shape_are_read_without_crashing(self):
-        for answer in ((400, {}), (400, {"error": "plain text"}), (400, {"error": None}), (400, {"debug_info": "text"}),
-                       (200, {"success": False})):
-            e = self.refused(answer=answer, phases=BROKEN)
-            self.assertEqual(e.pub.advance(e.row())["state"], "failed", answer)
-            self.assertEqual(e.meta.count("publish"), 0)
-
-    def test_credentials_inside_the_diagnostic_are_redacted_and_it_is_bounded(self):
-        leak = f"bad header Authorization: OAuth {TOKEN} access_token=abc123 EAAGm0PX4ZCpsBAOZBQx7YzT9 {APP_SECRET} " + "x" * 5000
-        e = self.refused(answer=(400, {"debug_info": {"type": "ProcessingFailedError", "message": leak}}),
-                         phases={"uploading_phase": {"status": "error", "errors": [{"code": 1, "message": leak}]}})
-        out = e.pub.advance(e.row())
-        blob = (e.dir / "ledger.jsonl").read_text() + json.dumps(e.store.pending_outbox()) + json.dumps(out)
-        for secret in (TOKEN, APP_SECRET, "abc123", "EAAGm0PX4ZCpsBAOZBQx7YzT9"):
-            self.assertNotIn(secret, blob)
-        self.assertLess(len(out["detail"]), 2000)
-
-    def test_a_credential_at_the_cut_of_a_long_text_does_not_survive_in_part(self):
-        for pad in range(270, 300, 5):
-            leak = "x" * pad + " " + TOKEN
-            e = self.refused(answer=(400, {"debug_info": {"type": "ProcessingFailedError", "message": leak}}),
-                             phases={"uploading_phase": {"status": "error", "errors": [{"code": 1, "message": leak}]}})
-            out = e.pub.advance(e.row())
-            self.assertNotIn(TOKEN[:8], (e.dir / "ledger.jsonl").read_text() + json.dumps(out), pad)
-
-    def test_an_uncertain_upload_is_not_repeated_while_the_remote_state_cannot_be_read(self):
-        e = Env(self)
-        e.meta.script["upload"] = [(0, {"error": {"message": "network error: timed out"}})]
-        e.approve()
-        row = e.row()
-        self.assertEqual(e.pub.advance(row)["state"], "wait")
-        e.meta.script["poll"] = [(500, {"error": {"message": "down"}})]
-        self.assertEqual(e.make_pub().advance(row)["state"], "wait")
-        self.assertEqual(e.meta.count("upload"), 1)
-        self.assertEqual(e.make_pub().advance(row)["state"], "published")      # Meta says 0 bytes arrived: the one safe repetition
-        self.assertEqual((e.meta.count("upload"), e.meta.count("container"), e.meta.count("publish")), (2, 1, 1))
-
-    def test_an_uncertain_upload_that_did_arrive_is_not_repeated(self):
-        e = Env(self)
-        e.meta.script["upload"] = ["lose"]
-        e.approve()
-        row = e.row()
-        self.assertEqual(e.pub.advance(row)["state"], "wait")
-        self.assertEqual(e.make_pub().advance(row)["state"], "published")
-        self.assertEqual((e.meta.count("upload"), e.meta.count("publish")), (1, 1))
+        self.assertEqual((e.meta.count("container"), e.meta.count("publish")), (2, 1))
 
     def test_a_container_already_published_by_someone_else_gets_no_second_publish(self):
-        e = Env(self)
-        e.meta.status_after_upload = ["PUBLISHED"]
-        e.approve()
-        out = e.pub.advance(e.row())
+        e, out = self.advance(["PUBLISHED"])
         self.assertEqual((out["state"], e.meta.count("publish")), ("needs_human", 0))
 
     def test_the_approval_window_still_rules_while_waiting(self):
-        e = self.refused(statuses=("IN_PROGRESS", "FINISHED"))
+        e = Env(self)
+        e.meta.statuses = ["IN_PROGRESS", "FINISHED"]
+        e.approve()
         e.pub.sleep = lambda s: setattr(e.clock, "now", SLOT + 3 * HOUR)
         self.assertEqual(e.pub.advance(e.row())["state"], "lapsed")
         self.assertEqual(e.meta.count("publish"), 0)
 
-    def test_a_coded_processing_error_is_reconciled_too(self):
-        e = self.refused(answer=(400, {"error": {"message": "File not found", "code": 1363008, "type": "OAuthException"}}))
-        self.assertEqual(e.pub.advance(e.row())["state"], "published")
-
-    def test_a_credential_in_a_field_of_an_unexpected_type_is_redacted_and_bounded(self):
-        long = "y" * 5000
-        for answer in ({"debug_info": [f"OAuth {TOKEN}", long]}, {"error": [f"x {APP_SECRET}", long]},
-                       {"debug_info": {"type": {"a": TOKEN}, "message": {"b": [APP_SECRET, long]}}},
-                       {"error": {"code": [TOKEN], "error_subcode": {"c": APP_SECRET}, "message": long}}):
-            e = self.refused(answer=(400, answer), phases=BROKEN)
-            out = e.pub.advance(e.row())
-            self.assertEqual(out["state"], "failed", answer)
-            line = json.dumps(e.events("upload_error"))
-            for secret in (TOKEN, APP_SECRET):
-                self.assertNotIn(secret, (e.dir / "ledger.jsonl").read_text() + json.dumps(out))
-            self.assertLess(len(line), 3000)
-
-    def test_a_token_that_is_not_ours_is_redacted_by_its_header(self):
-        e = self.refused(answer=(400, {"debug_info": {"message": "sent OAuth zz.other-credential and Bearer qq.other-credential"}}), phases=BROKEN)
-        e.pub.advance(e.row())
-        self.assertNotIn("other-credential", (e.dir / "ledger.jsonl").read_text())
+    def test_credentials_inside_the_diagnostic_are_redacted_and_it_is_bounded(self):
+        for pad in (0, 270, 280, 290, 1480):
+            leak = "x" * pad + f" {TOKEN} OAuth zz.other-credential access_token=abc123 EAAGm0PX4ZCpsBAOZBQx7YzT9 {APP_SECRET} " + "x" * 5000
+            for phases in ({"uploading_phase": {"status": "error", "errors": [{"code": 1, "message": leak}]}},
+                           {"uploading_phase": {"status": "error", "errors": [[leak], {"code": {"a": leak}}]}}):
+                e, out = self.advance(["ERROR"], phases, leak)
+                blob = (e.dir / "ledger.jsonl").read_text() + json.dumps(e.store.pending_outbox()) + json.dumps(out)
+                for secret in (TOKEN[:8], APP_SECRET, "abc123", "EAAGm0PX4ZCpsBAOZBQx7YzT9", "other-credential"):
+                    self.assertNotIn(secret, blob, pad)
+                self.assertLess(len(out["detail"]), 3000)
 
     def test_odd_answers_to_the_status_and_publish_calls_stop_cleanly(self):
         for answer in ((200, ["x"]), (200, {"error": "text"}), (400, {"error": {"code": ["x"], "message": "m"}}), (500, "down")):
@@ -1401,6 +1462,87 @@ class UploadReconciliation(Base):
         self.assertEqual(e.meta.count("publish"), 1)
 
 
+class Bucket(unittest.TestCase):
+    """The real client against a stand-in of boto3."""
+
+    def host(self, fail=None):
+        self.calls = []
+        outer = self
+
+        class Client:
+            def __getattr__(self, name):
+                def call(*a, **kw):
+                    outer.calls.append((name, a, kw))
+                    if fail:
+                        raise fail
+                    return "https://signed" if name == "generate_presigned_url" else {}
+                return call
+        return ip.MediaHost("us-east-1", "shift-reels", client=Client())
+
+    def test_the_setting_names_region_and_bucket_and_anything_else_is_refused(self):
+        h = ip.MediaHost.from_setting("us-east-1/shift-reels")
+        self.assertEqual((h.region, h.bucket), ("us-east-1", "shift-reels"))
+        for empty in (None, "", "  "):
+            self.assertIsNone(ip.MediaHost.from_setting(empty))
+        for bad in ("shift-reels", "us-east-1/", "us-east-1/a/b", "https://x/y", "us-east-1/UPPER"):
+            with self.assertRaises(ValueError):
+                ip.MediaHost.from_setting(bad)
+
+    def test_the_object_is_checked_by_s3_against_the_approved_hash(self):
+        h = self.host()
+        sha = ip.hashlib.sha256(b"data").hexdigest()
+        h.put("n.mp4", b"data", sha)
+        name, _, kw = self.calls[0]
+        self.assertEqual((name, kw["Bucket"], kw["Key"], kw["Body"], kw["ContentType"]), ("put_object", "shift-reels", "reels/n.mp4", b"data", "video/mp4"))
+        self.assertEqual(ip.base64.b64decode(kw["ChecksumSHA256"]).hex(), sha)
+        self.assertNotIn("ACL", kw)
+
+    def test_the_address_is_read_only_and_short_lived(self):
+        h = self.host()
+        h.url("n.mp4")
+        _, a, kw = self.calls[0]
+        self.assertEqual((a[0], kw["Params"], kw["ExpiresIn"]), ("get_object", {"Bucket": "shift-reels", "Key": "reels/n.mp4"}, 3600))
+
+    def test_failures_are_told_apart_and_carry_no_detail_of_the_request(self):
+        class NoCredentialsError(Exception):
+            pass
+
+        class ClientError(Exception):
+            def __init__(self, status, code):
+                super().__init__(f"{code} {SESSION}")
+                self.response = {"Error": {"Code": code}, "ResponseMetadata": {"HTTPStatusCode": status}}
+        for err, transient in ((ClientError(403, "AccessDenied"), False), (ClientError(404, "NoSuchBucket"), False),
+                               (ClientError(503, "SlowDown"), True), (ConnectionError(SESSION), True),
+                               (TimeoutError(SESSION), True), (NoCredentialsError(SESSION), False), (ValueError(SESSION), False)):
+            with self.assertRaises(ip.HostError) as c:
+                self.host(err).put("n", b"d", ip.hashlib.sha256(b"d").hexdigest())
+            self.assertEqual(c.exception.transient, transient)
+            self.assertNotIn(SESSION, str(c.exception))
+
+    @unittest.skipUnless(importlib.util.find_spec("boto3"), "boto3 is not installed")
+    def test_the_real_network_errors_are_transient_and_missing_credentials_are_not(self):
+        from botocore import exceptions as b
+        url = {"endpoint_url": "https://x"}
+        for err, transient in ((b.EndpointConnectionError(**url), True), (b.ConnectTimeoutError(**url), True), (b.ReadTimeoutError(**url), True),
+                               (b.ConnectionClosedError(**url), True), (b.NoCredentialsError(), False)):
+            with self.assertRaises(ip.HostError) as c:
+                self.host(err).put("n", b"d", ip.hashlib.sha256(b"d").hexdigest())
+            self.assertEqual(c.exception.transient, transient, type(err).__name__)
+
+    @unittest.skipUnless(importlib.util.find_spec("boto3"), "boto3 is not installed")
+    def test_the_real_signature_is_for_the_regional_address_without_redirects(self):
+        old = {k: os.environ.get(k) for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")}
+        os.environ.update(AWS_ACCESS_KEY_ID="AKIAEXAMPLEEXAMPLE12", AWS_SECRET_ACCESS_KEY="x" * 40, AWS_SESSION_TOKEN=SESSION)
+        try:
+            u = ip.MediaHost("sa-east-1", "shift-reels").url("n.mp4")
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+        self.assertTrue(u.startswith("https://shift-reels.s3.sa-east-1.amazonaws.com/reels/n.mp4?"), u.split("?")[0])
+        self.assertIn("X-Amz-Algorithm=AWS4-HMAC-SHA256", u)
+        self.assertIn("X-Amz-Expires=3600", u)
+
+
 class HttpBodies(unittest.TestCase):
     def answer(self, code, raw):
         import urllib.error
@@ -1408,7 +1550,7 @@ class HttpBodies(unittest.TestCase):
             urllib.error.HTTPError(req.full_url, code, "x", {}, io.BytesIO(raw)))})()
         old, ip.ig._OPENER = ip.ig._OPENER, opener
         try:
-            return ip._http("POST", "https://rupload.facebook.com/x", {}, {}, b"v")
+            return ip._http("POST", "https://graph.facebook.com/x", {}, {})
         finally:
             ip.ig._OPENER = old
 
@@ -1425,7 +1567,7 @@ class Failures(Base):
     def test_container_error_and_expired_stop_and_report_without_publishing(self):
         for status in ("ERROR", "EXPIRED"):
             e = Env(self)
-            e.meta.status_after_upload = [status]
+            e.meta.statuses = [status]
             e.approve()
             out = e.pub.advance(e.row())
             self.assertEqual(out["state"], "failed", status)
@@ -1476,7 +1618,7 @@ class Failures(Base):
         e = Env(self)
         e.approve()
         row = e.row()
-        e.meta.crash = {("upload", "before")}
+        e.meta.crash = {("container", "before")}
         with self.assertRaises(Crash):
             e.make_pub().advance(row)
         e.meta.crash = set()
@@ -1521,7 +1663,7 @@ class Secrets(Base):
 class Adapter(unittest.TestCase):
     def test_the_read_adapter_still_cannot_write(self):
         src = (SCRIPTS / "shift-instagram-meta.py").read_text()
-        for word in ("media_publish", "upload_type", "rupload"):
+        for word in ("media_publish", "video_url"):
             self.assertNotIn(word, src)
 
     def test_the_publisher_keeps_its_own_graph_version(self):
