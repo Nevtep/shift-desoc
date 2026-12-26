@@ -9,11 +9,17 @@ Nothing is sent unless META_PUBLISH_ENABLED is exactly "true" (default: off). A 
 (shift-reel-approval.py) whose video and caption hashes still match the files, in the approved slot window, by a token that
 passes the whole `check` of the read adapter for @shiftdesoc plus the publish scope. Every external step writes its intent to
 an append-only ledger before it is sent and its result after, so a restart resumes from what is known and never publishes
-twice: `media_publish` is sent once, and only sent again when Meta itself says the container was not published.
+twice: `media_publish` is sent at most once.
+
+Meta downloads the video itself (`video_url`) from a private bucket, through an address signed for one object and one hour.
+Sending the bytes to Meta (rupload) processes the video inside that request, and Meta ended
+it after about 36 s three times out of three for a reel of 60 MB (SHI-434); here it downloads and processes on its own time and
+the container says when it is ready.
 
 The read adapter (shift-instagram-meta.py) stays read-only and on its own Graph version; this module owns the writes.
 """
 import argparse
+import base64
 import contextlib
 import fcntl
 import hashlib
@@ -21,6 +27,7 @@ import importlib.util
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -34,16 +41,16 @@ from types import SimpleNamespace
 HERE = Path(__file__).resolve().parent
 PUBLISH_VERSION = os.environ.get("META_PUBLISH_GRAPH_VERSION", "v27.0")
 GRAPH = "https://graph.facebook.com"
-UPLOAD_HOST = "rupload.facebook.com"
 PUBLISH_SCOPES = ("instagram_basic", "instagram_content_publish")
 READBACK_FIELDS = "id,permalink,media_product_type,timestamp,caption,is_shared_to_feed"
 POLLS, POLL_SECONDS = 5, 60.0
-REFUSED_POLLS = 20              # a refused upload gets one longer wait, in the same run, and then an answer
 UNKNOWN_WINDOW_S, UNKNOWN_STEP_S = 90, 10   # how long an unknown media_publish outcome is watched; it is never sent again
 DETAIL_CHARS = 300                # how much of each text of Meta is kept in a diagnosis
 RAW_CHARS = 1500                  # and how much of a whole answer, in the ledger only
 RATE_CODES = {4, 17, 32, 613}
-AUTH_CODES = {10, 102, 190, *range(200, 300)}      # credentials and permissions: waiting changes nothing
+# The errors Meta itself answers with "try again" or "generate a new container": the reel gets one new container, once.
+TRY_AGAIN_CODES = {2207001, 2207003, 2207032, 2207053}
+URL_SECONDS = 3600                # Meta downloads when the container is created
 DEFAULT_DIR = "/opt/data/instagram-publish"
 MAX_VIDEO_BYTES = 300 * 1024 * 1024
 READBACK_WINDOW_S = 48 * 3600   # how long the permalink readback of a published reel is retried before a human is asked
@@ -67,21 +74,18 @@ def enabled_from(environ):
 
 
 # -- the real transport ---------------------------------------------------------------------------------------------
-def _http(method, url, params, headers, body=None):
+def _http(method, url, params, headers):
     wire = {k: ("true" if v is True else "false" if v is False else str(v)) for k, v in params.items()}
     data, hdrs = None, dict(headers)
     if method == "GET":
         if wire:
             url = f"{url}?{urllib.parse.urlencode(wire)}"
-    elif body is not None:
-        data = bytes(body)
-        hdrs["Content-Type"] = "application/octet-stream"
     else:
         data = urllib.parse.urlencode(wire).encode()
         hdrs["Content-Type"] = "application/x-www-form-urlencoded"
     req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
     try:
-        with ig._OPENER.open(req, timeout=600 if body is not None else 60) as r:
+        with ig._OPENER.open(req, timeout=60) as r:
             try:
                 return r.status, json.loads(r.read().decode() or "{}")
             except ValueError:      # Meta may have acted: an answer that cannot be read is an unknown outcome, not a refusal
@@ -97,6 +101,62 @@ def _http(method, url, params, headers, body=None):
         return e.code, body
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         return 0, {"error": {"message": f"network error: {e}"}}
+
+
+# -- where Meta downloads the video from ------------------------------------------------------------------------------
+class HostError(Exception):
+    """The bucket did not take or give the file. `transient`: trying later may work; otherwise a person must look."""
+
+    def __init__(self, message, transient):
+        super().__init__(message)
+        self.transient = transient
+
+
+class MediaHost:
+    """A private S3 bucket (infra/aws/hermes/reel-media.yaml). The credentials are the role of the server: none is stored."""
+
+    def __init__(self, region, bucket, client=None):
+        self.region, self.bucket, self._client = region, bucket, client
+
+    @classmethod
+    def from_setting(cls, value):
+        """`<region>/<bucket>`, or None when it is not set."""
+        value = (value or "").strip()
+        if not value:
+            return None
+        m = re.fullmatch(r"([a-z]{2}(?:-[a-z]+)+-\d)/([a-z0-9][a-z0-9-]{1,61}[a-z0-9])", value)
+        if not m:
+            raise ValueError("SHIFT_REEL_MEDIA_BUCKET must be <region>/<bucket>")
+        return cls(*m.groups())
+
+    def _call(self, what, method, *args, **kw):
+        try:
+            if self._client is None:
+                import boto3      # only a publication needs it
+                from botocore.config import Config
+                # The regional address: the global one answers with a redirect in a new bucket.
+                self._client = boto3.client("s3", region_name=self.region, endpoint_url=f"https://s3.{self.region}.amazonaws.com",
+                                            config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}, connect_timeout=10,
+                                                          read_timeout=120, retries={"max_attempts": 3}))
+            return getattr(self._client, method)(*args, **kw)
+        except Exception as e:      # the text of the error may quote the request: only its code and type are kept
+            answer = getattr(e, "response", None) or {}
+            status = (answer.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+            code = (answer.get("Error") or {}).get("Code") or type(e).__name__
+            raise HostError(f"the media bucket could not {what} the video ({code})",
+                            not isinstance(e, ImportError) and (status is None or status >= 500 or status == 429)) from None
+
+    def put(self, name, data, sha):
+        """S3 itself compares what it received with the approved SHA-256."""
+        self._call("store", "put_object", Bucket=self.bucket, Key=f"reels/{name}", Body=data, ContentType="video/mp4",
+                   ChecksumSHA256=base64.b64encode(bytes.fromhex(sha)).decode())
+
+    def url(self, name):
+        return self._call("sign", "generate_presigned_url", "get_object", Params={"Bucket": self.bucket, "Key": f"reels/{name}"},
+                          ExpiresIn=URL_SECONDS)
+
+    def delete(self, name):
+        self._call("delete", "delete_object", Bucket=self.bucket, Key=f"reels/{name}")
 
 
 # -- inspecting the file ----------------------------------------------------------------------------------------------
@@ -266,25 +326,6 @@ def classify(e):
     return "rejected"
 
 
-class UploadError(MetaError):
-    """The upload was not confirmed. `meta` is what Meta said, redacted and bounded, for the ledger."""
-
-    def __init__(self, message, code, status, meta):
-        super().__init__(message, code, status)
-        self.meta = meta
-
-
-def classify_upload(e):
-    """transient and ratelimit as in `classify`; definitive (credentials or permission: waiting changes nothing); recoverable (Meta could not process the file or did not say why: its container says what really happened)."""
-    kind = classify(e)
-    if kind != "rejected":
-        return kind
-    text = f"{e.meta.get('type', '')} {e.meta.get('message', '')}".lower()
-    if e.status in (401, 403) or e.code in AUTH_CODES or "unauthori" in text or "access token" in text:
-        return "definitive"
-    return "recoverable"
-
-
 def _dict(value):
     return value if isinstance(value, dict) else {}
 
@@ -302,9 +343,9 @@ def _error_of(body):
     return err if isinstance(err, dict) else {} if err is None else {"message": err}
 
 
-def transfer_problems(container, size):
-    """Signs in `video_status` that the file did not arrive whole or was not processed. On 2026-12-25 Meta answered
-    status_code FINISHED together with all of them (SHI-433), so the status code alone never proves an upload."""
+def container_problems(container):
+    """The errors Meta lists in `video_status`. On 2026-12-25 it answered status_code FINISHED, and IN_PROGRESS for many
+    minutes, together with them (SHI-433), so they count whatever the status code says."""
     video, out = _dict(container.get("video_status")), []
     for name in ("uploading_phase", "processing_phase", "publishing_phase"):
         phase = _dict(video.get(name))
@@ -314,36 +355,20 @@ def transfer_problems(container, size):
         for err in errors if isinstance(errors, list) else [errors]:
             err = err if isinstance(err, dict) else {"message": err}
             out.append(f"{name}: {err.get('code', 'no code')} {err.get('message', '')}")
-    upload = _dict(video.get("uploading_phase"))
-    if container.get("status_code") != "IN_PROGRESS":
-        got = _int(upload.get("bytes_transferred"))
-        if got is not None and got != size:
-            out.append(f"{got} of {size} bytes transferred")
-        if upload.get("status") not in (None, "error", "complete", "completed"):
-            out.append(f"uploading_phase {upload['status']}")
     return out
 
 
-def transfer_proven(container, size):
-    """Positive proof, needed when the upload itself was not confirmed: Meta says it holds the complete file."""
-    phase = _dict(_dict(container.get("video_status")).get("uploading_phase"))
-    return not transfer_problems(container, size) and (phase.get("status") in ("complete", "completed")
-                                                       or _int(phase.get("bytes_transferred")) == size)
-
-
-def transfer_missing(container, size):
-    """Meta says, without any error, that the file is not complete there: the only state in which sending it again is safe."""
-    phase = _dict(_dict(container.get("video_status")).get("uploading_phase"))
-    got = _int(phase.get("bytes_transferred", 0))
-    return (container.get("status_code") == "IN_PROGRESS" and phase.get("status") in ("not_started", "in_progress")
-            and got is not None and got < size and not transfer_problems(container, size))
+def try_again_code(text):
+    """The first code in the text that Meta documents as worth a new container, or None."""
+    return next((int(x) for x in re.findall(r"\b2207\d{3}\b", str(text)) if int(x) in TRY_AGAIN_CODES), None)
 
 
 class Publisher:
     def __init__(self, token, app_id, app_secret, transport, store, ledger_path, analytics_path, clock=time.time, sleep=time.sleep,
-                 inspect=inspect_file, enabled=False):
+                 inspect=inspect_file, enabled=False, host=None):
         self._token, self._secret, self._transport = token, app_secret, transport
         self.app_id, self.store, self.clock, self.sleep, self.inspect, self.enabled = app_id, store, clock, sleep, inspect, bool(enabled)
+        self.host = host
         self.ledger, self.analytics_path = Ledger(ledger_path), str(analytics_path)
         self.reader = ig.Meta(token, app_id, app_secret, transport=lambda m, u, p, h: transport(m, u, p, h))
 
@@ -355,6 +380,7 @@ class Publisher:
                     text = text.replace(form, "[redacted]")
         text = re.sub(r"\b(OAuth|Bearer)\s+[^\s\"',\\]+", r"\1 [redacted]", text)
         text = re.sub(r"\b(?:EAA|IG)[A-Za-z0-9_-]{20,}", "[redacted]", text)
+        text = re.sub(r"X-Amz-[A-Za-z-]+(?:=|%3D)[^&\s\"'\\]+", "X-Amz-[redacted]", text)     # a signed address, whole or quoted
         return re.sub(r"((?:access|input)_token=)[^&\s\"']+", r"\1[redacted]", text)
 
     def _graph(self, method, path, params=None):
@@ -364,34 +390,10 @@ class Publisher:
             raise MetaError(f"HTTP {status} with an unexpected body", None, 0 if status == 200 else status)
         if status != 200 or "error" in body:
             err = _error_of(body)
-            raise MetaError(self._redact(str(err.get("message", f"HTTP {status}")))[:4 * DETAIL_CHARS], _int(err.get("code")), status)
+            error = MetaError(self._redact(str(err.get("message", f"HTTP {status}")))[:4 * DETAIL_CHARS], _int(err.get("code")), status)
+            error.subcode = _int(err.get("error_subcode"))
+            raise error
         return body
-
-    def _upload(self, uri, data):
-        """`data` is the exact byte string that was hashed and compared with the approval; the file is never read again."""
-        parsed = urllib.parse.urlparse(uri)
-        if parsed.scheme != "https":
-            raise MetaError("the upload address is not https; the token is not sent over plain http")
-        if parsed.hostname != UPLOAD_HOST:
-            raise MetaError("the upload address is not the Meta upload host")
-        headers = {"Authorization": f"OAuth {self._token}", "offset": "0", "file_size": str(len(data))}
-        status, body = self._transport("POST", uri, {}, headers, data)
-        if not isinstance(body, dict):
-            status, body = (0 if status == 200 else status), {"error": body}
-        if status != 200 or "error" in body or "debug_info" in body or body.get("success") is False:
-            raise self._upload_error(status, body)
-
-    def _upload_error(self, status, body):
-        """This address answers with `debug_info` (type, retriable, message), not with the `error` object of Graph; both are read."""
-        err, debug = _error_of(body), body.get("debug_info")
-        debug = debug if isinstance(debug, dict) else {"message": debug}
-        meta = {"http": status, "type": debug.get("type") or err.get("type"), "retriable": debug.get("retriable"), "code": err.get("code"),
-                "subcode": err.get("error_subcode"), "trace": err.get("fbtrace_id"), "message": debug.get("message") or err.get("message")}
-        # Redacted before it is cut: a cut in the middle of a credential would hide it from the patterns.
-        meta = {k: v if isinstance(v, (int, bool)) else self._redact(str(v))[:DETAIL_CHARS] for k, v in meta.items() if v is not None}
-        meta["raw"] = self._raw(body)
-        text = " ".join(str(x) for x in (f"HTTP {status}", meta.get("type"), meta.get("message")) if x)
-        return UploadError(text, _int(err.get("code")), status, meta)
 
     def _raw(self, body):
         return self._redact(json.dumps(body, ensure_ascii=False, default=str))[:RAW_CHARS]
@@ -434,7 +436,7 @@ class Publisher:
     def _scan(self, key, ver):
         events = [e for e in self.ledger.events() if e.get("key") == key]
         other = [e for e in events if e["ver"] != ver]
-        st = SimpleNamespace(cid=None, uri=None, upload_started=False, uploaded=False, finished=False, attempts=0, published=None, upload_refused=None,
+        st = SimpleNamespace(cid=None, hosted=None, retried=False, finished=False, attempts=0, published=None,
                              verified=None, registered=False, notified=False, pending=False, terminal=None, consumed=None, blocked=None,
                              other_published=any(e["ev"] == "published" for e in other),
                              other_open=False, content=False)
@@ -446,22 +448,19 @@ class Publisher:
             if e["ev"] == "published" or (e["ev"] == "terminal" and e.get("state") == "failed"):   # needs_human stays open
                 v["closed"] = True
         st.other_open = any(v["intent"] and not v["closed"] for v in opened.values())
+        old_transfer = False
         for e in (x for x in events if x["ver"] == ver):
             ev, step = e["ev"], e.get("step")
             if ev == "content":
                 st.content = True
             elif ev == "intent" and step == "container":
-                st.cid = st.uri = None
-                st.upload_started = st.uploaded = st.finished = False
-                st.upload_refused = None
+                st.cid, st.finished = None, False
             elif ev == "result" and step == "container":
-                st.cid, st.uri = e.get("id"), e.get("uri")
-            elif ev == "intent" and step == "upload":
-                st.upload_started = True
-            elif ev == "result" and step == "upload":
-                st.uploaded = True
-            elif ev == "upload_error" and e.get("kind") == "recoverable":
-                st.upload_refused = e.get("detail") or "refused"
+                st.cid, old_transfer = e.get("id"), bool(e.get("uri"))
+            elif ev == "result" and step == "host":
+                st.hosted = e.get("name")
+            elif ev == "container_retry":
+                st.cid, st.retried = None, True
             elif ev == "finished":
                 st.finished = True
             elif ev == "intent" and step == "publish":
@@ -484,6 +483,8 @@ class Publisher:
                 st.consumed = None
             elif ev == "blocked":
                 st.blocked = e
+        if old_transfer and not st.finished and not st.attempts:
+            st.cid = None      # an unfinished container of the old transfer (it had an upload address) never gets the file
         return st
 
     # -- the one entry point ----------------------------------------------------------------------------------------
@@ -547,6 +548,8 @@ class Publisher:
             return self._complete(row, ver, st)
         if not self.enabled:
             raise Stop("refused", "META_PUBLISH_ENABLED is not true; nothing was sent")
+        if self.host is None and not st.attempts and not st.finished:
+            self._blocked(row, ver, st, "refused", "SHIFT_REEL_MEDIA_BUCKET is not set: Meta has nowhere to download the video from")
         if st.attempts:    # media_publish was sent (or was about to be) and its outcome is not recorded: watch, never resend
             self._account = self._account_id()
             return self._decide_unknown(row, ver, st)
@@ -565,10 +568,11 @@ class Publisher:
             self._blocked(row, ver, st, "refused", s.detail)
         if not st.cid:
             self._quota_gate(row, ver, st)
-        if not st.cid:
-            self._create_container(row, ver, st)
-        if not st.finished:
-            self._upload_and_poll(row, ver, st, data, video_sha)
+        while not st.finished:
+            if not st.cid:
+                self._create_container(row, ver, st, data, video_sha)
+            if st.cid:
+                self._await_container(row, ver, st)
         return self._publish(row, ver, st)
 
     # -- the approval -----------------------------------------------------------------------------------------------
@@ -640,32 +644,67 @@ class Publisher:
         if usage >= total:
             self._blocked(row, ver, st, "needs_human", f"the publishing quota is used up ({usage} of {total} in 24 h)")
 
-    def _create_container(self, row, ver, st):
+    def _host_file(self, row, ver, st, data, video_sha):
+        """Store the approved bytes under a new random name and return the address Meta downloads them from."""
+        name, began = f"{secrets.token_hex(16)}.mp4", self.clock()
+        self._log(row, ver, "intent", step="host", name=name)
+        try:
+            self.host.put(name, data, video_sha)
+            url = self.host.url(name)
+        except HostError as e:
+            if e.transient:
+                raise Stop("wait", str(e))
+            self._blocked(row, ver, st, "needs_human", str(e))
+        self._log(row, ver, "result", step="host", name=name, sent_sha=video_sha, sent_bytes=len(data), seconds=round(self.clock() - began, 1))
+        st.hosted = name
+        return url
+
+    def _unhost(self, st):
+        """Best effort: the bucket deletes by itself, after a day, what is left."""
+        if st.hosted and self.host:
+            with contextlib.suppress(HostError):
+                self.host.delete(st.hosted)
+            st.hosted = None
+
+    def _retry_or_fail(self, row, ver, st, code, detail):
+        """After an error of the container: one new container when Meta says to try again, otherwise the end. Both are safe,
+        media_publish was not sent."""
+        self._unhost(st)
+        if code and not st.retried:
+            self._log(row, ver, "container_retry", code=code, detail=self._redact(detail))
+            st.cid, st.retried = None, True
+            return
+        self._terminal(row, ver, "failed", f"{detail}. media_publish was not sent and nothing was published. A new attempt needs a new "
+                                           "request with a different key (shift-reel-approval.py request --key <otra clave>)")
+
+    def _create_container(self, row, ver, st, data, video_sha):
+        url = self._host_file(row, ver, st, data, video_sha)
         self._log(row, ver, "intent", step="container")
-        params = {"media_type": "REELS", "upload_type": "resumable", "share_to_feed": False, "is_ai_generated": True,
-                  "caption": row["caption"]}
+        params = {"media_type": "REELS", "video_url": url, "share_to_feed": False, "is_ai_generated": True, "caption": row["caption"]}
         try:
             body = self._graph("POST", f"{self._account}/media", params)
         except MetaError as e:
-            kind = classify(e)
+            kind, subcode = classify(e), getattr(e, "subcode", None)
             if kind == "rejected":
-                self._terminal(row, ver, "failed", f"Meta refused the container: {e}")
+                return self._retry_or_fail(row, ver, st, subcode if subcode in TRY_AGAIN_CODES else None,
+                                           f"Meta refused the container: {e} (code {e.code}, subcode {subcode})")
+            self._unhost(st)      # whatever Meta did with it, this container is not used: the next run makes another
             raise Stop("wait", f"container not created ({kind}): {e}")
-        st.cid, st.uri = body.get("id"), body.get("uri")
-        if not st.cid or not st.uri:
-            self._terminal(row, ver, "failed", "Meta did not return a container id and an upload address")
-        self._log(row, ver, "result", step="container", id=st.cid, uri=st.uri)
+        if not body.get("id"):
+            self._retry_or_fail(row, ver, st, None, "Meta did not return a container id")
+        st.cid = body["id"]
+        self._log(row, ver, "result", step="container", id=st.cid)
 
     def _status(self, cid):
         return self._graph("GET", cid, {"fields": "status_code"}).get("status_code")
 
     def _container(self, cid):
-        """The container with the detail of the transfer, not only its status code."""
-        return self._graph("GET", cid, {"fields": "status_code,video_status"})
+        """The container with the error Meta explains in `status` and the phases of the video, not only its status code."""
+        return self._graph("GET", cid, {"fields": "status_code,status,video_status"})
 
-    def _describe(self, container, size):
-        parts = [f"container {container.get('status_code')}", *transfer_problems(container, size)]
-        return "; ".join(self._redact(p)[:DETAIL_CHARS] for p in parts[:6])
+    def _describe(self, container):
+        parts = [f"the container ended as {container.get('status_code')}", str(container.get("status") or ""), *container_problems(container)]
+        return "; ".join(self._redact(p)[:DETAIL_CHARS] for p in parts[:6] if p)
 
     def _read_container(self, row, ver, st):
         try:
@@ -675,37 +714,11 @@ class Publisher:
                 self._terminal(row, ver, "failed", f"Meta refused the status request: {e}")
             raise Stop("wait", f"container status unreadable: {e}")
 
-    def _send_file(self, row, ver, st, data):
-        """One upload. A definitive refusal ends the reel; a recoverable one is recorded and left to the container to settle."""
-        self._log(row, ver, "intent", step="upload")
-        st.upload_started = True
-        began = self.clock()
-        try:
-            self._upload(st.uri, data)
-        except MetaError as e:
-            meta = getattr(e, "meta", {})
-            kind = classify_upload(e) if meta else classify(e)
-            self._log(row, ver, "upload_error", kind=kind, detail=self._redact(str(e)), meta=meta,
-                      seconds=round(self.clock() - began, 1), bytes=len(data))
-            if kind == "definitive":
-                self._terminal(row, ver, "failed", f"Meta refused the upload: {e}")
-            if kind != "recoverable":
-                raise Stop("wait", f"upload not confirmed ({kind}): {e}")
-            st.upload_refused = str(e)
-            return
-        self._log(row, ver, "result", step="upload", sent_sha=hashlib.sha256(data).hexdigest(), sent_bytes=len(data))
-        st.uploaded = True
-
-    def _upload_and_poll(self, row, ver, st, data, video_sha):
-        """Leave the container finished, or stop. An upload with an uncertain outcome is never repeated before reading the
-        container, and is repeated only when Meta itself says the file is not there. A refused one is never repeated."""
-        size = len(data)
-        if not st.upload_started or (not st.uploaded and not st.upload_refused
-                                     and transfer_missing(self._read_container(row, ver, st), size)):
-            self._send_file(row, ver, st, data)
-        why = f"the upload was refused ({st.upload_refused}) and " if st.upload_refused else ""
-        polls, unproven, seen = REFUSED_POLLS if st.upload_refused else POLLS, 0, None
-        for i in range(polls):
+    def _await_container(self, row, ver, st):
+        """Leave the container finished, or without id (a new one is needed), or stop. Processing takes as long as it takes: after
+        POLLS readings the next run goes on reading. An error is never waited for."""
+        seen = None
+        for i in range(POLLS):
             box = self._read_container(row, ver, st)
             status = box.get("status_code")
             if self._raw(box) != seen:
@@ -714,22 +727,16 @@ class Publisher:
             if status == "PUBLISHED":     # this run never sent media_publish, so it must not send it now
                 self._terminal(row, ver, "needs_human", "the container is already PUBLISHED and this publisher did not send media_publish; "
                                                         "check Instagram by hand")
-            if status in ("ERROR", "EXPIRED"):
-                self._terminal(row, ver, "failed", f"{why}the container ended as {status}: {self._describe(box, size)}")
-            if status == "FINISHED" and (transfer_proven(box, size) or (st.uploaded and not transfer_problems(box, size))):
+            if status in ("ERROR", "EXPIRED") or container_problems(box):
+                return self._retry_or_fail(row, ver, st, try_again_code(box.get("status")) if status == "ERROR" else None, self._describe(box))
+            if status == "FINISHED":
                 self._log(row, ver, "finished")
                 st.finished = True
+                self._unhost(st)
                 return
-            unproven += status == "FINISHED"
-            if unproven == POLLS:
-                break
-            if i < polls - 1:
+            if i < POLLS - 1:
                 self.sleep(POLL_SECONDS)
-        if status == "FINISHED" or st.upload_refused:
-            self._terminal(row, ver, "failed", f"{why}Meta does not confirm that the file arrived: {self._describe(box, size)}. "
-                           "media_publish was not sent and nothing was published. A new attempt needs a new request with a different "
-                           "key (shift-reel-approval.py request --key <otra clave>)")
-        raise Stop("wait", "the container is still processing")
+        raise Stop("wait", "Meta is still processing the video")
 
     def _recent_match(self, row):
         body = self._graph("GET", f"{self._account}/media", {"fields": "id,permalink,media_product_type,timestamp,caption", "limit": 25})
@@ -927,8 +934,13 @@ def main(argv, environ=None, transport=_http, clock=time.time):
         return 2
     store = ra.Store(data / "approvals.db", data / "approval.key", approver_id=who.id, clock=clock,
                      allowed_dirs=ra.allowed_dirs_from(environ))
+    try:
+        host = MediaHost.from_setting(environ.get("SHIFT_REEL_MEDIA_BUCKET") or _env_value(environ, "SHIFT_REEL_MEDIA_BUCKET"))
+    except ValueError as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
     pub = Publisher(token, settings.get("META_APP_ID"), settings.get("META_APP_SECRET"), transport, store, data / "ledger.jsonl",
-                    environ.get("SHIFT_ANALYTICS_STORE", ig._analytics().DEFAULT_STORE), clock=clock, enabled=enabled_from(environ))
+                    environ.get("SHIFT_ANALYTICS_STORE", ig._analytics().DEFAULT_STORE), clock=clock, enabled=enabled_from(environ), host=host)
     if args.cmd == "check":
         report = ig.check(pub.reader, PUBLISH_SCOPES)
         print(json.dumps(report, indent=1, default=str))
