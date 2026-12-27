@@ -550,6 +550,14 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn("never", t.lower())
         self.assertIn("Guardar", t)
 
+    def test_the_skill_carries_the_research_quality_criteria(self):
+        t = (ROOT / "content-skills" / "shift-social-growth" / "SKILL.md").read_text()
+        for needle in ("## Research quality", "404", "official site", "last evidence", "confirmed", "uncertain",
+                       "inactive", "contact", "user community", "strategic ally", "technology ally",
+                       "research reference", "outreach", "indirect", "Related communities", "first learning",
+                       "no weekly quota"):
+            self.assertIn(needle, t, needle)
+
 
 if __name__ == "__main__":
     unittest.main()
