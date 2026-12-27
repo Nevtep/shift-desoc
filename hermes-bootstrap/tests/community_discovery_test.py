@@ -555,7 +555,8 @@ class SkillContractTest(unittest.TestCase):
         for needle in ("## Research quality", "404", "official site", "last evidence", "confirmed", "uncertain",
                        "inactive", "contact", "user community", "strategic ally", "technology ally",
                        "research reference", "outreach", "indirect", "Related communities", "first learning",
-                       "no weekly quota"):
+                       "no weekly quota", "What we can learn from this community", "verified fact", "hypothesis",
+                       "institutional activity", "technological activity", "historical background", "open questions"):
             self.assertIn(needle, t, needle)
 
 
