@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {ShiftAccessManager} from "contracts/core/ShiftAccessManager.sol";
 import {Test} from "forge-std/Test.sol";
 import {CommunityRegistry} from "contracts/modules/CommunityRegistry.sol";
 import {ParamController} from "contracts/modules/ParamController.sol";
@@ -10,7 +11,6 @@ import {Errors} from "contracts/libs/Errors.sol";
 contract CommunityRegistryGuardsTest is Test {
     CommunityRegistry internal registry;
     uint256 internal communityId;
-    address internal user = makeAddr("user");
 
     event ModuleAddressUpdated(
         uint256 indexed communityId, bytes32 indexed moduleKey, address oldAddress, address newAddress
@@ -20,7 +20,7 @@ contract CommunityRegistryGuardsTest is Test {
         ParamController params = new ParamController(address(this));
         registry = new CommunityRegistry(address(params));
         params.setCommunityRegistry(address(registry));
-        communityId = registry.registerCommunity("c", "d", "ipfs://x", 0);
+        communityId = registry.registerCommunity("c", "d", "ipfs://x", 0, address(new ShiftAccessManager(address(this))));
     }
 
     function testAnExtensionModuleNeedsAKey() public {
@@ -37,20 +37,5 @@ contract CommunityRegistryGuardsTest is Test {
         registry.setModuleAddresses(communityId, modules);
 
         assertEq(registry.getTimelock(communityId), address(this));
-    }
-
-    function testRevokingACuratorRemovesTheRole() public {
-        bytes32 curator = registry.CURATOR_ROLE();
-        registry.grantCommunityRole(communityId, user, curator);
-        assertTrue(registry.hasRole(communityId, user, curator));
-
-        registry.revokeCommunityRole(communityId, user, curator);
-        assertFalse(registry.hasRole(communityId, user, curator));
-        assertFalse(registry.curators(communityId, user));
-    }
-
-    function testUnknownRolesCannotBeRevoked() public {
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid role"));
-        registry.revokeCommunityRole(communityId, user, keccak256("UNKNOWN_ROLE"));
     }
 }

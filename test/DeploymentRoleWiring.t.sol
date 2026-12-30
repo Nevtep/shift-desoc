@@ -86,8 +86,8 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         paramController = new ParamController(governance);
         communityRegistry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(communityRegistry));
-        communityId = communityRegistry.registerCommunity("Comm", "Desc", "", 0);
-        communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "", 0);
+        communityId = communityRegistry.registerCommunity("Comm", "Desc", "", 0, address(accessManager));
+        communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "", 0, address(new AccessManager(governance)));
 
         valuableActionRegistry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), governance, communityId);
         sbt = new ValuableActionSBT(address(accessManager), communityId);
@@ -290,7 +290,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         marketplace.purchase(offerId, stay, type(uint256).max);
     }
 
-    function testParamControllerTimelockWiringIsEnforced() public {
+    function testParamControllerAcceptsOnlyTheCommunityAdmin() public {
         assertEq(communityRegistry.getTimelock(communityId), governance);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, seller));

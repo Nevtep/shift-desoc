@@ -60,8 +60,8 @@ contract VerifierManagerTest is JuryDraws {
         paramController = new ParamController(governance);
         vm.prank(governance);
         paramController.setCommunityRegistry(address(registry));
-        registry.setTimelock(COMMUNITY_ID_1, governance);
-        registry.setTimelock(COMMUNITY_ID_2, governance);
+        registry.setAdmin(COMMUNITY_ID_1, governance, true);
+        registry.setAdmin(COMMUNITY_ID_2, governance, true);
         verifierManager = new VerifierManager(
             address(accessManager),
             address(verifierElection),

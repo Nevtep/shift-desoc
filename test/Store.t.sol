@@ -369,7 +369,7 @@ contract StoreTest is StoreFixture {
     }
 }
 
-/// @dev Just enough registry for the ParamController bootstrap path (no timelock yet)
+/// @dev Just enough registry for the ParamController: one admin
 contract AdminRegistryStub {
     address internal immutable admin;
 
@@ -377,11 +377,7 @@ contract AdminRegistryStub {
         admin = _admin;
     }
 
-    function getTimelock(uint256) external pure returns (address) {
-        return address(0);
-    }
-
-    function communityAdmins(uint256, address account) external view returns (bool) {
-        return account == admin;
+    function hasCommunityRole(uint256, uint64 roleId, address account) external view returns (bool) {
+        return roleId == 0 && account == admin;
     }
 }

@@ -50,7 +50,7 @@ contract PositionSanctionsTest is Test {
         usdc = new MockERC20Dec(6);
         am = new AccessManager(address(this));
         MockCommunityRegistry registry = new MockCommunityRegistry();
-        registry.setTimelock(COMMUNITY_ID, address(this));
+        registry.setAdmin(COMMUNITY_ID, address(this), true);
         params = new ParamController(address(this));
         params.setCommunityRegistry(address(registry));
         params.setRevenuePolicy(COMMUNITY_ID, 5000, 10_000); // no cohorts: every sale to positions

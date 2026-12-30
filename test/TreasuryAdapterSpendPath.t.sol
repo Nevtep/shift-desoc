@@ -20,16 +20,17 @@ interface IRouterWithdrawLike {
 contract TreasuryAdapterSpendPathTest is Test {
     TreasuryAdapter adapter;
     CommunityRegistry registry;
+    AccessManager manager;
     uint256 id;
     address vault = address(0x5AFE);
     address asset = address(0xC0113);
     address router = address(0xA0075);
 
     function setUp() public {
-        AccessManager manager = new AccessManager(address(this));
+        manager = new AccessManager(address(this));
         ParamController pc = new ParamController(address(this));
         registry = new CommunityRegistry(address(pc));
-        id = registry.registerCommunity("c", "d", "ipfs://x", 0);
+        id = registry.registerCommunity("c", "d", "ipfs://x", 0, address(manager));
         registry.setModuleAddress(id, keccak256("treasuryVault"), vault);
         adapter = new TreasuryAdapter(address(manager), address(registry), id);
         adapter.setTokenAllowed(asset, true);
@@ -39,7 +40,7 @@ contract TreasuryAdapterSpendPathTest is Test {
 
     /// @dev The registry no longer accepts clearing a module, so "not set" is a community that never registered it.
     function _unconfiguredAdapter() internal returns (TreasuryAdapter a) {
-        uint256 id2 = registry.registerCommunity("c2", "d", "ipfs://y", 0);
+        uint256 id2 = registry.registerCommunity("c2", "d", "ipfs://y", 0, address(new AccessManager(address(this))));
         a = new TreasuryAdapter(address(new AccessManager(address(this))), address(registry), id2);
         a.setTokenAllowed(asset, true);
         a.setCallAllowed(router, IRouterWithdrawLike.withdrawTreasury.selector, true);

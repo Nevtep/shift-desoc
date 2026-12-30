@@ -91,7 +91,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-**Access Control**: All privileged operations use OpenZeppelin `AccessManaged` bound to a shared `AccessManager`. A canonical `Roles` library defines 21 system-level uint64 role IDs plus 3 community-scoped bytes32 roles (governance, moderator, curator).
+**Access Control**: All privileged operations use OpenZeppelin `AccessManaged` bound to the `AccessManager` of the community. The contracts that communities share (`CommunityRegistry`, `ParamController`) and `RequestHub` ask that same AccessManager for the role of the caller. The `Roles` library defines the role ids.
 
 ---
 
@@ -134,8 +134,8 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **Community Registration** | Any address can create a new community with name, description, metadata URI, and optional parent community. |
 | **Hierarchical Communities** | A community can name a parent community; the parent's admin can approve the link. |
 | **Module Registry** | Each community records the address of each of its modules under a fixed key. Other modules register as extensions under their own key. |
-| **Role Management** | Community-scoped roles: Governance, Moderator, Curator — granted and revoked per-community. |
-| **Admin System** | Community creators become admins; admin privileges required for module address updates. |
+| **Role Management** | Each community has its own AccessManager, and all its roles live there, including Moderator (25). |
+| **Admin System** | The admin of a community is whoever holds `ADMIN_ROLE` in its AccessManager: a wallet or the timelock. |
 | **Bulk Module Setup** | `setModuleAddresses()` allows configuring all the fixed module addresses in a single transaction. |
 | **Default Parameters** | `initializeDefaultParameters()` seeds governance, economic, and verifier parameters via ParamController. |
 
@@ -568,9 +568,8 @@ Investor cohorts are revenue-based financing: each cohort buys a fixed share of 
 
 ### Access Control
 
-- **AccessManager**: All privileged operations use OpenZeppelin `AccessManaged`. A single `AccessManager` instance governs the entire system.
+- **AccessManager**: All privileged operations use OpenZeppelin `AccessManaged`. Each community has its own `AccessManager`; there is no global one.
 - **21 System Roles**: Defined in `Roles.sol` (uint64), covering revenue routing, investment recording, SBT management, token minting, commerce, housing, sanctions, the treasury guardian, juries, and verifier management.
-- **3 Community Roles**: Governance, Moderator, Curator (bytes32), managed per-community in `CommunityRegistry`.
 - **Bootstrap Path**: Bootstrap writes are limited to deploy steps and must end with AccessManager admin handoff to timelock.
 
 ### Error Handling

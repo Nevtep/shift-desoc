@@ -87,7 +87,7 @@ abstract contract GuardBase is Test {
         pc = new ParamController(address(this));
         registry = new CommunityRegistry(address(pc));
         pc.setCommunityRegistry(address(registry));
-        communityId = registry.registerCommunity("c", "d", "ipfs://x", 0);
+        communityId = registry.registerCommunity("c", "d", "ipfs://x", 0, address(manager));
 
         if (timelock.code.length == 0) vm.etch(timelock, hex"00"); // the registry only accepts deployed modules; the Timelock is a contract in production
         address[] memory owners = _owners();
@@ -105,6 +105,7 @@ abstract contract GuardBase is Test {
         adapter.setTokenAllowed(address(token), true);
         adapter.setDestinationAllowed(dest, true);
 
+        manager.grantRole(manager.ADMIN_ROLE(), timelock, 0); // it writes the parameters of the community
         // role wiring (what the deploy flow does): guardian role may call pause only
         manager.grantRole(Roles.TREASURY_GUARDIAN_ROLE, guardian, 0);
     }

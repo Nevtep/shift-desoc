@@ -4,7 +4,7 @@
 
 `ParamController` es el **almacén de parámetros por comunidad** compartido por todas las comunidades de Shift. Guarda parámetros tipados indexados por `communityId` (más un calendario de comisiones) para que otros módulos lean valores de política sin redesplegar. Es infraestructura de política compartida entre varias comunidades: los módulos deben leer su política desde aquí en lugar de mantener una configuración paralela propia.
 
-**No** ejecuta la gobernanza. No tiene flujo de propuesta/ejecución, ni cola de actualizaciones pendientes, ni reinicio de emergencia: el acceso de escritura es el timelock de la comunidad (o, solo durante el bootstrap, la autoridad de despliegue) y nada más.
+**No** ejecuta la gobernanza. No tiene flujo de propuesta/ejecución, ni cola de actualizaciones pendientes, ni reinicio de emergencia: escribir exige `ADMIN_ROLE` en el AccessManager propio de la comunidad y nada más.
 
 ## 🏗️ Arquitectura Central
 
@@ -19,7 +19,7 @@ mapping(uint256 => FeePeriod[]) internal _periods;                           // 
 struct FeePeriod { uint64 start; uint64 end; uint32 bps; }
 
 ICommunityRegistry public communityRegistry;   // se conecta una sola vez tras el despliegue
-address public immutable systemAdmin;          // autoridad de bootstrap de esta unidad de despliegue
+address public immutable systemAdmin;          // quien despliega y conecta el registro una vez; sin autoridad sobre las comunidades
 bool public registrySet;
 ```
 
@@ -53,23 +53,22 @@ Los antiguos parámetros de elegibilidad `minSeniority` y `minSBTs` se almacenab
 ### Acceso de escritura
 
 ```solidity
-modifier onlyAuthorized(uint256 communityId) {
+modifier onlyCommunityAdmin(uint256 communityId) {
     // el registro debe estar conectado
-    // timelock definido  -> msg.sender debe ser el timelock de la comunidad
-    // timelock sin definir (bootstrap) -> msg.sender debe ser systemAdmin Y admin de la comunidad
+    // msg.sender debe tener ADMIN_ROLE, sin retraso de ejecución, en el AccessManager de la comunidad
 }
 ```
 
-- Una vez que `CommunityRegistry` tiene un timelock para la comunidad, solo ese timelock puede escribir. Un cambio requiere entonces una propuesta de gobernanza aprobada y ejecutada por el timelock: no hay una segunda capa de propuesta/ejecución dentro de ParamController.
-- Antes de que exista el timelock, solo `systemAdmin` (la autoridad de bootstrap), y solo mientras también sea admin de la comunidad, puede escribir. Es la fase Admin-managed del ciclo de vida de autoridad por etapas.
+- La comprobación es siempre la misma, haya o no un timelock registrado. En una comunidad Admin-managed la wallet admin escribe directamente. En una Governance-managed el rol lo tiene el timelock, así que un cambio requiere una propuesta aprobada: no hay una segunda capa de propuesta/ejecución dentro de ParamController.
+- `systemAdmin` y quien despliega la infraestructura no pueden escribir los parámetros de una comunidad.
 - `setCommunityRegistry` se puede llamar una sola vez, por `systemAdmin`.
 
 ### Setters y getters genéricos
 
 ```solidity
-function setUint256(uint256 communityId, bytes32 key, uint256 value) external onlyAuthorized(communityId)
-function setBool(uint256 communityId, bytes32 key, bool value) external onlyAuthorized(communityId)
-function setAddressArray(uint256 communityId, bytes32 key, address[] calldata value) external onlyAuthorized(communityId)
+function setUint256(uint256 communityId, bytes32 key, uint256 value) external onlyCommunityAdmin(communityId)
+function setBool(uint256 communityId, bytes32 key, bool value) external onlyCommunityAdmin(communityId)
+function setAddressArray(uint256 communityId, bytes32 key, address[] calldata value) external onlyCommunityAdmin(communityId)
 
 function getUint256(uint256 communityId, bytes32 key) external view returns (uint256)
 function getBool(uint256 communityId, bytes32 key) external view returns (bool)
@@ -99,11 +98,11 @@ Eventos: `UintParamSet`, `BoolParamSet`, `AddressArrayParamSet`, `FeeScheduled`,
 ### Ayudantes de bootstrap (solo registro)
 
 ```solidity
-function initializeDefaultParameters(uint256 communityId, address deployerAdmin) external onlyCommunityRegistry
-function bootstrapConfigureFromRegistry(uint256 communityId, address deployerAdmin, BootstrapConfig calldata config) external onlyCommunityRegistry
+function initializeDefaultParameters(uint256 communityId) external onlyCommunityRegistry
+function bootstrapConfigureFromRegistry(uint256 communityId, BootstrapConfig calldata config) external onlyCommunityRegistry
 ```
 
-Ambos requieren que el timelock de la comunidad no esté definido y que `deployerAdmin` sea admin de la comunidad.
+Solo el registro puede llamarlos. El registro comprueba que quien llama es el admin de la comunidad.
 
 - `initializeDefaultParameters` escribe: ventanas de gobernanza de 7 días / 3 días / 2 días (solo almacenadas), política de ingresos (tope de inversores 50%, parte de trabajo 50%), una ventana de objeción de monedas de 7 días, los valores por defecto del tope de tenencia (3333 bps, 4 miembros) y una lista `BACKING_ASSETS` vacía.
 - `bootstrapConfigureFromRegistry` es la vía determinista de una sola llamada que usa `CommunityRegistry.bootstrapCommunity`. Reaplica las validaciones de verificadores e ingresos, escribe el paquete completo (verificadores, ventanas de gobernanza, tope de inversores y parte de trabajo de la configuración del despliegue), la ventana de objeción de monedas de 7 días y los valores por defecto del tope de tenencia, y emite los mismos eventos `UintParamSet`/`BoolParamSet` que las escrituras individuales.
@@ -111,7 +110,7 @@ Ambos requieren que el timelock de la comunidad no esté definido y que `deploye
 ## 🛡️ Características de Seguridad
 
 - **Sin anulación global**: no hay rol de emergencia ni `emergencyParameterReset`. Una autoridad de reinicio permanente sería un superadministrador fijo junto al timelock, lo que contradice el ciclo de vida de autoridad por etapas.
-- **Escrituras controladas por el timelock** una vez conectada la gobernanza; la autoridad de bootstrap es temporal y termina cuando se registra el timelock.
+- **Autoridad en el AccessManager**: las escrituras siguen a `ADMIN_ROLE` de la comunidad, por lo que el traspaso a la gobernanza las lleva al timelock sin cambios en ParamController.
 - **Delimitado por comunidad**: cada valor está indexado por `communityId`; una comunidad no puede escribir los parámetros de otra.
 - **Validación** en los setters tipados indicados arriba, incluida la protección contra "tope insatisfacible" que evita bloquear emisiones y transferencias.
 
@@ -147,7 +146,7 @@ Los inversores cobran primero, solo en la moneda de inversión, hasta la partici
 paramController.setHoldingCapParams(communityId, 3000, 4);
 ```
 
-Estas llamadas las ejecuta el timelock de la comunidad tras una propuesta de gobernanza (o la autoridad de bootstrap antes de que exista el timelock).
+Estas llamadas las ejecuta el admin de la comunidad: una wallet si es Admin-managed, el timelock tras una propuesta si es Governance-managed.
 
 ## 🚀 Planificado
 
@@ -155,4 +154,4 @@ Estas llamadas las ejecuta el timelock de la comunidad tras una propuesta de gob
 
 ---
 
-ParamController guarda los valores de política de la comunidad en un solo lugar, indexados por comunidad, y solo los cambia mediante el timelock de la comunidad una vez conectada la gobernanza.
+ParamController guarda los valores de política de la comunidad en un solo lugar, indexados por comunidad, y solo los cambia para el admin de esa comunidad en su AccessManager.

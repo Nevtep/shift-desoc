@@ -165,14 +165,14 @@ function postComment(
 
 ```solidity
 function _requireModerator(address user) internal view {
-    if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
-        !communityRegistry.communityAdmins(communityId, user)) {
+    if (!communityRegistry.hasCommunityRole(communityId, Roles.COMMUNITY_MODERATOR_ROLE, user) &&
+        !communityRegistry.hasCommunityRole(communityId, Roles.ADMIN_ROLE, user)) {
         revert Errors.NotAuthorized(user);
     }
 }
 ```
 
-Un moderador es quien tiene `MODERATOR_ROLE` en la comunidad o un admin de esa comunidad. No existe anulación de admin global.
+Un moderador es quien tiene `COMMUNITY_MODERATOR_ROLE` (25) o `ADMIN_ROLE` (0) en el AccessManager de la comunidad. No existe anulación de admin global.
 
 **Poderes de Moderación:**
 
@@ -246,7 +246,7 @@ if (communityRegistry.getCommunityModules(_communityId).requestHub != address(th
 ### Salvaguardas de Moderación
 
 - **Protección de Estado:** Las solicitudes congeladas/archivadas impiden nuevos comentarios
-- **Supervisión de la gobernanza:** la comunidad puede cambiar quién tiene el rol de moderador y el conjunto de admins mediante gobernanza
+- **Supervisión de la gobernanza:** la comunidad puede cambiar quién tiene los roles de moderador y de admin en su AccessManager mediante gobernanza
 - **Rastro de Auditoría:** Todos los cambios de estado y la moderación de comentarios se registran mediante eventos
 
 ## 🔗 Puntos de Integración
@@ -259,8 +259,8 @@ CommunityRegistry public immutable communityRegistry;
 
 // Comprobación de roles para moderación
 function _requireModerator(address user) internal view {
-    if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
-        !communityRegistry.communityAdmins(communityId, user)) {
+    if (!communityRegistry.hasCommunityRole(communityId, Roles.COMMUNITY_MODERATOR_ROLE, user) &&
+        !communityRegistry.hasCommunityRole(communityId, Roles.ADMIN_ROLE, user)) {
         revert Errors.NotAuthorized(user);
     }
 }
@@ -305,14 +305,14 @@ communityRegistry.setModuleAddress(communityId, keccak256("requestHub"), address
 ### Flujo de Moderación
 
 ```solidity
-// 1. Otorgar el rol de moderador mediante CommunityRegistry
-communityRegistry.grantCommunityRole(communityId, moderatorAddress, MODERATOR_ROLE);
+// 1. Otorgar el rol de moderador en el AccessManager de la comunidad
+accessManager.grantRole(Roles.COMMUNITY_MODERATOR_ROLE, moderatorAddress, 0);
 
 // 2. El moderador puede gestionar el contenido
 requestHub.setRequestStatus(spamRequestId, Status.FROZEN);     // Detener nuevos comentarios
 requestHub.moderateComment(inappropriateCommentId, true);     // Ocultar comentario
 
-// 3. La gobernanza puede cambiar quién tiene el rol de moderador (otorgar/revocar mediante el conjunto de admins de la comunidad)
+// 3. La gobernanza puede cambiar quién tiene el rol de moderador (otorgar/revocar en el AccessManager)
 ```
 
 ## 🚀 Características Avanzadas

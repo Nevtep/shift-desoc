@@ -77,7 +77,7 @@ Flow:
 
 1. Validates non-zero AccessManager.
 2. Reads `ADMIN_ROLE` from the target AccessManager.
-3. Verifies caller currently has `ADMIN_ROLE`.
+3. Verifies caller currently has `ADMIN_ROLE` without an execution delay (the coordinator would skip it).
 4. Verifies coordinator contract currently has `ADMIN_ROLE`.
 5. Applies all selector mappings via `setTargetFunctionRole`.
 6. Applies grants only when `hasRole` returns false.
@@ -120,6 +120,7 @@ For each restricted call the coordinator temporarily borrows the role the select
 
 ## Security Notes
 
+- The caller chooses the AccessManager, so every module the coordinator writes to must answer that same address in `authority()`; otherwise the call reverts with `InvalidInput("Module of another AccessManager")`. Without this check, a stranger with a fake AccessManager could write to the modules of any community where the coordinator is still admin (SHI-441).
 - The contract does not introduce a new authority domain: it only executes when the caller is already AccessManager admin.
 - The coordinator must also hold AccessManager admin to execute writes; this is an explicit deployment/wiring decision.
 - If coordinator admin membership is revoked, batching is naturally disabled.

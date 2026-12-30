@@ -473,9 +473,6 @@ contract ValuableActionRegistry is AccessManaged {
 
     function _requireConfigured() internal view returns (CommunityRegistry.ModuleAddresses memory modules) {
         modules = communityRegistry.getCommunityModules(communityId);
-        if (modules.timelock == address(0) || modules.governor == address(0)) {
-            revert Errors.InvalidInput("Community not configured");
-        }
         if (modules.valuableActionRegistry != address(this)) {
             revert Errors.InvalidInput("Registry mismatch");
         }

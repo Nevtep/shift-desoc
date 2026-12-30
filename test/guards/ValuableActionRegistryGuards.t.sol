@@ -49,14 +49,9 @@ contract ValuableActionRegistryGuardsTest is Test {
         registry.addFounder(address(0));
     }
 
-    function testCannotProposeUntilTheCommunityHasTimelockAndGovernor() public {
-        _configure(address(0), address(0xBEEF), address(registry));
-        _expectInvalid("Community not configured");
-        registry.proposeValuableActionByAuthority(_action(), REF);
-
-        _configure(address(this), address(0), address(registry));
-        _expectInvalid("Community not configured");
-        registry.proposeValuableActionByAuthority(_action(), REF);
+    function testProposingNeedsNeitherTimelockNorGovernor() public {
+        _configure(address(0), address(0), address(registry));
+        assertEq(registry.proposeValuableActionByAuthority(_action(), REF), 1);
     }
 
     function testCannotProposeOnARegistryTheCommunityDoesNotUse() public {

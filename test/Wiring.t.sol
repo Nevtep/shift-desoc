@@ -96,13 +96,13 @@ contract WiringTest is CohortWiring {
 
     function setUp() public {
         token = new ERC20Mock();
+        accessManager = new AccessManager(governance);
 
         paramController = new ParamController(governance);
         communityRegistry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(communityRegistry));
-        communityId = communityRegistry.registerCommunity("Comm", "Desc", "ipfs://meta", 0);
-        communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "ipfs://meta-2", 0);
-        accessManager = new AccessManager(governance);
+        communityId = communityRegistry.registerCommunity("Comm", "Desc", "ipfs://meta", 0, address(accessManager));
+        communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "ipfs://meta-2", 0, address(new AccessManager(governance)));
         membershipToken = new MembershipTokenERC20Votes("Membership", "MEM", 1, address(accessManager), address(paramController));
         timelockController = new TimelockController(1 days, new address[](0), new address[](0), governance);
         governorContract = new ShiftGovernor(address(membershipToken), timelockController);
@@ -270,7 +270,7 @@ contract WiringTest is CohortWiring {
         vm.startPrank(governance, governance);
         valuableActionId = valuableActionRegistry.proposeValuableActionByAuthority(action, PROPOSAL_REF);
         valuableActionRegistry.activateFromGovernance(valuableActionId, PROPOSAL_REF);
-        communityRegistry.grantCommunityRole(communityId, governance, communityRegistry.MODERATOR_ROLE());
+        accessManager.grantRole(Roles.COMMUNITY_MODERATOR_ROLE, governance, 0);
         vm.stopPrank();
     }
 

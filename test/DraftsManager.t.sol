@@ -1051,7 +1051,7 @@ contract DraftsManagerTest is Test {
         uint256 draftId = _escalateDraft();
 
         vm.prank(user4);
-        vm.expectRevert(abi.encodeWithSelector(DraftsManager.NotAuthorized.selector, user4));
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user4));
         draftsManager.updateProposalOutcome(draftId, DraftsManager.DraftStatus.WON);
     }
 

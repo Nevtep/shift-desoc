@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Test} from "forge-std/Test.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {DraftsManager} from "contracts/modules/DraftsManager.sol";
@@ -150,11 +151,11 @@ contract DraftsManagerGuardsTest is Test {
         _assertReverts(address(this), later[4], _wrongStatus(drafting, DraftsManager.DraftStatus.ESCALATED));
     }
 
-    function testStrangersCannotSetTheOutcomeWhenTheCommunityHasNoTimelock() public {
+    function testTheOutcomeNeedsNoTimelockButStrangersCannotSetIt() public {
         _escalate();
 
         vm.prank(stranger);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Timelock not set"));
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
         drafts.updateProposalOutcome(draftId, DraftsManager.DraftStatus.WON);
     }
 

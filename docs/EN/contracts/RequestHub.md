@@ -165,14 +165,14 @@ function postComment(
 
 ```solidity
 function _requireModerator(address user) internal view {
-    if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
-        !communityRegistry.communityAdmins(communityId, user)) {
+    if (!communityRegistry.hasCommunityRole(communityId, Roles.COMMUNITY_MODERATOR_ROLE, user) &&
+        !communityRegistry.hasCommunityRole(communityId, Roles.ADMIN_ROLE, user)) {
         revert Errors.NotAuthorized(user);
     }
 }
 ```
 
-A moderator is a holder of `MODERATOR_ROLE` for the community or an admin of that community. There is no global-admin override.
+A moderator is a holder of `COMMUNITY_MODERATOR_ROLE` (25) or `ADMIN_ROLE` (0) in the AccessManager of the community. There is no global-admin override.
 
 **Moderation Powers:**
 
@@ -246,7 +246,7 @@ if (communityRegistry.getCommunityModules(_communityId).requestHub != address(th
 ### Moderation Safeguards
 
 - **Status Protection:** Frozen/archived requests prevent new comments
-- **Governance oversight:** the community can change who holds the moderator role and the admin set through governance
+- **Governance oversight:** the community can change who holds the moderator and admin roles in its AccessManager through governance
 - **Audit Trail:** All status changes and comment moderation logged via events
 
 ## 🔗 Integration Points
@@ -259,8 +259,8 @@ CommunityRegistry public immutable communityRegistry;
 
 // Role checking for moderation
 function _requireModerator(address user) internal view {
-    if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
-        !communityRegistry.communityAdmins(communityId, user)) {
+    if (!communityRegistry.hasCommunityRole(communityId, Roles.COMMUNITY_MODERATOR_ROLE, user) &&
+        !communityRegistry.hasCommunityRole(communityId, Roles.ADMIN_ROLE, user)) {
         revert Errors.NotAuthorized(user);
     }
 }
@@ -305,14 +305,14 @@ communityRegistry.setModuleAddress(communityId, keccak256("requestHub"), address
 ### Moderation Workflow
 
 ```solidity
-// 1. Grant moderator role via CommunityRegistry
-communityRegistry.grantCommunityRole(communityId, moderatorAddress, MODERATOR_ROLE);
+// 1. Grant the moderator role on the AccessManager of the community
+accessManager.grantRole(Roles.COMMUNITY_MODERATOR_ROLE, moderatorAddress, 0);
 
 // 2. Moderator can manage content
 requestHub.setRequestStatus(spamRequestId, Status.FROZEN);     // Stop new comments
 requestHub.moderateComment(inappropriateCommentId, true);     // Hide comment
 
-// 3. Governance can change who holds the moderator role (grant/revoke through the community admin set)
+// 3. Governance can change who holds the moderator role (grant/revoke on the AccessManager)
 ```
 
 ## 🚀 Advanced Features

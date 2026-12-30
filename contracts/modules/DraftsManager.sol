@@ -192,23 +192,10 @@ contract DraftsManager is AccessManaged {
         }
         _;
     }
-    /// @dev Outcome updates are limited to draft contributors or the community timelock.
+    /// @dev Outcome updates are limited to draft contributors and to whoever the AccessManager allows (ADMIN_ROLE).
     modifier onlyOutcomeUpdater(uint256 draftId) {
         Draft storage draft = _drafts[draftId];
-        if (msg.sender == draft.author || draft.isContributor[msg.sender]) {
-            _;
-            return;
-        }
-
-        address communityTimelock = ICommunityRegistry(communityRegistry)
-            .getCommunityModules(draft.communityId)
-            .timelock;
-        if (communityTimelock == address(0)) {
-            revert Errors.InvalidInput("Timelock not set");
-        }
-        if (msg.sender != communityTimelock) {
-            revert NotAuthorized(msg.sender);
-        }
+        if (msg.sender != draft.author && !draft.isContributor[msg.sender]) _checkCanCall(msg.sender, msg.data);
         _;
     }
 

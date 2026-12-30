@@ -6,12 +6,15 @@ import "contracts/modules/RequestHub.sol";
 import "contracts/modules/CommunityRegistry.sol";
 import "contracts/modules/ParamController.sol";
 import "contracts/libs/Errors.sol";
+import "contracts/libs/Roles.sol";
+import "contracts/core/ShiftAccessManager.sol";
 import "contracts/libs/Types.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 contract RequestHubTest is Test {
     RequestHub requestHub;
     CommunityRegistry communityRegistry;
+    ShiftAccessManager manager;
     
     // Test accounts
     address admin = makeAddr("admin");
@@ -58,19 +61,23 @@ contract RequestHubTest is Test {
         communityRegistry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(communityRegistry));
 
+        manager = new ShiftAccessManager(admin);
+
         // Create test community
         communityId = communityRegistry.registerCommunity(
             "Test Community",
             "A test community",
             "ipfs://test",
-            0 // no parent community
+            0, // no parent community
+            address(manager)
         );
 
         secondaryCommunityId = communityRegistry.registerCommunity(
             "Secondary Community",
             "Another test community",
             "ipfs://test-secondary",
-            0
+            0,
+            address(new ShiftAccessManager(admin))
         );
 
 
@@ -78,7 +85,7 @@ contract RequestHubTest is Test {
         communityRegistry.setModuleAddress(communityId, keccak256("requestHub"), address(requestHub));
 
         // Grant moderator role
-        communityRegistry.grantCommunityRole(communityId, moderator, communityRegistry.MODERATOR_ROLE());
+        manager.grantRole(Roles.COMMUNITY_MODERATOR_ROLE, moderator, 0);
         
         vm.stopPrank();
     }
@@ -508,15 +515,15 @@ contract RequestHubDeploymentTest is Test {
         ParamController params = new ParamController(address(this));
         registry = new CommunityRegistry(address(params));
         params.setCommunityRegistry(address(registry));
-        vm.prank(stranger);
-        otherId = registry.registerCommunity("Other", "", "ipfs://other", 0);
+        otherId = _register(stranger);
         ownId = registry.nextCommunityId();
         hub = new RequestHub(address(registry), ownId);
     }
 
     function _register(address creator) internal returns (uint256 id) {
+        address manager = address(new ShiftAccessManager(creator));
         vm.prank(creator);
-        id = registry.registerCommunity("New", "", "ipfs://new", 0);
+        id = registry.registerCommunity("New", "", "ipfs://new", 0, manager);
     }
 
     function _list(address creator, uint256 id, address requestHub) internal {

@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import "forge-std/Test.sol";
 import {CommunityRegistry} from "contracts/modules/CommunityRegistry.sol";
 import {ParamController} from "contracts/modules/ParamController.sol";
+import {ShiftAccessManager} from "contracts/core/ShiftAccessManager.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 
 contract CommunityRegistryTest is Test {
@@ -13,8 +14,9 @@ contract CommunityRegistryTest is Test {
     address public admin = address(0xAD01);
     address public user1 = address(0x101);
     address public user2 = address(0x102);
-    address public moderator = address(0x201);
-    address public curator = address(0x202);
+
+    /// @dev AccessManager administered by each user
+    mapping(address => address) internal manager;
     
     event CommunityRegistered(
         uint256 indexed communityId,
@@ -28,18 +30,6 @@ contract CommunityRegistryTest is Test {
         bytes32 indexed moduleKey,
         address oldAddress,
         address newAddress
-    );
-    
-    event CommunityRoleGranted(
-        uint256 indexed communityId,
-        address indexed user,
-        bytes32 indexed role
-    );
-    
-    event CommunityRoleRevoked(
-        uint256 indexed communityId,
-        address indexed user,
-        bytes32 indexed role
     );
     
     event CommunityStatusChanged(
@@ -78,6 +68,17 @@ contract CommunityRegistryTest is Test {
         registry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(registry));
         vm.stopPrank();
+        manager[user1] = address(new ShiftAccessManager(user1));
+        manager[user2] = address(new ShiftAccessManager(user2));
+    }
+
+    /// @dev What the governance handoff does: the role moves, nothing changes in the registry
+    function _handOff(address from, address to) internal {
+        ShiftAccessManager am = ShiftAccessManager(manager[from]);
+        vm.startPrank(from);
+        am.grantRole(am.ADMIN_ROLE(), to, 0);
+        am.revokeRole(am.ADMIN_ROLE(), from);
+        vm.stopPrank();
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -108,7 +109,7 @@ contract CommunityRegistryTest is Test {
             "Test Community",
             "A test community",
             "ipfs://test-metadata",
-            0
+            0, manager[user1]
         );
         
         assertEq(communityId, 1);
@@ -143,7 +144,7 @@ contract CommunityRegistryTest is Test {
         });
 
         CommunityRegistry.ModuleAddresses memory modules = CommunityRegistry.ModuleAddresses({
-            accessManager: address(0x1000),
+            accessManager: manager[user1],
             membershipToken: address(0x100A),
             governor: address(0x1001),
             timelock: address(0),
@@ -184,7 +185,8 @@ contract CommunityRegistryTest is Test {
         );
 
         assertEq(communityId, 1);
-        assertTrue(registry.communityAdmins(communityId, user1));
+        assertTrue(registry.hasCommunityRole(communityId, 0, user1));
+        assertEq(registry.getCommunityModules(communityId).accessManager, manager[user1]);
 
         (
             uint256 panelSize,
@@ -225,7 +227,7 @@ contract CommunityRegistryTest is Test {
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Community name cannot be empty"));
         
         vm.prank(user1);
-        registry.registerCommunity("", "Description", "ipfs://metadata", 0);
+        registry.registerCommunity("", "Description", "ipfs://metadata", 0, manager[user1]);
     }
     
     function testRegisterCommunityWithParent() public {
@@ -235,7 +237,7 @@ contract CommunityRegistryTest is Test {
             "Parent Community",
             "Parent description",
             "ipfs://parent-metadata",
-            0
+            0, manager[user1]
         );
         
         // Now create child community
@@ -244,7 +246,7 @@ contract CommunityRegistryTest is Test {
             "Child Community",
             "Child description",
             "ipfs://child-metadata",
-            parentId
+            parentId, manager[user2]
         );
         
         CommunityRegistry.Community memory child = registry.getCommunity(childId);
@@ -258,7 +260,7 @@ contract CommunityRegistryTest is Test {
             "Parent Community",
             "Parent description",
             "ipfs://parent-metadata",
-            0
+            0, manager[user1]
         );
 
         vm.prank(user1);
@@ -268,15 +270,14 @@ contract CommunityRegistryTest is Test {
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Parent community not active"));
 
         vm.prank(user2);
-        registry.registerCommunity("Child Community", "Child description", "ipfs://child-metadata", parentId);
+        registry.registerCommunity("Child Community", "Child description", "ipfs://child-metadata", parentId, manager[user2]);
     }
 
     function testUpdateCommunityMetadataURISucceedsForTimelock() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "A test community", "ipfs://test", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "A test community", "ipfs://test", 0, manager[user1]);
 
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), address(0xBEEF));
+        _handOff(user1, address(0xBEEF));
 
         vm.expectEmit(true, true, true, true);
         emit CommunityMetadataURIUpdated(communityId, "ipfs://test", "ipfs://updated");
@@ -290,34 +291,32 @@ contract CommunityRegistryTest is Test {
 
     function testUpdateCommunityMetadataURIUnauthorized() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "A test community", "ipfs://test", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "A test community", "ipfs://test", 0, manager[user1]);
 
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), address(0xBEEF));
+        _handOff(user1, address(0xBEEF));
 
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user1));
         vm.prank(user1);
         registry.updateCommunityMetadataURI(communityId, "ipfs://updated");
     }
 
-    function testUpdateCommunityMetadataURIMissingTimelock() public {
+    function testUpdateCommunityMetadataURISucceedsForAdminWithoutTimelock() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "A test community", "ipfs://test", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "A test community", "ipfs://test", 0, manager[user1]);
 
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Community timelock not set"));
         vm.prank(user1);
         registry.updateCommunityMetadataURI(communityId, "ipfs://updated");
+        assertEq(registry.getCommunity(communityId).metadataURI, "ipfs://updated");
     }
 
     function testUpdateParentCommunitySucceedsForTimelock() public {
         vm.prank(user1);
-        uint256 parentId = registry.registerCommunity("Parent", "Parent", "ipfs://parent", 0);
+        uint256 parentId = registry.registerCommunity("Parent", "Parent", "ipfs://parent", 0, manager[user1]);
 
         vm.prank(user2);
-        uint256 childId = registry.registerCommunity("Child", "Child", "ipfs://child", 0);
+        uint256 childId = registry.registerCommunity("Child", "Child", "ipfs://child", 0, manager[user2]);
 
-        vm.prank(user2);
-        registry.setModuleAddress(childId, keccak256("timelock"), address(0xBEEF));
+        _handOff(user2, address(0xBEEF));
 
         vm.expectEmit(true, true, true, true);
         emit CommunityParentUpdated(childId, 0, parentId);
@@ -331,13 +330,12 @@ contract CommunityRegistryTest is Test {
 
     function testUpdateParentCommunityCanClearToRoot() public {
         vm.prank(user1);
-        uint256 parentId = registry.registerCommunity("Parent", "Parent", "ipfs://parent", 0);
+        uint256 parentId = registry.registerCommunity("Parent", "Parent", "ipfs://parent", 0, manager[user1]);
 
         vm.prank(user2);
-        uint256 childId = registry.registerCommunity("Child", "Child", "ipfs://child", parentId);
+        uint256 childId = registry.registerCommunity("Child", "Child", "ipfs://child", parentId, manager[user2]);
 
-        vm.prank(user2);
-        registry.setModuleAddress(childId, keccak256("timelock"), address(0xBEEF));
+        _handOff(user2, address(0xBEEF));
 
         vm.prank(address(0xBEEF));
         registry.updateParentCommunity(childId, 0);
@@ -348,16 +346,15 @@ contract CommunityRegistryTest is Test {
 
     function testUpdateParentCommunityRejectsInactiveParent() public {
         vm.prank(user1);
-        uint256 parentId = registry.registerCommunity("Parent", "Parent", "ipfs://parent", 0);
+        uint256 parentId = registry.registerCommunity("Parent", "Parent", "ipfs://parent", 0, manager[user1]);
 
         vm.prank(user2);
-        uint256 childId = registry.registerCommunity("Child", "Child", "ipfs://child", 0);
+        uint256 childId = registry.registerCommunity("Child", "Child", "ipfs://child", 0, manager[user2]);
 
         vm.prank(user1);
         registry.setCommunityStatus(parentId, false);
 
-        vm.prank(user2);
-        registry.setModuleAddress(childId, keccak256("timelock"), address(0xBEEF));
+        _handOff(user2, address(0xBEEF));
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Parent community not active"));
         vm.prank(address(0xBEEF));
@@ -366,10 +363,9 @@ contract CommunityRegistryTest is Test {
 
     function testUpdateParentCommunityRejectsUnknownParent() public {
         vm.prank(user1);
-        uint256 childId = registry.registerCommunity("Child", "Child", "ipfs://child", 0);
+        uint256 childId = registry.registerCommunity("Child", "Child", "ipfs://child", 0, manager[user1]);
 
-        vm.prank(user1);
-        registry.setModuleAddress(childId, keccak256("timelock"), address(0xBEEF));
+        _handOff(user1, address(0xBEEF));
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Parent community does not exist"));
         vm.prank(address(0xBEEF));
@@ -378,10 +374,9 @@ contract CommunityRegistryTest is Test {
 
     function testUpdateParentCommunityRejectsSelfParent() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Self", "Self", "ipfs://self", 0);
+        uint256 communityId = registry.registerCommunity("Self", "Self", "ipfs://self", 0, manager[user1]);
 
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), address(0xBEEF));
+        _handOff(user1, address(0xBEEF));
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Community cannot be its own parent"));
         vm.prank(address(0xBEEF));
@@ -390,13 +385,12 @@ contract CommunityRegistryTest is Test {
 
     function testUpdateParentCommunityUnauthorized() public {
         vm.prank(user1);
-        uint256 parentId = registry.registerCommunity("Parent", "Parent", "ipfs://parent", 0);
+        uint256 parentId = registry.registerCommunity("Parent", "Parent", "ipfs://parent", 0, manager[user1]);
 
         vm.prank(user2);
-        uint256 childId = registry.registerCommunity("Child", "Child", "ipfs://child", 0);
+        uint256 childId = registry.registerCommunity("Child", "Child", "ipfs://child", 0, manager[user2]);
 
-        vm.prank(user2);
-        registry.setModuleAddress(childId, keccak256("timelock"), address(0xBEEF));
+        _handOff(user2, address(0xBEEF));
 
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user2));
         vm.prank(user2);
@@ -405,10 +399,10 @@ contract CommunityRegistryTest is Test {
     
     function testRegisterMultipleCommunities() public {
         vm.prank(user1);
-        uint256 id1 = registry.registerCommunity("Community 1", "Desc 1", "ipfs://1", 0);
+        uint256 id1 = registry.registerCommunity("Community 1", "Desc 1", "ipfs://1", 0, manager[user1]);
         
         vm.prank(user2);
-        uint256 id2 = registry.registerCommunity("Community 2", "Desc 2", "ipfs://2", 0);
+        uint256 id2 = registry.registerCommunity("Community 2", "Desc 2", "ipfs://2", 0, manager[user2]);
         
         assertEq(id1, 1);
         assertEq(id2, 2);
@@ -428,11 +422,10 @@ contract CommunityRegistryTest is Test {
     
     function testParameterManagement() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
         
         // Set parameters via ParamController
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), admin);
+        _handOff(user1, admin);
         vm.prank(admin);
         paramController.setGovernanceParams(communityId, 10 days, 5 days, 3 days);
         
@@ -449,7 +442,7 @@ contract CommunityRegistryTest is Test {
     
     function testSetModuleAddress() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
         
         address governorAddress = address(0x1234);
         
@@ -464,7 +457,7 @@ contract CommunityRegistryTest is Test {
     
     function testSetModuleAddressUnauthorized() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
         
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user2));
         
@@ -474,7 +467,7 @@ contract CommunityRegistryTest is Test {
     
     function testSetModuleAddressUnknownKey() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
         
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Unknown module key"));
         
@@ -484,12 +477,13 @@ contract CommunityRegistryTest is Test {
     
     function testSetAllModuleAddresses() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
         
         address[] memory addresses = new address[](28);
         for (uint256 i = 0; i < 28; i++) {
             addresses[i] = address(uint160(0x1000 + i));
         }
+        addresses[0] = address(new ShiftAccessManager(user1));
         
         bytes32[] memory moduleKeys = new bytes32[](28);
         moduleKeys[0] = keccak256("accessManager");
@@ -560,95 +554,12 @@ contract CommunityRegistryTest is Test {
     }
     
     /*//////////////////////////////////////////////////////////////
-                            ROLE MANAGEMENT TESTS
-    //////////////////////////////////////////////////////////////*/
-    
-    function testGrantCommunityRole() public {
-        vm.startPrank(user1, user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
-
-        vm.expectEmit(true, true, true, true);
-        emit CommunityRoleGranted(communityId, moderator, registry.MODERATOR_ROLE());
-        
-        registry.grantCommunityRole(communityId, moderator, registry.MODERATOR_ROLE());
-        vm.stopPrank();
-        
-        assertTrue(registry.hasRole(communityId, moderator, registry.MODERATOR_ROLE()));
-        assertFalse(registry.hasRole(communityId, moderator, registry.CURATOR_ROLE()));
-    }
-    
-    function testGrantCommunityRoleUnauthorized() public {
-        vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
-        bytes32 moderatorRole = registry.MODERATOR_ROLE();
-        
-        // Ensure user2 definitely does not have any admin privileges
-        assertFalse(registry.communityAdmins(communityId, user2), "user2 should not be community admin");
-
-        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user2));
-        vm.prank(user2);
-        registry.grantCommunityRole(communityId, moderator, moderatorRole);
-    }
-    
-    function testGrantCommunityRoleZeroAddress() public {
-        vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
-        bytes32 moderatorRole = registry.MODERATOR_ROLE();
-
-        vm.expectRevert(Errors.ZeroAddress.selector);
-        vm.prank(user1);
-        registry.grantCommunityRole(communityId, address(0), moderatorRole);
-    }
-    
-    function testGrantCommunityRoleInvalidRole() public {
-        vm.startPrank(user1, user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
-        
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid role"));
-
-        registry.grantCommunityRole(communityId, moderator, keccak256("INVALID_ROLE"));
-        vm.stopPrank();
-    }
-    
-    function testRevokeCommunityRole() public {
-        vm.startPrank(user1, user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
-        
-        // Grant role first
-        registry.grantCommunityRole(communityId, moderator, registry.MODERATOR_ROLE());
-        
-        assertTrue(registry.hasRole(communityId, moderator, registry.MODERATOR_ROLE()));
-        
-        vm.expectEmit(true, true, true, true);
-        emit CommunityRoleRevoked(communityId, moderator, registry.MODERATOR_ROLE());
-        
-        registry.revokeCommunityRole(communityId, moderator, registry.MODERATOR_ROLE());
-        vm.stopPrank();
-        
-        assertFalse(registry.hasRole(communityId, moderator, registry.MODERATOR_ROLE()));
-    }
-    
-    function testMultipleRoles() public {
-        vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
-        
-        // Grant both roles to same user
-        vm.startPrank(user1, user1);
-        registry.grantCommunityRole(communityId, moderator, registry.MODERATOR_ROLE());
-        registry.grantCommunityRole(communityId, moderator, registry.CURATOR_ROLE());
-        vm.stopPrank();
-        
-        assertTrue(registry.hasRole(communityId, moderator, registry.MODERATOR_ROLE()));
-        assertTrue(registry.hasRole(communityId, moderator, registry.CURATOR_ROLE()));
-    }
-    
-    /*//////////////////////////////////////////////////////////////
                           STATUS MANAGEMENT TESTS
     //////////////////////////////////////////////////////////////*/
     
     function testSetCommunityStatus() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
         
         assertEq(registry.activeCommunityCount(), 1);
         
@@ -672,7 +583,7 @@ contract CommunityRegistryTest is Test {
     
     function testSetCommunityStatusNoChange() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
         
         uint256 countBefore = registry.activeCommunityCount();
         
@@ -689,9 +600,9 @@ contract CommunityRegistryTest is Test {
     
     function _parentAndChild() internal returns (uint256 parentId, uint256 childId) {
         vm.prank(user1);
-        parentId = registry.registerCommunity("Parent", "Parent desc", "ipfs://parent", 0);
+        parentId = registry.registerCommunity("Parent", "Parent desc", "ipfs://parent", 0, manager[user1]);
         vm.prank(user2);
-        childId = registry.registerCommunity("Child", "Child desc", "ipfs://child", parentId);
+        childId = registry.registerCommunity("Child", "Child desc", "ipfs://child", parentId, manager[user2]);
     }
 
     function testAlliancesRemoved() public {
@@ -731,7 +642,7 @@ contract CommunityRegistryTest is Test {
 
     function testSetParentApprovalRequiresAParentAndAnExistingCommunity() public {
         vm.prank(user1);
-        uint256 rootId = registry.registerCommunity("Root", "Desc", "ipfs://root", 0);
+        uint256 rootId = registry.registerCommunity("Root", "Desc", "ipfs://root", 0, manager[user1]);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Community has no parent"));
         vm.prank(user1);
@@ -744,10 +655,7 @@ contract CommunityRegistryTest is Test {
     function testParentTimelockApprovesAfterGovernanceHandoff() public {
         (uint256 parentId, uint256 childId) = _parentAndChild();
         address timelock = address(0xBEEF);
-        vm.startPrank(user1);
-        registry.setModuleAddress(parentId, keccak256("timelock"), timelock);
-        registry.transferCommunityAdmin(parentId, timelock);
-        vm.stopPrank();
+        _handOff(user1, timelock);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user1));
         vm.prank(user1);
@@ -760,11 +668,11 @@ contract CommunityRegistryTest is Test {
 
     function testChangingParentClearsApproval() public {
         (uint256 parentId, uint256 childId) = _parentAndChild();
+        address otherManager = address(new ShiftAccessManager(user1));
         vm.prank(user1);
-        uint256 otherId = registry.registerCommunity("Other", "Desc", "ipfs://other", 0);
+        uint256 otherId = registry.registerCommunity("Other", "Desc", "ipfs://other", 0, otherManager);
         address timelock = address(0xBEEF);
-        vm.prank(user2);
-        registry.setModuleAddress(childId, keccak256("timelock"), timelock);
+        _handOff(user2, timelock);
         vm.prank(user1);
         registry.setParentApproval(childId, true);
 
@@ -791,11 +699,10 @@ contract CommunityRegistryTest is Test {
     
     function testGetGovernanceParameters() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
         
         // Set parameters first via ParamController
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), admin);
+        _handOff(user1, admin);
         vm.prank(admin);
         paramController.setGovernanceParams(communityId, 7 days, 3 days, 2 days);
         
@@ -808,7 +715,7 @@ contract CommunityRegistryTest is Test {
     
     function testEligibilityAbiRemoved() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
 
         (bool okRegistry,) = address(registry).staticcall(abi.encodeWithSignature("getEligibilityRules(uint256)", communityId));
         assertFalse(okRegistry, "registry eligibility view must not exist");
@@ -821,11 +728,10 @@ contract CommunityRegistryTest is Test {
 
     function testGetEconomicParameters() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
         
         // Set parameters first via ParamController
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), admin);
+        _handOff(user1, admin);
         vm.startPrank(admin, admin);
         paramController.setRevenuePolicy(communityId, 3000, 7000); // investors up to 30%, 70% of the rest to work
         
@@ -845,13 +751,14 @@ contract CommunityRegistryTest is Test {
     function testGetActiveCommunities() public {
         // Create multiple communities
         vm.prank(user1);
-        uint256 id1 = registry.registerCommunity("Community 1", "Desc 1", "ipfs://1", 0);
+        uint256 id1 = registry.registerCommunity("Community 1", "Desc 1", "ipfs://1", 0, manager[user1]);
         
         vm.prank(user2);
-        uint256 id2 = registry.registerCommunity("Community 2", "Desc 2", "ipfs://2", 0);
+        uint256 id2 = registry.registerCommunity("Community 2", "Desc 2", "ipfs://2", 0, manager[user2]);
         
+        address manager3 = address(new ShiftAccessManager(user1));
         vm.prank(user1);
-        uint256 id3 = registry.registerCommunity("Community 3", "Desc 3", "ipfs://3", 0);
+        uint256 id3 = registry.registerCommunity("Community 3", "Desc 3", "ipfs://3", 0, manager3);
         
         // Deactivate one community
         vm.prank(user2);
@@ -878,7 +785,7 @@ contract CommunityRegistryTest is Test {
     
     function testAccessControlIntegration() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Description", "ipfs://metadata", 0, manager[user1]);
         
         // Community creator (user1) should be able to set module addresses
         address governorAddress = address(0x1234);
@@ -890,7 +797,7 @@ contract CommunityRegistryTest is Test {
 
     function testExtensionModuleIsRegisteredAndAnnouncedForIndexers() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Ext", "d", "ipfs://x", 0);
+        uint256 communityId = registry.registerCommunity("Ext", "d", "ipfs://x", 0, manager[user1]);
         address invites = address(0xABCD);
         bytes32 key = keccak256("membershipInvites");
 
@@ -904,7 +811,7 @@ contract CommunityRegistryTest is Test {
 
     function testExtensionModuleRequiresCommunityAdmin() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Ext", "d", "ipfs://x", 0);
+        uint256 communityId = registry.registerCommunity("Ext", "d", "ipfs://x", 0, manager[user1]);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user2));
         vm.prank(user2);

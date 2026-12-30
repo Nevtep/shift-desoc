@@ -16,6 +16,12 @@ import {Types} from "contracts/libs/Types.sol";
 /// @dev Stands in for any module: accepts every call and answers "already configured" (1 or true), so in the
 ///      guard tests nothing but the coordinator can revert
 contract AcceptingModule {
+    address public immutable authority;
+
+    constructor(address manager) {
+        authority = manager;
+    }
+
     fallback() external {
         assembly {
             mstore(0x00, 1)
@@ -23,6 +29,21 @@ contract AcceptingModule {
             mstore(0x40, 1)
             return(0x00, 0x60)
         }
+    }
+}
+
+/// @dev An AccessManager of a stranger that recognizes everyone as admin
+contract FakeManager {
+    function ADMIN_ROLE() external pure returns (uint64) {
+        return 0;
+    }
+
+    function hasRole(uint64, address) external pure returns (bool, uint32) {
+        return (true, 0);
+    }
+
+    function getTargetFunctionRole(address, bytes4) external pure returns (uint64) {
+        return 0;
     }
 }
 
@@ -41,7 +62,7 @@ contract BootstrapCoordinatorGuardsTest is Test {
         am = new ShiftAccessManager(address(this));
         coordinator = new BootstrapCoordinator();
         am.grantRole(am.ADMIN_ROLE(), address(coordinator), 0);
-        module = address(new AcceptingModule());
+        module = address(new AcceptingModule(address(am)));
     }
 
     // --- access manager configuration ---
@@ -76,6 +97,72 @@ contract BootstrapCoordinatorGuardsTest is Test {
         grants[0].role = 42;
         vm.expectRevert(Errors.ZeroAddress.selector);
         coordinator.configureAccessManager(address(am), _selectorConfig(module, 1), grants);
+    }
+
+    // --- authority (SHI-441): only the AccessManager that the modules obey counts ---
+
+    bytes internal FOREIGN = abi.encodeWithSelector(Errors.InvalidInput.selector, "Module of another AccessManager");
+
+    /// @dev The wizard keeps the coordinator as admin between signatures, so anyone can call it meanwhile
+    function testAStrangerWithAFakeManagerCannotTouchTheModulesOfACommunity() public {
+        address fake = address(new FakeManager());
+        BootstrapCoordinator.TargetRoleConfig[] memory noRoles = new BootstrapCoordinator.TargetRoleConfig[](0);
+        BootstrapCoordinator.RoleGrant[] memory noGrants = new BootstrapCoordinator.RoleGrant[](0);
+        address fakeModule = address(new AcceptingModule(fake));
+
+        // One module of the community among modules of the stranger is enough to stop it
+        for (uint256 i = 0; i < 5; i++) {
+            BootstrapCoordinator.RuntimeBootstrapConfig memory cfg = _runtimeConfig();
+            cfg.valuableActionRegistry = i == 0 ? module : fakeModule;
+            cfg.verifierPowerToken = i == 1 ? module : fakeModule;
+            cfg.revenueRouter = i == 2 ? module : fakeModule;
+            cfg.treasuryAdapter = i == 3 ? module : fakeModule;
+            cfg.storeCatalog = i == 4 ? module : fakeModule;
+            vm.prank(makeAddr("stranger"));
+            vm.expectRevert(FOREIGN);
+            coordinator.bootstrapAccessAndRuntime(fake, noRoles, noGrants, cfg);
+        }
+
+        vm.startPrank(makeAddr("stranger"));
+        vm.expectRevert(FOREIGN);
+        coordinator.bootstrapMembership(
+            fake, BootstrapCoordinator.MembershipBootstrapConfig(module, fakeModule, founder, 42)
+        );
+
+        BootstrapCoordinator.InitializationConfig memory members;
+        members.communityId = COMMUNITY_ID;
+        members.members = new address[](1);
+        members.memberAmounts = new uint256[](1);
+        members.membershipToken = module;
+        vm.expectRevert(FOREIGN);
+        coordinator.bootstrapInitialization(fake, members);
+
+        BootstrapCoordinator.InitializationConfig memory verifiers;
+        verifiers.communityId = COMMUNITY_ID;
+        verifiers.verifiers = new address[](1);
+        verifiers.verifierWeights = new uint256[](1);
+        verifiers.verifierElection = module;
+        vm.expectRevert(FOREIGN);
+        coordinator.bootstrapInitialization(fake, verifiers);
+
+        BootstrapCoordinator.InitializationConfig memory actions;
+        actions.communityId = COMMUNITY_ID;
+        actions.actions = new Types.ValuableAction[](1);
+        actions.valuableActionRegistry = module;
+        vm.expectRevert(FOREIGN);
+        coordinator.bootstrapInitialization(fake, actions);
+        vm.stopPrank();
+    }
+
+    function testAnAdminWithAnExecutionDelayCannotSkipItThroughTheCoordinator() public {
+        address delayed = makeAddr("delayed");
+        am.grantRole(am.ADMIN_ROLE(), delayed, 30 days);
+        BootstrapCoordinator.RoleGrant[] memory grants = new BootstrapCoordinator.RoleGrant[](1);
+        grants[0].account = makeAddr("stranger");
+
+        vm.prank(delayed);
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, delayed));
+        coordinator.configureAccessManager(address(am), new BootstrapCoordinator.TargetRoleConfig[](0), grants);
     }
 
     // --- membership ---
@@ -135,6 +222,7 @@ contract BootstrapCoordinatorGuardsTest is Test {
             abi.encodeWithSelector(IVerifierElectionBootstrap.getVerifierSet.selector),
             abi.encode(new address[](0), new uint256[](0), uint256(0), uint64(0), "")
         );
+        vm.mockCall(cfg.verifierElection, abi.encodeWithSignature("authority()"), abi.encode(address(am)));
         vm.mockCall(
             cfg.verifierElection, abi.encodeWithSelector(IVerifierElectionBootstrap.setVerifierSet.selector), ""
         );
