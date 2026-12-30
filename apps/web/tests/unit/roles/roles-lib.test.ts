@@ -10,11 +10,12 @@ const A = "0x00000000000000000000000000000000000000a1";
 const B = "0x00000000000000000000000000000000000000b2";
 
 describe("role catalog", () => {
-  it("knows AccessManager role ids 0..17 and the community moderator", () => {
+  it("knows AccessManager role ids 0..16 and the community moderator, not the retired 17", () => {
     expect(ACCESS_ROLE_IDS).toContain(0);
     expect(ACCESS_ROLE_IDS).toContain(16);
     expect(accessRoleLabelKey(16)).toBe("credentialManagerApprover");
     expect(accessRoleLabelKey(25)).toBe("communityModerator");
+    expect(accessRoleLabelKey(17)).toBeNull();
     expect(accessRoleLabelKey(99)).toBeNull();
   });
 });

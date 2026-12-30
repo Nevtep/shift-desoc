@@ -17,7 +17,6 @@ const ACCESS_ROLE_LABELS: Record<number, string> = {
   14: "housingMarketplaceCaller",
   15: "verifierManagerCaller",
   16: "credentialManagerApprover",
-  17: "valuableActionRegistryModerator",
   25: "communityModerator",
 };
 

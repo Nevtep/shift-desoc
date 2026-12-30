@@ -135,7 +135,6 @@ class CommunityAdmin {
     requireAddress(this.addresses.valuableActionRegistry, "valuableActionRegistry");
     requireAddress(this.addresses.engagements, "engagements");
     requireAddress(this.addresses.valuableActionSBT, "valuableActionSBT");
-    requireAddress(this.addresses.communityToken, "communityToken");
     requireAddress(this.addresses.treasuryAdapter, "treasuryAdapter");
     requireAddress(this.addresses.requestHub, "requestHub");
     requireAddress(this.addresses.draftsManager, "draftsManager");
@@ -215,7 +214,7 @@ class CommunityAdmin {
       revenueRouter: this.addresses.revenueRouter || ethers.ZeroAddress,
       treasuryVault: ethers.ZeroAddress,
       treasuryAdapter: this.addresses.treasuryAdapter,
-      communityToken: this.addresses.communityToken,
+      communityToken: this.addresses.communityToken || ethers.ZeroAddress,
       paramController: this.addresses.paramController,
       commerceDisputes: this.addresses.commerceDisputes || ethers.ZeroAddress,
       marketplace: this.addresses.marketplace || ethers.ZeroAddress,
@@ -231,7 +230,7 @@ class CommunityAdmin {
     await modTx.wait();
     console.log("✅ Module addresses set");
 
-    console.log("👑 Founder/admin:", this.deployer.address);
+    console.log("👑 Registered by an admin of its AccessManager:", this.deployer.address);
     return communityId;
   }
 

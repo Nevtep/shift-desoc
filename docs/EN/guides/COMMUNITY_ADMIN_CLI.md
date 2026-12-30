@@ -132,9 +132,11 @@ pnpm admin:create <name> <description> <metadataURI> [parentId]
 
 **What it does:**
 1. Registers community in CommunityRegistry
-2. Grants deployer address community admin role
+2. Grants no role: the admins are the holders of `ADMIN_ROLE` in the AccessManager of the community
 3. Sets all module addresses from deployments/<network>.json
 4. Returns new community ID
+
+Needs an AccessManager that no community uses yet, where the caller holds `ADMIN_ROLE`: each community has its own, and the registry refuses one that is taken. The one of an already deployed community in `deployments/<network>.json` therefore reverts. To create a community with its own contracts use the deploy wizard or `scripts/hardhat/deploy-community-stack.ts`.
 
 **Example:**
 ```bash
@@ -151,7 +153,7 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:create \
 ✅ Community registered with ID 2
 🔗 Setting module addresses...
 ✅ Module addresses set
-👑 Founder/admin: 0xYourAddress
+👑 Registered by an admin of its AccessManager: 0xYourAddress
 ```
 
 ---
