@@ -3,7 +3,7 @@
  *
  * Features:
  * - Create communities (registry + module wiring)
- * - Grant community roles (moderator/curator)
+ * - Grant the moderator role of a community (on its AccessManager)
  * - Set parameters via ParamController (explicit inputs only)
  * - Manage TimelockController roles (proposer/executor/canceller/admin)
  *
@@ -20,6 +20,7 @@ import fs from "fs";
 import path from "path";
 import hre from "hardhat";
 import { assertStrictStagingMode } from "./hardhat/community-deploy-lib";
+import { Roles } from "./roles";
 
 const { ethers } = hre;
 dotenv.config();
@@ -163,12 +164,14 @@ class CommunityAdmin {
     metadataURI: string,
     parentId: number,
   ): Promise<number> {
+    requireAddress(this.addresses.accessManager ?? "", "accessManager");
     console.log(`\n🏠 Creating community '${name}' on ${this.network}`);
     const tx = await this.contracts.registry.registerCommunity(
       name,
       description,
       metadataURI,
       parentId,
+      this.addresses.accessManager,
     );
     const receipt = await tx.wait();
 
@@ -237,22 +240,13 @@ class CommunityAdmin {
     roleName: string,
     user: string,
   ): Promise<void> {
-    const role = await this.resolveCommunityRole(roleName);
+    if (roleName.toLowerCase() !== "moderator") throw new Error(`Unsupported role '${roleName}'. Use moderator.`);
     console.log(`\n🎟️ Granting ${roleName} to ${user} in community ${communityId}`);
-    const tx = await this.contracts.registry.grantCommunityRole(
-      communityId,
-      user,
-      role,
-    );
+    const { accessManager } = await this.contracts.registry.getCommunityModules(communityId);
+    const manager = await ethers.getContractAt("ShiftAccessManager", accessManager);
+    const tx = await manager.grantRole(Roles.COMMUNITY_MODERATOR_ROLE, user, 0);
     await tx.wait();
     console.log("✅ Role granted");
-  }
-
-  private async resolveCommunityRole(roleName: string): Promise<string> {
-    const lowered = roleName.toLowerCase();
-    if (lowered === "moderator") return await this.contracts.registry.MODERATOR_ROLE();
-    if (lowered === "curator") return await this.contracts.registry.CURATOR_ROLE();
-    throw new Error(`Unsupported role '${roleName}'. Use moderator|curator.`);
   }
 
   async setGovernanceParams(
@@ -368,7 +362,7 @@ async function main() {
         const role = process.env.COMMUNITY_ROLE || process.argv[4];
         const user = process.env.COMMUNITY_USER || process.argv[5];
         if (!communityId || !role || !user) {
-          console.log("Usage: grant-role <communityId> <moderator|curator> <address>");
+          console.log("Usage: grant-role <communityId> <moderator> <address>");
           return;
         }
         await admin.grantCommunityRole(communityId, role, user);
@@ -469,7 +463,7 @@ function printHelp() {
   console.log("Shift DeSoc Community Admin CLI");
   console.log("Commands:");
   console.log("  create <name> <description> <metadataURI> [parentId]");
-  console.log("  grant-role <communityId> <moderator|curator> <address>");
+  console.log("  grant-role <communityId> <moderator> <address>");
   console.log("  set-params governance <communityId> <debateWindow> <voteWindow> <executionDelay>");
   console.log("  set-params revenue <communityId> <investorShareCapBps> <workShareBps>");
   console.log("  set-params verifier <communityId> <panelSize> <minApprovals> <maxPanels> <useWeighting> <maxWeight> <cooldown>");
