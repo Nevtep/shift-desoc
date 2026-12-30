@@ -86,7 +86,7 @@ contract EngagementsGuardsTest is JuryDraws {
         vm.roll(100);
         am = new AccessManager(address(this));
         MockCommunityRegistry communities = new MockCommunityRegistry();
-        actions = new ValuableActionRegistry(address(am), address(communities), address(this), COMMUNITY_ID);
+        actions = new ValuableActionRegistry(address(am), address(communities), COMMUNITY_ID);
         sbt = new ValuableActionSBT(address(am), COMMUNITY_ID);
         panel = new PanelStub();
         token = new RewardTokenStub();

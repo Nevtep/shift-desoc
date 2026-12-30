@@ -319,7 +319,7 @@ contract BootstrapCoordinatorGuardsTest is Test {
         BootstrapCoordinator.RuntimeBootstrapConfig memory cfg = _runtimeConfig();
         cfg.tokenCapBps = 2_500;
         cfg.valuableActionRegistry =
-            address(new ValuableActionRegistry(address(am), module, address(this), COMMUNITY_ID));
+            address(new ValuableActionRegistry(address(am), module, COMMUNITY_ID));
         cfg.verifierPowerToken = address(new VerifierPowerToken1155(address(am), "uri", COMMUNITY_ID));
         cfg.revenueRouter = address(new RevenueRouter(address(am), module, module, module, COMMUNITY_ID, usdc));
         cfg.treasuryAdapter = address(new TreasuryAdapter(address(am), module, COMMUNITY_ID));

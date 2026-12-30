@@ -91,7 +91,6 @@ contract ValuableActionRegistryTest is Test {
     ParamsMock params;
     
     address governance = makeAddr("governance");
-    address moderator = makeAddr("moderator");
     address founder1 = makeAddr("founder1");
     address founder2 = makeAddr("founder2");
     address user = makeAddr("user");
@@ -115,7 +114,6 @@ contract ValuableActionRegistryTest is Test {
         registry = new ValuableActionRegistry(
             address(accessManager),
             address(communityRegistry),
-            governance,
             COMMUNITY_ID
         );
         sbt = new ValuableActionSBT(address(accessManager), COMMUNITY_ID);
@@ -166,10 +164,6 @@ contract ValuableActionRegistryTest is Test {
         registryAdminSelectors[7] = registry.rejectPendingValuableAction.selector;
         accessManager.setTargetFunctionRole(address(registry), registryAdminSelectors, accessManager.ADMIN_ROLE());
 
-        bytes4[] memory registryModeratorSelectors = new bytes4[](1);
-        registryModeratorSelectors[0] = registry.setModerator.selector;
-        accessManager.setTargetFunctionRole(address(registry), registryModeratorSelectors, Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE);
-
         bytes4[] memory registryIssuerSelectors = new bytes4[](5);
         registryIssuerSelectors[0] = registry.issueEngagement.selector;
         registryIssuerSelectors[1] = registry.issuePosition.selector;
@@ -187,7 +181,6 @@ contract ValuableActionRegistryTest is Test {
         sbtSelectors[5] = sbt.updateTokenURI.selector;
         accessManager.setTargetFunctionRole(address(sbt), sbtSelectors, Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE);
         registry.setValuableActionSBT(address(sbt));
-        accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE, governance, 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, address(registry), 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, requestHubModule, 0);
         registry.setIssuanceModule(requestHubModule, true);
@@ -211,63 +204,26 @@ contract ValuableActionRegistryTest is Test {
             titleTemplate: "Test Action: {{description}}"
         });
         
-        // Setup moderators and founders
+        // Setup founders
         vm.startPrank(governance);
-        registry.setModerator(moderator, true);
         registry.addFounder(founder1);
         registry.addFounder(founder2);
         vm.stopPrank();
     }
     
     function testConstructor() public view {
-        assertTrue(registry.isModerator(governance)); // Governance is initial moderator
         assertEq(registry.lastId(), 0);
     }
     
     function testConstructorZeroAddress() public {
         vm.expectRevert(Errors.ZeroAddress.selector);
-        new ValuableActionRegistry(address(0), address(communityRegistry), governance, COMMUNITY_ID);
+        new ValuableActionRegistry(address(0), address(communityRegistry), COMMUNITY_ID);
 
         vm.expectRevert(Errors.ZeroAddress.selector);
-        new ValuableActionRegistry(address(accessManager), address(0), governance, COMMUNITY_ID);
-
-        vm.expectRevert(Errors.ZeroAddress.selector);
-        new ValuableActionRegistry(address(accessManager), address(communityRegistry), address(0), COMMUNITY_ID);
+        new ValuableActionRegistry(address(accessManager), address(0), COMMUNITY_ID);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid communityId"));
-        new ValuableActionRegistry(address(accessManager), address(communityRegistry), governance, 0);
-    }
-    
-    function testSetModerator() public {
-        address newModerator = makeAddr("newModerator");
-        
-        vm.startPrank(governance);
-        
-        vm.expectEmit(true, true, false, true);
-        emit ValuableActionRegistry.ModeratorUpdated(newModerator, true, governance);
-        
-        registry.setModerator(newModerator, true);
-        assertTrue(registry.isModerator(newModerator));
-        
-        // Remove moderator status
-        registry.setModerator(newModerator, false);
-        assertFalse(registry.isModerator(newModerator));
-        
-        vm.stopPrank();
-    }
-    
-    function testSetModeratorUnauthorized() public {
-        vm.startPrank(user);
-        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
-        registry.setModerator(moderator, true);
-        vm.stopPrank();
-    }
-    
-    function testSetModeratorZeroAddress() public {
-        vm.startPrank(governance);
-        vm.expectRevert(Errors.ZeroAddress.selector);
-        registry.setModerator(address(0), true);
-        vm.stopPrank();
+        new ValuableActionRegistry(address(accessManager), address(communityRegistry), 0);
     }
     
     function testAddFounder() public {
@@ -395,19 +351,6 @@ contract ValuableActionRegistryTest is Test {
 
         vm.startPrank(user);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, user));
-        registry.update(actionId, sampleAction);
-        vm.stopPrank();
-    }
-
-    function testUpdateValuableActionModeratorUnauthorized() public {
-        vm.startPrank(governance);
-        uint256 actionId = registry.proposeValuableActionByAuthority(sampleAction, PROPOSAL_REF_1
-        );
-        registry.activateFromGovernance(actionId, PROPOSAL_REF_1);
-        vm.stopPrank();
-
-        vm.startPrank(moderator);
-        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, moderator));
         registry.update(actionId, sampleAction);
         vm.stopPrank();
     }

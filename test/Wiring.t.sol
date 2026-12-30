@@ -109,7 +109,6 @@ contract WiringTest is CohortWiring {
         valuableActionRegistry = new ValuableActionRegistry(
             address(accessManager),
             address(communityRegistry),
-            governance,
             communityId
         );
         sbt = new ValuableActionSBT(address(accessManager), communityId);
@@ -145,14 +144,6 @@ contract WiringTest is CohortWiring {
         registryAdminSelectors[4] = valuableActionRegistry.addFounder.selector;
         registryAdminSelectors[5] = valuableActionRegistry.setIssuancePaused.selector;
         accessManager.setTargetFunctionRole(address(valuableActionRegistry), registryAdminSelectors, accessManager.ADMIN_ROLE());
-
-        bytes4[] memory registryModeratorSelectors = new bytes4[](1);
-        registryModeratorSelectors[0] = valuableActionRegistry.setModerator.selector;
-        accessManager.setTargetFunctionRole(
-            address(valuableActionRegistry),
-            registryModeratorSelectors,
-            Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE
-        );
 
         bytes4[] memory registryIssuerSelectors = new bytes4[](5);
         registryIssuerSelectors[0] = valuableActionRegistry.issueEngagement.selector;
@@ -229,14 +220,12 @@ contract WiringTest is CohortWiring {
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(investmentManager), 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(requestHub), 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(credentialManager), 0);
-        accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE, governance, 0);
         accessManager.grantRole(Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE, address(positionManager), 0);
         accessManager.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, distributor, 0);
         valuableActionRegistry.setIssuanceModule(address(positionManager), true);
         valuableActionRegistry.setIssuanceModule(address(investmentManager), true);
         valuableActionRegistry.setIssuanceModule(address(requestHub), true);
         valuableActionRegistry.setIssuanceModule(address(credentialManager), true);
-        valuableActionRegistry.setModerator(governance, true);
         vm.stopPrank();
 
         // Revenue policy + router wiring

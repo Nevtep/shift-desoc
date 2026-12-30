@@ -24,7 +24,7 @@ contract PositionManagerGuardsTest is Test {
 
     function setUp() public {
         am = new AccessManager(address(this));
-        registry = new ValuableActionRegistry(address(am), address(0xC0), address(this), COMMUNITY_ID);
+        registry = new ValuableActionRegistry(address(am), address(0xC0), COMMUNITY_ID);
         sbt = new ValuableActionSBT(address(am), COMMUNITY_ID);
         manager = new PositionManager(address(am), address(registry), address(sbt), TOKEN, COMMUNITY_ID);
         registry.setValuableActionSBT(address(sbt));

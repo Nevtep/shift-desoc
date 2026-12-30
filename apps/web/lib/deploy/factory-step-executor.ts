@@ -1618,7 +1618,6 @@ async function executeDeployStackWithFactories(
           nextCommunityId,
           accessManager,
           sharedInfra.communityRegistry,
-          governance.timelock,
           sharedInfra.paramController,
           "ipfs://shift/vpt",
           artifacts.creationCodes.verifierPowerToken,
@@ -2737,11 +2736,6 @@ async function executeConfigureAccessPermissions(
     {
       role: ROLES.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE,
       account: credentialManager as `0x${string}`,
-      executionDelay: 0
-    },
-    {
-      role: ROLES.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE,
-      account: timelock as `0x${string}`,
       executionDelay: 0
     },
     {

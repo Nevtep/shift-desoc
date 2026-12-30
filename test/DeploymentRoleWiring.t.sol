@@ -89,7 +89,7 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         communityId = communityRegistry.registerCommunity("Comm", "Desc", "", 0, address(accessManager));
         communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "", 0, address(new AccessManager(governance)));
 
-        valuableActionRegistry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), governance, communityId);
+        valuableActionRegistry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), communityId);
         sbt = new ValuableActionSBT(address(accessManager), communityId);
         cohortRegistry = new CohortRegistry(address(accessManager), communityId);
         revenueRouter = new RevenueRouter(
@@ -111,10 +111,6 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         registryAdmin[0] = valuableActionRegistry.setValuableActionSBT.selector;
         registryAdmin[1] = valuableActionRegistry.setIssuanceModule.selector;
         accessManager.setTargetFunctionRole(address(valuableActionRegistry), registryAdmin, accessManager.ADMIN_ROLE());
-
-        bytes4[] memory registryModerator = new bytes4[](1);
-        registryModerator[0] = valuableActionRegistry.setModerator.selector;
-        accessManager.setTargetFunctionRole(address(valuableActionRegistry), registryModerator, Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE);
 
         bytes4[] memory registryIssuer = new bytes4[](5);
         registryIssuer[0] = valuableActionRegistry.issueEngagement.selector;
@@ -168,7 +164,6 @@ contract DeploymentRoleWiringTest is StorefrontFixture {
         commerceDisputes.setDisputeReceiver(address(marketplace));
 
         valuableActionRegistry.setValuableActionSBT(address(sbt));
-        accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE, governance, 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, address(valuableActionRegistry), 0);
     }
 

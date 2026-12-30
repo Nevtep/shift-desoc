@@ -92,7 +92,7 @@ Ruta **restringida** para la autoridad de la comunidad (admin en modo administra
 
 **Seguridad**:
 
-- Restringido mediante el AccessManager (`ADMIN`, es decir, gobernanza); el indicador `isModerator` del registro se registra pero no se usa como verificación de autorización
+- Restringido mediante el AccessManager (`ADMIN`, es decir, gobernanza)
 - Valida todos los parámetros antes de aplicar los cambios
 - Solo se pueden actualizar acciones activas
 - `jurorsMin`, `panelSize` y `verifyWindow` se aplican al trabajo y a las apelaciones enviados después de la actualización. Un jurado que ya se pidió conserva su tamaño, su quórum y su tiempo para votar
@@ -148,7 +148,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Control de acceso
 
-- **AccessManager (`ADMIN`, gobernanza)**: `update`, `deactivate`, `activateFromGovernance`, `rejectPendingValuableAction`, `proposeValuableActionByAuthority`, `addFounder`, `setValuableActionSBT`, `setIssuancePaused`, `setIssuanceModule`, interruptores de restricción de la comunidad. `setModerator` es un selector restringido aparte (`VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE`).
+- **AccessManager (`ADMIN`, gobernanza)**: `update`, `deactivate`, `activateFromGovernance`, `rejectPendingValuableAction`, `proposeValuableActionByAuthority`, `addFounder`, `setValuableActionSBT`, `setIssuancePaused`, `setIssuanceModule`, interruptores de restricción de la comunidad.
 - **Rol emisor (`VALUABLE_ACTION_REGISTRY_ISSUER_ROLE`)**: `issueEngagement`, `issueVerifiedEngagement`, `issuePosition`, `issueInvestment`, `closePositionToken`, `issueRoleFromPosition`; en poder de los módulos emisores (Engagements, CredentialManager, PositionManager, módulos de inversión).
 - **Miembros**: `proposeValuableAction`; el proponente, o cualquiera tras el vencimiento, para `cancelPendingValuableAction`.
 - **Público**: acceso de solo lectura a todas las configuraciones de Valuable Action
@@ -284,7 +284,6 @@ event ValuableActionUpdated(uint256 indexed id, Types.ValuableAction valuableAct
 event ValuableActionDeactivated(uint256 indexed id, address indexed deactivator);
 event ValuableActionPendingCancelled(uint256 indexed id, address indexed caller);
 event ValuableActionPendingRejected(uint256 indexed id, address indexed caller);
-event ModeratorUpdated(address indexed account, bool isModerator, address indexed updater);
 ```
 
 ## 💡 Ejemplos de uso

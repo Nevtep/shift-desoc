@@ -35,9 +35,6 @@ contract ValuableActionRegistry is AccessManaged {
     /// @notice Emitted when governance rejects a pending valuable action
     event ValuableActionPendingRejected(uint256 indexed id, address indexed caller);
 
-    /// @notice Emitted when moderator status is changed
-    event ModeratorUpdated(address indexed account, bool isModerator, address indexed updater);
-
     /// @notice Emitted when an engagement SBT is issued
     event EngagementIssued(address indexed to, uint256 indexed tokenId, Types.EngagementSubtype subtype, bytes32 indexed actionTypeId);
 
@@ -62,8 +59,6 @@ contract ValuableActionRegistry is AccessManaged {
     /// @notice Community affiliation by action is constant in single-community mode
     /// @dev Exposed through `communityByActionId(uint256)` for ABI compatibility.
     
-    /// @notice Mapping from address to moderator status
-    mapping(address => bool) public isModerator;
     
     /// @notice Mapping to track active/inactive valuable actions
     mapping(uint256 => bool) public isActive;
@@ -125,19 +120,13 @@ contract ValuableActionRegistry is AccessManaged {
     /// @notice Initialize the registry
     /// @param manager AccessManager authority
     /// @param _communityRegistry CommunityRegistry contract address
-    /// @param initialModerator Address to seed as initial moderator
     /// @param _communityId Immutable community scope for this registry instance
-    constructor(address manager, address _communityRegistry, address initialModerator, uint256 _communityId) AccessManaged(manager) {
+    constructor(address manager, address _communityRegistry, uint256 _communityId) AccessManaged(manager) {
         if (manager == address(0)) revert Errors.ZeroAddress();
         if (_communityRegistry == address(0)) revert Errors.ZeroAddress();
-        if (initialModerator == address(0)) revert Errors.ZeroAddress();
         if (_communityId == 0) revert Errors.InvalidInput("Invalid communityId");
         communityRegistry = CommunityRegistry(_communityRegistry);
         communityId = _communityId;
-        
-        // Seed first moderator so updates can be performed via AccessManager.execute
-        isModerator[initialModerator] = true;
-        emit ModeratorUpdated(initialModerator, true, msg.sender);
     }
 
     /// @notice Set the ValuableActionSBT contract address
@@ -173,16 +162,6 @@ contract ValuableActionRegistry is AccessManaged {
     function setCommunityIssuanceModule(address module, bool allowed) external restricted {
         if (module == address(0)) revert Errors.ZeroAddress();
         _isCommunityIssuanceModule[module] = allowed;
-    }
-
-    /// @notice Set moderator status for an address
-    /// @param who Address to set moderator status for
-    /// @param status Whether the address should be a moderator
-    function setModerator(address who, bool status) external restricted {
-        if (who == address(0)) revert Errors.ZeroAddress();
-        
-        isModerator[who] = status;
-        emit ModeratorUpdated(who, status, msg.sender);
     }
 
     /// @notice Add founder to whitelist for community bootstrap

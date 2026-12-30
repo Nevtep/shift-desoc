@@ -213,7 +213,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     nextCommunityId,
     accessManagerAddress,
     shared.communityRegistry,
-    governance.timelock,
     shared.paramController,
     config.vptMetadataURI,
     verificationCreationCodes[0],

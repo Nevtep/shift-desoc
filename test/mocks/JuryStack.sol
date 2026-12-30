@@ -34,7 +34,7 @@ abstract contract JuryStack is JuryDraws {
         registry.setAdmin(COMMUNITY_ID, address(this), true);
         params = new ParamController(address(this));
         params.setCommunityRegistry(address(registry));
-        actions = new ValuableActionRegistry(address(am), address(registry), address(this), COMMUNITY_ID);
+        actions = new ValuableActionRegistry(address(am), address(registry), COMMUNITY_ID);
         ICommunityRegistry.ModuleAddresses memory m;
         m.timelock = address(this);
         m.governor = address(this);

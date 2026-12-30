@@ -63,7 +63,7 @@ abstract contract WorkOffersStack is JuryDraws {
         registry.setAdmin(COMMUNITY_ID, address(this), true);
         params = new ParamController(address(this));
         params.setCommunityRegistry(address(registry));
-        actions = new ValuableActionRegistry(address(am), address(registry), address(this), COMMUNITY_ID);
+        actions = new ValuableActionRegistry(address(am), address(registry), COMMUNITY_ID);
         sbt = new ValuableActionSBT(address(am), COMMUNITY_ID);
         credentials = new CredentialManager(address(am), address(actions), address(sbt), COMMUNITY_ID);
         permissions = new SBTPermissions(address(am), COMMUNITY_ID, address(sbt));

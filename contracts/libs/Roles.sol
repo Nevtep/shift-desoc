@@ -24,7 +24,7 @@ library Roles {
     uint64 public constant HOUSING_MARKETPLACE_CALLER_ROLE = 14;
     uint64 public constant VERIFIER_MANAGER_CALLER_ROLE = 15;
     uint64 public constant CREDENTIAL_MANAGER_APPROVER_ROLE = 16;
-    uint64 public constant VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE = 17;
+    // 17 belonged to the removed moderator list of ValuableActionRegistry: retired, do not reuse
     /// @dev Pauses community treasury outflows only (TreasuryPolicyGuard.pause); never unpauses or moves funds
     uint64 public constant TREASURY_GUARDIAN_ROLE = 18;
 

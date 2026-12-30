@@ -92,7 +92,7 @@ Read the derived ref back with `pendingValuableActions(id)` and pass it to `acti
 
 **Security**:
 
-- Restricted through the AccessManager (`ADMIN`, i.e. governance); the registry's `isModerator` flag is recorded but not used as an authorization check
+- Restricted through the AccessManager (`ADMIN`, i.e. governance)
 - Validates all parameters before applying changes
 - Only active actions can be updated
 - `jurorsMin`, `panelSize` and `verifyWindow` apply to work and appeals submitted after the update. A jury that was already requested keeps its size, its quorum and its time to vote
@@ -148,7 +148,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Access Control
 
-- **AccessManager (`ADMIN`, governance)**: `update`, `deactivate`, `activateFromGovernance`, `rejectPendingValuableAction`, `proposeValuableActionByAuthority`, `addFounder`, `setValuableActionSBT`, `setIssuancePaused`, `setIssuanceModule`, community narrowing switches. `setModerator` is a separate restricted selector (`VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE`).
+- **AccessManager (`ADMIN`, governance)**: `update`, `deactivate`, `activateFromGovernance`, `rejectPendingValuableAction`, `proposeValuableActionByAuthority`, `addFounder`, `setValuableActionSBT`, `setIssuancePaused`, `setIssuanceModule`, community narrowing switches.
 - **Issuer role (`VALUABLE_ACTION_REGISTRY_ISSUER_ROLE`)**: `issueEngagement`, `issueVerifiedEngagement`, `issuePosition`, `issueInvestment`, `closePositionToken`, `issueRoleFromPosition`; held by the issuing modules (Engagements, CredentialManager, PositionManager, investment modules).
 - **Members**: `proposeValuableAction`; the proposer, or anyone after expiry, for `cancelPendingValuableAction`.
 - **Public**: read-only access to all Valuable Action configurations
@@ -284,7 +284,6 @@ event ValuableActionUpdated(uint256 indexed id, Types.ValuableAction valuableAct
 event ValuableActionDeactivated(uint256 indexed id, address indexed deactivator);
 event ValuableActionPendingCancelled(uint256 indexed id, address indexed caller);
 event ValuableActionPendingRejected(uint256 indexed id, address indexed caller);
-event ModeratorUpdated(address indexed account, bool isModerator, address indexed updater);
 ```
 
 ## � Usage Examples

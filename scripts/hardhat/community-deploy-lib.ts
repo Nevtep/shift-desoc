@@ -935,7 +935,6 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     "ValuableActionRegistry",
     accessManagerAddress,
     shared.communityRegistry,
-    await timelock.getAddress(),
     nextCommunityId,
   );
   const valuableActionSBT = await deploy<any>("ValuableActionSBT", accessManagerAddress, nextCommunityId);

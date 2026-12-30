@@ -16,6 +16,8 @@ Risk: items 2, 3 and 5 (authority, contracts others consume, deploy). Independen
 - S10 Hardhat and Forge compile and all ABIs are regenerated.
 - S11 An AccessManager belongs to one community: registering or setting one that another community uses reverts. A replaced one is free again. No such rule for the other modules.
 - S12 `BootstrapCoordinator` writes only to modules whose `authority()` is the AccessManager passed by the caller, and rejects a caller whose `ADMIN_ROLE` has an execution delay.
+- S13 `ValuableActionRegistry` has no moderator list: `isModerator`, `setModerator`, `ModeratorUpdated`, its constructor argument, role 17 and the `timelock` argument of `VerificationLayerFactory.deployCore` are removed everywhere. Role id 17 is not reused.
+- S14 The ABIs of the Manager and the indexer and the bytecode bundled in the wizard equal the compiled contracts.
 
 ## Non-goals
 - The Governor settings and the Timelock delay (OpenZeppelin: governance only).
@@ -29,10 +31,11 @@ Risk: items 2, 3 and 5 (authority, contracts others consume, deploy). Independen
 - [x] T5 (S9) Indexer projection.
 - [x] T6 (S9, S10) ABIs, docs and runbook.
 - [x] T8 (S12) `BootstrapCoordinator` authority with tests. Inline.
+- [x] T9 (S13, S14) Moderator list removed; ABIs, wizard bundles and allowlist regenerated. Inline.
 - [x] T7 Independent verification and full suites.
 
 ## Open questions
-- `ValuableActionRegistry.isModerator` / `setModerator` is seeded with the timelock and no contract reads it. Ask the owner before deleting it.
+None.
 
 ## Log
 - L1 (2026-12-30) Owner, verbatim: "La verificación que hacen Param Controller y Community Registry por fuera del Access Manager es porque tienen que chequear los Access Manager de la comunidad en cuestión. Entonces, para saber si es el admin, lo que tienen que hacer es tanto el Param Controller como el Community Registry, cuando se está queriendo setear un valor para la comunidad X, tienen que ir a ver cuál es el Access Manager de esa comunidad X, quién tiene el rol de admin en esa comunidad X y validar usando el patrón de diseño de Access Manager. No guardar admins o guardar time locks, etc. [...] Ese es el relevamiento que hay que hacer, donde hay verificaciones en todos los contratos que estén usando validaciones que no sean a través del Access Manager de cada comunidad para el admin. [...] Lo que importa es el rol. Hace un análisis bien profundo y documenta en este bug que creaste que hay que hacer esas correcciones y hagámoslas ahora porque hay que volver a redesplegar la infraestructura compartida".
@@ -45,3 +48,8 @@ Risk: items 2, 3 and 5 (authority, contracts others consume, deploy). Independen
 - L8 (2026-12-30): Evidence. Full Forge suite: 1432 passed, 35 failed, every failure in a fixture that used the old authority or shared one AccessManager between communities; all of them fixed and their suites rerun. Hardhat: 64 tests, the one that used a removed function was fixed; `communityDeploySafe` failed while the compiler was rewriting artifacts and passed alone (19). Rehearsal of the full deploy: OK, governance-managed. Hardhat and Forge compile; only 4 ABIs change (`CommunityRegistry`, `ICommunityRegistry`, `ParamController`, `Roles`). `check:events` passed; `check:compat` needs indexer environment variables that are not set here, its smoke test ran with the integration suite.
 - Risk: items 2, 3 and 5 (authority, a contract interface consumed by the Manager and the indexer, and the deploy flow).
 - L9 (2026-12-30): Commits: 6e2f559d (T1, T2, T8), c5d662b1 (T6, ABIs), 46b943c8 (T3), 94caad5f (T5), 60a4db95 (T4), 2acd0fbe (T6, docs). Native review mode is off (clone). Next: separate-session completeness audit, then PR when the owner says so.
+- L10 (2026-12-30): Owner, verbatim: "Borrala" / "Quito isModerator y setModerator en todos lados, recompilo y regenero los ABIs" (S13).
+- L11 (2026-12-30): Owner, verbatim: "ok asegurate de que esten copiados los abi actualizados y todo lo que haga falta para que el indexer y el manager tengan actualizados los contratos" (S14). The earlier commits had not regenerated `apps/web/lib/deploy/bundled-contracts`, so the wizard would have deployed old bytecode; `scripts/copy-web-deploy-artifacts.js --check` detects it.
+- L12 (2026-12-30): The metadata hash of `CommunityTokenAddon` changed because a source it imports changed, so the pinned hash of its creation code was updated. The Manager recognises tokens by that exact code. No created token can exist: the last community on Base Sepolia dates from 2026-12-12 and add-ons entered the contracts on 2026-12-18. After the redeploy, a change like this one would need the old code kept.
+- L13 (2026-12-30): Evidence for T9 on the final contracts. Full Forge suite: 1557 passed, 0 failed, 2 skipped. Hardhat: 148 passed. Rehearsal: OK, 94,545,153 gas. Manager unit: 3057 of 3059, the 2 failures (grant count, token code hash) fixed and their areas rerun, 659 passed. Indexer unit 403, integration 317, `check:events` passed. The 67 contract ABIs of each app equal the build, and `copy-web-deploy-artifacts.js --check` verifies the 37 bundles after `hardhat compile --force`; an incremental compile gives other bytecode for some contracts.
+- Risk (T9): items 3 and 5 (a constructor and a factory function lose an argument; the deploy flow changes).

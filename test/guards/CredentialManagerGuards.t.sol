@@ -25,7 +25,7 @@ contract CredentialManagerGuardsTest is Test {
 
     function setUp() public {
         am = new AccessManager(address(this));
-        registry = new ValuableActionRegistry(address(am), address(0xC0), address(this), COMMUNITY_ID);
+        registry = new ValuableActionRegistry(address(am), address(0xC0), COMMUNITY_ID);
         sbt = new ValuableActionSBT(address(am), COMMUNITY_ID);
         manager = new CredentialManager(address(am), address(registry), address(sbt), COMMUNITY_ID);
     }

@@ -135,20 +135,20 @@ contract LayerFactoriesGuardsTest is Test {
     // --- verification ---
 
     function _core(uint256 communityId, address[] memory a, bytes memory code) internal {
-        verification.deployCore(communityId, a[0], a[1], a[2], a[3], "uri", code, code, code, code);
+        verification.deployCore(communityId, a[0], a[1], a[2], "uri", code, code, code, code);
     }
 
     function testVerificationCoreNeedsEveryInput() public {
-        _core(1, _all(4), DEPLOYS);
+        _core(1, _all(3), DEPLOYS);
 
         _expectInvalid("communityId required");
-        _core(0, _all(4), DEPLOYS);
-        for (uint256 i = 0; i < 4; i++) {
+        _core(0, _all(3), DEPLOYS);
+        for (uint256 i = 0; i < 3; i++) {
             vm.expectRevert(Errors.ZeroAddress.selector);
-            _core(1, _addresses(4, i), DEPLOYS);
+            _core(1, _addresses(3, i), DEPLOYS);
         }
         _expectInvalid("create failed");
-        _core(1, _all(4), FAILS);
+        _core(1, _all(3), FAILS);
     }
 
     function _operations(uint256 communityId, address[] memory a, bytes memory code) internal {
