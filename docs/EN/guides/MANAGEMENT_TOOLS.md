@@ -103,7 +103,7 @@ Operational notes:
 
 **Use for:**
 - ✅ Creating new communities
-- ✅ Granting moderator/curator roles
+- ✅ Granting the moderator role
 - ✅ Setting governance parameters (timing, revenue policy, verifier parameters)
 - ✅ Configuring verifier system (VPT parameters)
 - ✅ Managing timelock roles (proposer/executor/canceller/admin)
@@ -235,7 +235,7 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:create \
 
 ### 2. Grant Community Roles
 
-**Grant moderator or curator roles to users**
+**Grant the moderator role, on the AccessManager of the community**
 
 ```bash
 HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role <communityId> <role> <address>
@@ -243,15 +243,11 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role <communityId> <role> <address
 
 **Roles:**
 - `moderator` - Can freeze/archive RequestHub posts and DraftsManager discussions
-- `curator` - Can manage community content and metadata
 
 **Examples:**
 ```bash
 # Grant moderator role
 HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role 2 moderator 0xAbc123...
-
-# Grant curator role
-HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role 2 curator 0xDef456...
 ```
 
 ---
@@ -868,11 +864,12 @@ HARDHAT_NETWORK=base_sepolia pnpm deploy:base-sepolia
 
 **Fix:**
 ```bash
-# The address that can set the parameters of the community
-cast call <COMMUNITY_REGISTRY> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
+# The AccessManager of the community (first field), and whether the wallet holds ADMIN_ROLE there
+cast call <COMMUNITY_REGISTRY> "getCommunityModules(uint256)" <COMMUNITY_ID> --rpc-url <RPC_URL>
+cast call <ACCESS_MANAGER> "hasRole(uint64,address)(bool,uint32)" 0 <WALLET> --rpc-url <RPC_URL>
 ```
 
-Only the community's timelock can set them, so create a governance proposal that calls the ParamController.
+Only an admin of the community can set them. In a Governance-managed community that is the timelock: create a governance proposal that calls the ParamController.
 
 ### "Insufficient funds for gas"
 
@@ -903,7 +900,7 @@ cast balance <YOUR_ADDRESS> --rpc-url <RPC_URL>
 pnpm admin:create <name> <desc> <metadataURI> [parentId]
 
 # Grant roles
-pnpm admin:grant-role <communityId> <moderator|curator> <address>
+pnpm admin:grant-role <communityId> <moderator> <address>
 
 # Set governance params
 pnpm admin:set-params governance <cid> <debate> <vote> <exec>

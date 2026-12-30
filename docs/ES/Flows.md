@@ -531,7 +531,7 @@ sequenceDiagram
     DS->>DS: aprovisionar el Safe de tesorería, desplegar todos los contratos
     DS->>CR: registerCommunity(...) / bootstrapCommunity(...)
     DS->>CR: setModuleAddresses(communityId, modules)
-    DS->>PC: initializeDefaultParameters(communityId, deployerAdmin)
+    DS->>PC: initializeDefaultParameters(communityId)
     DS->>MT: batchMint(founders[], amounts[], reason)
     DS->>DS: escribir deployments/{network}.json
 

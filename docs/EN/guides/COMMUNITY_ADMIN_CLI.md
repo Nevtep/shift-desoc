@@ -51,14 +51,13 @@ HARDHAT_NETWORK=base_sepolia pnpm verify:addresses
 ### 3. Governance Authority
 
 **IMPORTANT**: The wallet or contract that sends the transaction must be:
-- **The community's timelock** (for `set-params` commands). Once the community has a timelock, ParamController accepts changes only from it, so use a governance proposal. Before that, only the ParamController `systemAdmin` can set them, if it is also an admin of the community, OR
-- **CommunityRegistry DEFAULT_ADMIN_ROLE holder** (for `grant-role` commands)
+- **An admin of the community**: it holds `ADMIN_ROLE` (0) in the AccessManager of that community. It is a wallet while the community is Admin-managed and the timelock once it is Governance-managed. This applies to `set-params` and `grant-role`.
 
 Verify with:
 ```bash
-# Who can set the parameters of the community: its timelock, or the system admin while this returns the zero address
-cast call <COMMUNITY_REGISTRY_ADDRESS> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
-cast call <PARAM_CONTROLLER_ADDRESS> "systemAdmin()(address)" --rpc-url <RPC_URL>
+# The AccessManager of the community (first field), and whether the wallet holds ADMIN_ROLE there
+cast call <COMMUNITY_REGISTRY> "getCommunityModules(uint256)" <COMMUNITY_ID> --rpc-url <RPC_URL>
+cast call <ACCESS_MANAGER> "hasRole(uint64,address)(bool,uint32)" 0 <WALLET> --rpc-url <RPC_URL>
 ```
 
 ---
@@ -159,7 +158,7 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:create \
 
 ### 2. Grant Community Roles
 
-**Grant moderator or curator roles for community management**
+**Grant the moderator role, on the AccessManager of the community**
 
 ```bash
 pnpm admin:grant-role <communityId> <role> <address>
@@ -167,20 +166,16 @@ pnpm admin:grant-role <communityId> <role> <address>
 
 **Arguments:**
 - `communityId` - Community ID (1, 2, 3...)
-- `role` - Role to grant: `moderator` | `curator`
+- `role` - Role to grant: `moderator`
 - `address` - Ethereum address to receive the role
 
 **Roles:**
 - **`moderator`** - Can freeze/archive RequestHub posts and DraftsManager discussions
-- **`curator`** - Can manage community content and metadata
 
 **Example:**
 ```bash
 # Grant moderator role for managing discussions
 HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role 2 moderator 0xAbc123...
-
-# Grant curator role for content management
-HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role 2 curator 0xDef456...
 ```
 
 ---
@@ -365,9 +360,6 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier 1 7 5 20 true 1000 8
 HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role 1 moderator 0xMod1
 HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role 1 moderator 0xMod2
 HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role 1 moderator 0xMod3
-
-# Grant curator for content management
-HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role 1 curator 0xCurator
 ```
 
 ---
@@ -389,15 +381,16 @@ cp deployments/latest.json deployments/base_sepolia.json
 
 ### Error: "NotAuthorized" when setting parameters
 
-**Cause:** The community has a timelock, and only the timelock can set its parameters
+**Cause:** The wallet does not hold `ADMIN_ROLE` in the AccessManager of the community
 
 **Fix:**
 ```bash
-# The address that can set the parameters
-cast call <COMMUNITY_REGISTRY> "getTimelock(uint256)(address)" <COMMUNITY_ID> --rpc-url <RPC_URL>
+# The AccessManager of the community (first field), and whether the wallet holds ADMIN_ROLE there
+cast call <COMMUNITY_REGISTRY> "getCommunityModules(uint256)" <COMMUNITY_ID> --rpc-url <RPC_URL>
+cast call <ACCESS_MANAGER> "hasRole(uint64,address)(bool,uint32)" 0 <WALLET> --rpc-url <RPC_URL>
 ```
 
-Create a governance proposal that calls the ParamController. That authority cannot be moved to another address.
+In a Governance-managed community the timelock holds the role: create a governance proposal that calls the ParamController.
 
 ### Error: "Missing address for X"
 
