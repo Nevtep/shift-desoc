@@ -5,7 +5,6 @@ import { useApiQuery } from "./useApiQuery";
 export type RoleDto = {
   id: string;
   communityId: number;
-  source: "access" | "community";
   roleKey: string;
   account: string;
   active: boolean;

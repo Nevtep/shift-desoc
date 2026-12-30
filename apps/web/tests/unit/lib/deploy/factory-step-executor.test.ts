@@ -736,8 +736,6 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         if (address?.toLowerCase() === TIMELOCK && functionName === "hasRole") {
           return Boolean(timelockState[`${roleName(args?.[0])}:${String(args?.[1]).toLowerCase()}`]);
         }
-        // SHI-286: before the handoff the timelock is not yet a registry admin, so the executor must transfer it.
-        if (functionName === "communityAdmins") return Boolean(timelockState.REGISTRY_ADMIN);
         if (functionName === "ADMIN_ROLE") return 0n;
         if (functionName === "extensionModules") return "0x0000000000000000000000000000000000000000";
         if (functionName === "authority") return ACCESS_MANAGER;
@@ -759,8 +757,6 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         const key = `${roleName(call.args[0])}:${target}`;
         if (call.functionName === "grantRole") timelockState[key] = true;
         if (call.functionName === "renounceRole") timelockState[key] = false;
-      } else if (call.functionName === "transferCommunityAdmin") {
-        timelockState.REGISTRY_ADMIN = true;
       } else {
         if (call.functionName === "revokeRole") state[target] = false;
         if (call.functionName === "grantRole") state[target] = true;
@@ -842,7 +838,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       { [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: true }
     );
     const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext()));
-    expect(result.txHashes ?? []).toHaveLength(8);
+    expect(result.txHashes ?? []).toHaveLength(7);
     const calls = writeContractAsync.mock.calls.map(([c]) => [
       c.functionName,
       String(c.address).toLowerCase(),
@@ -854,8 +850,6 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
       ["grantRole", TIMELOCK, GOVERNOR],
       ["grantRole", TIMELOCK, GOVERNOR],
       ["renounceRole", TIMELOCK, DEPLOYER],
-      // SHI-286: the registry admin moves to the timelock while the deployer still holds it.
-      ["transferCommunityAdmin", REGISTRY, TIMELOCK],
       ["grantRole", ACCESS_MANAGER, TIMELOCK],
       ["revokeRole", ACCESS_MANAGER, COORDINATOR],
       ["revokeRole", ACCESS_MANAGER, DEPLOYER]
@@ -890,8 +884,7 @@ describe("FINALIZE_AUTHORITY_MODE branches", () => {
         [`PROPOSER_ROLE:${GOVERNOR}`]: true,
         [`EXECUTOR_ROLE:${GOVERNOR}`]: true,
         [`CANCELLER_ROLE:${GOVERNOR}`]: false,
-        [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: false,
-        REGISTRY_ADMIN: true
+        [`DEFAULT_ADMIN_ROLE:${DEPLOYER}`]: false
       }
     );
     await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", sessionFor("governance_managed"), makeContext()));
@@ -1880,13 +1873,12 @@ describe("SHI-348: jury randomness in the wizard", () => {
       role: string,
       during: (call: any) => boolean,
       unread = false,
-      { admin: isAdmin = true, from = false, registry = true, safe = false }: { admin?: boolean; from?: boolean; registry?: boolean; safe?: boolean } = {},
+      { admin: isAdmin = true, from = false, safe = false }: { admin?: boolean; from?: boolean; safe?: boolean } = {},
     ) => {
       // The wallet also has a timelock role that the design does not give it
       const held = { admin: isAdmin, timelock: [ROLE_IDS.PROPOSER_ROLE, ROLE_IDS.DEFAULT_ADMIN_ROLE], stranger: from && !unread, unread: from && unread, safeOwner: DEPLOYER };
       const c = chain((name, args, address) => {
         const [roleId, account] = args;
-        if (name === "communityAdmins" && !registry) return false;
         if (safe && name === "getCommunityModules") return { ...expectedModules(), treasuryVault: SAFE };
         if (name === "getOwners") return [held.safeOwner];
         if (name === "getThreshold") return 1n;
@@ -1940,11 +1932,11 @@ describe("SHI-348: jury randomness in the wizard", () => {
       expect(unread.held.admin).toBe(true);
     });
 
-    it("also reads them before the Safe and the registry admin move", async () => {
-      const moves = { registry: false, safe: true };
-      const all = ["renounceRole", "renounceRole", "execTransaction", "transferCommunityAdmin", "revokeRole"];
+    it("also reads them before the Safe moves", async () => {
+      const moves = { safe: true };
+      const all = ["renounceRole", "renounceRole", "execTransaction", "revokeRole"];
       expect((await grantedDuring("ADMIN_ROLE", () => false, false, moves)).sent).toEqual(all);
-      for (const [during, sent] of [[renounces("DEFAULT_ADMIN_ROLE"), 2], [(call: any) => call.functionName === "execTransaction", 3], [(call: any) => call.functionName === "transferCommunityAdmin", 4]] as const) {
+      for (const [during, sent] of [[renounces("DEFAULT_ADMIN_ROLE"), 2], [(call: any) => call.functionName === "execTransaction", 3]] as const) {
         const result = await grantedDuring("ADMIN_ROLE", during, false, moves);
         expect(result.message).toMatch(new RegExp(`${STRANGER} holds ADMIN_ROLE`));
         expect(result.sent).toEqual(all.slice(0, sent));
@@ -2125,7 +2117,7 @@ describe("SHI-337: the modules and the registered community must have the same i
         if (functionName === "communityId") return o.moduleId ? o.moduleId(address) : BUILT;
         if (functionName === "communityRegistry") return o.moduleRegistry ? o.moduleRegistry(address) : REGISTRY;
         if (functionName === "getCommunity") return { createdAt: 4n };
-        if (functionName === "communityAdmins") return true; // a stranger can make this wallet an admin
+        if (functionName === "hasCommunityRole") return true; // a stranger can make this wallet an admin
         if (functionName === "getCommunityModules") return o.registeredModules ?? expectedModules();
         if (functionName === "extensionModules") return ZERO;
         if (functionName === "ADMIN_ROLE") return 0n;
@@ -2163,7 +2155,7 @@ describe("SHI-337: the modules and the registered community must have the same i
   afterEach(() => waits.mockRestore());
 
   it.each([
-    ["not admin", "communityAdmins", false],
+    ["not admin", "hasCommunityRole", false],
     ["empty modules", "getCommunityModules", {}],
     ["no creation time", "getCommunity", { createdAt: 0n }],
     ["no event", "getContractEvents", []],
@@ -2175,7 +2167,7 @@ describe("SHI-337: the modules and the registered community must have the same i
   });
 
   it("after the reads run out it suggests Resume first, and claims only what this attempt did", async () => {
-    const chain = setup({ next: 7n, lag: { read: "communityAdmins", answer: false, times: 99 } });
+    const chain = setup({ next: 7n, lag: { read: "hasCommunityRole", answer: false, times: 99 } });
     // an earlier attempt already finished part of the configuration
     const message = await configure(chain, session("CONFIGURE_ACCESS_PERMISSIONS", [`0x${"1".repeat(64)}`])).then(() => "", (e: Error) => e.message);
     expect(message).toMatch(/Use Resume first.*"Start over" only if/s);

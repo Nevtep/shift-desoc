@@ -684,7 +684,6 @@ const dictionaries = {
       setHousingParamController: "Conectar la vivienda al ParamController",
       setHousingTreasury: "Fijar el tesoro de la vivienda",
       handoffTreasurySafe: "Transferir el Safe al timelock",
-      transferRegistryAdmin: "Transferir el admin del registro al timelock",
       plannedPurpose: {
         bootstrapCommunity: "Registra la comunidad y conecta los modulos en el registro.",
         bootstrapAccessAndRuntime: "Aplica roles de acceso e inicializa el runtime en una sola transaccion.",
@@ -702,7 +701,6 @@ const dictionaries = {
         setHousingParamController: "Permite que el modulo de vivienda lea los parametros de politica de la comunidad.",
         setHousingTreasury: "Apunta los ingresos de vivienda al tesoro de la comunidad.",
         handoffTreasurySafe: "Tu billetera sale del Safe: el timelock pasa a ser su unico dueno.",
-        transferRegistryAdmin: "Mueve el admin del registro comunitario de tu billetera al timelock.",
         grantTimelockProposer: "Da al Governor el rol PROPOSER del timelock para encolar propuestas aprobadas.",
         grantTimelockExecutor: "Da al Governor el rol EXECUTOR del timelock para ejecutar propuestas encoladas.",
         grantTimelockCanceller: "Da al Governor el rol CANCELLER del timelock para cancelar operaciones.",
@@ -1548,7 +1546,6 @@ const dictionaries = {
       setHousingParamController: "Connect housing to the ParamController",
       setHousingTreasury: "Set the housing treasury",
       handoffTreasurySafe: "Hand the Safe to the timelock",
-      transferRegistryAdmin: "Hand the registry admin to the timelock",
       plannedPurpose: {
         bootstrapCommunity: "Registers the community and wires its modules in the registry.",
         bootstrapAccessAndRuntime: "Applies access roles and initializes the runtime in one transaction.",
@@ -1566,7 +1563,6 @@ const dictionaries = {
         setHousingParamController: "Lets the housing module read the community policy parameters.",
         setHousingTreasury: "Points housing revenue at the community treasury.",
         handoffTreasurySafe: "Your wallet leaves the Safe: the timelock becomes its only owner.",
-        transferRegistryAdmin: "Moves the community registry admin from your wallet to the timelock.",
         grantTimelockProposer: "Gives the Governor the timelock PROPOSER role so approved proposals can be queued.",
         grantTimelockExecutor: "Gives the Governor the timelock EXECUTOR role so queued proposals can be executed.",
         grantTimelockCanceller: "Gives the Governor the timelock CANCELLER role so operations can be cancelled.",

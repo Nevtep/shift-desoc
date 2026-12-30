@@ -44,8 +44,6 @@ type Props = {
   summary: (values: Record<string, unknown>) => string;
   /** Function is not `restricted` on-chain (e.g. holder claims): no AccessManager check, always direct. */
   unrestricted?: boolean;
-  /** CommunityRegistry/ParamController writer: a registered registry timelock moves the write to a proposal. */
-  timelockGated?: boolean;
   /** Field holding the caller's own SBT id, for `sbtPermitted` functions. */
   callerTokenField?: string;
   /** Payable function: view of the same contract that quotes the value to send. */
@@ -77,7 +75,6 @@ export function ModuleCallForm(props: Props) {
     abi,
     functionName,
     unrestricted: props.unrestricted,
-    timelockGated: props.timelockGated,
     callerTokenId: /^\d+$/.test(callerToken) ? BigInt(callerToken) : undefined,
   });
   const { surface } = writer;

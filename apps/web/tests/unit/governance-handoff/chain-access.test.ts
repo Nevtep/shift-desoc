@@ -47,8 +47,7 @@ function community(override: (call: any) => unknown = () => undefined, history: 
       if (name === "hasRole") return [true, 0];
       if (name === "getAccess") return [0, 0, 0, 0];
       if (name === "guard" || name === "extensionModules") return ZERO;
-      if (["totalSupply", "balanceOf", "communityAdminCount"].includes(name)) return 1n;
-      if (name === "communityAdmins") return args[1] === WALLET;
+      if (["totalSupply", "balanceOf"].includes(name)) return 1n;
       if (name === "arbitrator" || name === "delegates" || name === "communityTreasuries") return WALLET;
       if (name === "getCourse") return { exists: true, verifier: WALLET };
       return true;
@@ -97,12 +96,11 @@ describe("SHI-348: the handoff page refuses to start", () => {
     expect(items[OTHERS]).toMatch(/grants .*\(the node refused .*\).*try again or use another RPC/i);
   });
 
-  /** What the handoff leaves: the timelock holds ADMIN_ROLE and the registry, and the wallet nothing. */
+  /** What the handoff leaves: the timelock holds ADMIN_ROLE, and the wallet nothing. */
   const governed = (stranger = false) => ({ functionName: name, address, args = [] }: any) => {
     if (name === "getAccess" && args[0] === 0n) return [args[1] === TIMELOCK || (stranger && args[1] === STRANGER) ? 1 : 0, 0, 0, 0];
     if (name === "hasRole" && address === MANAGER && args[0] === 0n) return [args[1] === TIMELOCK, 0];
     if (name === "hasRole" && address === MANAGER && args[1] === WALLET) return [false, 0];
-    if (name === "communityAdmins") return args[1] === TIMELOCK;
     return undefined;
   };
 
@@ -173,11 +171,11 @@ describe("SHI-349: the handoff page reads the new grants again right before each
 
   it("is every step that gives something to the timelock for good or takes a power away from the wallet", async () => {
     const guarded = async (walletHasAdmin?: boolean) => (await steps(walletHasAdmin)).filter((step) => step.guard).map(({ id }) => id);
-    expect(await guarded()).toEqual(["safeHandoff", "registryAdminToTimelock", "revokeWalletAdmin", "renounceTimelockAdmin"]);
+    expect(await guarded()).toEqual(["safeHandoff", "revokeWalletAdmin", "renounceTimelockAdmin"]);
     expect(await guarded(false)).toEqual(["renounceTimelockAdmin"]);
   });
 
-  it.each(["safeHandoff", "registryAdminToTimelock", "revokeWalletAdmin"] as const)("%s", async (id) => {
+  it.each(["safeHandoff", "revokeWalletAdmin"] as const)("%s", async (id) => {
     for (const stranger of ["ADMIN_ROLE", "DEFAULT_ADMIN_ROLE", "PROPOSER_ROLE", "CANCELLER_ROLE"]) {
       const { message, sent } = await run(id, { stranger });
       expect(message).toMatch(new RegExp(`${STRANGER} holds ${stranger}.*cast send`));

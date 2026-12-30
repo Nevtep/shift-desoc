@@ -69,7 +69,7 @@ describe("isCommunityOfThisRun", () => {
     });
     const client = {
       readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
-        if (functionName === "communityAdmins") return o.admin ?? true;
+        if (functionName === "hasCommunityRole") return o.admin ?? true;
         if (functionName === "getCommunityModules") return o.registered ?? modules;
         if (functionName === "getCommunity") return { createdAt: 1000n + REGISTERED_AT * 2n };
         throw new Error(`unexpected ${functionName}`);

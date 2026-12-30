@@ -220,7 +220,7 @@ export async function isCommunityOfThisRun(
   const read = (functionName: string, args: readonly unknown[]) =>
     client.readContract({ address: communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName, args });
 
-  if ((await read("communityAdmins", [communityId, deployer])) !== true) return false;
+  if ((await read("hasCommunityRole", [communityId, 0n, deployer])) !== true) return false;
   const registered = (await read("getCommunityModules", [communityId])) as Record<string, string>;
   const sameModules = Object.entries(modules).every(
     ([key, address]) => !isSet(address) || registered[key]?.toLowerCase() === address.toLowerCase(),

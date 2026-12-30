@@ -18,7 +18,7 @@ describe("mock step executor FINALIZE_AUTHORITY_MODE", () => {
   afterEach(() => vi.useRealTimers());
 
   it("emits handoff transactions for governance_managed", async () => {
-    expect(await finalizeTxCount("governance_managed")).toBe(9);
+    expect(await finalizeTxCount("governance_managed")).toBe(8);
   });
 
   it("emits the coordinator revoke and the approver grant for admin_managed", async () => {

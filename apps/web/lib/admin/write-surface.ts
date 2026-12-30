@@ -8,9 +8,6 @@ import { BaseError, ContractFunctionRevertedError } from "viem";
 /** Result of an AccessManager `canCall` read, fail-closed (only an immediate grant is `verified`). */
 export type CanCallStatus = "unknown" | "verified" | "delayed" | "unauthorized" | "unavailable";
 
-/** `timelock-required`: CommunityRegistry has a timelock for the community (R-02), so only it may write. */
-export type RegistryTimelockGate = "none" | "timelock-required" | "unknown" | "unavailable";
-
 export type WriteSurfaceInput = {
   walletConnected: boolean;
   moduleResolved: boolean;
@@ -21,7 +18,6 @@ export type WriteSurfaceInput = {
   governorPresent: boolean;
   /** The caller named its own SBT: `sbtPermitted` functions admit holders that AccessManager does not know. */
   positionNamed?: boolean;
-  registryTimelockGate: RegistryTimelockGate;
   /** AccessManager role guarding the selector (`getTargetFunctionRole`), when readable. */
   roleId?: number;
   /**
@@ -36,7 +32,6 @@ export type WriteSurfaceReason =
   | "module_unresolved"
   | "modules_unreadable"
   | "modules_unavailable"
-  | "timelock_without_governor"
   | "delayed_grant"
   | "needs_role"
   | "needs_function_role"
@@ -52,7 +47,7 @@ const disabled = (reason: WriteSurfaceReason, roleId?: number): WriteSurface =>
   roleId === undefined ? { kind: "disabled", reason } : { kind: "disabled", reason, roleId };
 
 /** Anything not yet answered is "checking"; anything unreadable fails closed as "unverifiable". */
-function pendingReason(status: CanCallStatus | RegistryTimelockGate): WriteSurfaceReason | null {
+function pendingReason(status: CanCallStatus): WriteSurfaceReason | null {
   if (status === "unknown") return "checking";
   if (status === "unavailable") return "unverifiable";
   return null;
@@ -65,12 +60,6 @@ export function decideWriteSurface(input: WriteSurfaceInput): WriteSurface {
   if (input.modulesRead === "unavailable") return disabled("modules_unavailable");
   if (input.modulesRead === "loading") return disabled("checking");
   if (!input.moduleResolved) return disabled("module_unresolved");
-
-  const gatePending = pendingReason(input.registryTimelockGate);
-  if (gatePending) return disabled(gatePending);
-  if (input.registryTimelockGate === "timelock-required") {
-    return input.governorPresent ? { kind: "proposal" } : disabled("timelock_without_governor");
-  }
 
   if (input.walletCanCall === "verified") return { kind: "direct" };
   // Only the contract can answer for a holder (the simulation that precedes every send does).

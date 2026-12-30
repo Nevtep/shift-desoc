@@ -177,11 +177,9 @@ describe("readHandoffState", () => {
     [`hasRole:0xadmin,${WALLET}`]: true,
     MEMBER_COURSE: "0xcourse",
     getCourse: { exists: true, verifier: A(0xbb) },
-    communityAdmins: false,
-    communityAdminCount: 1n,
   };
 
-  it("reads authority, founder power, timelock roles, course and registry admin, and attaches the admin_managed wiring checks", async () => {
+  it("reads authority, founder power, timelock roles, course, and attaches the admin_managed wiring checks", async () => {
     const client = fakeClient(baseReads);
     const checks = [{ key: "ROLE_RR_DISTRIBUTOR" as const, label: "x", passed: true }];
     const readWiring = vi.fn(async () => checks);
@@ -202,9 +200,6 @@ describe("readHandoffState", () => {
     expect(state.governorTimelockRoles).toEqual({ proposer: true, executor: false, canceller: true });
     expect(state.walletTimelockAdmin).toBe(true);
     expect(state.memberCourse).toEqual({ exists: true, verifierIsTimelock: false });
-    expect(state.timelockIsRegistryAdmin).toBe(false);
-    expect(state.walletIsRegistryAdmin).toBe(false);
-    expect(state.registryAdminCount).toBe(1n);
     expect(state.timelockAdminExecutionDelay).toBe(0);
     expect(state.wiringChecks).toBe(checks);
     expect(readWiring).toHaveBeenCalledWith("admin_managed", expect.anything());

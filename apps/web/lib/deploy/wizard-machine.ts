@@ -36,7 +36,6 @@ export type PlannedTransactionId =
   | "setWorkOffersArbitrator"
   | "keepCredentialApprover"
   | "handoffTreasurySafe"
-  | "transferRegistryAdmin"
   | "bootstrapAccessAndRuntime"
   | "bootstrapMembership"
   | "admitFounderMember"
@@ -86,7 +85,6 @@ const PLAN_ALLOW_TREASURY_OFFERS: PlannedTransaction = { id: "allowTreasuryWorkO
 const PLAN_WORK_OFFERS_ARBITRATOR: PlannedTransaction = { id: "setWorkOffersArbitrator", contract: "WorkOffers", functionName: "setArbitrator" };
 const PLAN_KEEP_APPROVER: PlannedTransaction = { id: "keepCredentialApprover", contract: "AccessManager", functionName: "grantRole" };
 const PLAN_HANDOFF_SAFE: PlannedTransaction = { id: "handoffTreasurySafe", contract: "Safe", functionName: "execTransaction" };
-const PLAN_TRANSFER_REGISTRY_ADMIN: PlannedTransaction = { id: "transferRegistryAdmin", contract: "CommunityRegistry", functionName: "transferCommunityAdmin" };
 const PLAN_BOOTSTRAP_ACCESS: PlannedTransaction = { id: "bootstrapAccessAndRuntime", contract: "BootstrapCoordinator", functionName: "bootstrapAccessAndRuntime" };
 const PLAN_BOOTSTRAP_MEMBERSHIP: PlannedTransaction = { id: "bootstrapMembership", contract: "BootstrapCoordinator", functionName: "bootstrapMembership" };
 const PLAN_ADMIT_FOUNDER: PlannedTransaction = { id: "admitFounderMember", contract: "BootstrapCoordinator", functionName: "bootstrapMembership" };
@@ -160,9 +158,8 @@ export function getPlannedTransactions(
           PLAN_TIMELOCK_EXECUTOR,
           PLAN_TIMELOCK_CANCELLER,
           PLAN_TIMELOCK_RENOUNCE,
-          // SHI-245/SHI-286: the Safe and the registry admin move to the timelock while the deployer still holds both.
+          // SHI-245: the Safe moves to the timelock while the deployer still owns it.
           ...(safeFlow ? [PLAN_HANDOFF_SAFE] : []),
-          PLAN_TRANSFER_REGISTRY_ADMIN,
           PLAN_GRANT_TIMELOCK,
           PLAN_REVOKE_COORDINATOR,
           PLAN_REVOKE_DEPLOYER

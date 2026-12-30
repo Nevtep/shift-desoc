@@ -38,7 +38,6 @@ const RUN = {
 
 type Overrides = Partial<{
   failEngagementsRole: boolean;
-  failRegistryAdmin: boolean;
   routerTreasury: string;
   tokenTreasury: string;
   vault: string;
@@ -58,7 +57,7 @@ function client(o: Overrides, helperHash: string) {
   return {
     getBytecode: vi.fn(async () => undefined),
     getStorageAt: vi.fn(async () => undefined),
-    readContract: vi.fn(async ({ functionName, args, address }: any) => {
+    readContract: vi.fn(async ({ functionName, args }: any) => {
       if (functionName === "getCommunityModules") return { ...MODULES, treasuryVault: o.vault ?? SAFE };
       if (functionName === "authority") return ACCESS_MANAGER;
       if (functionName === "hasRole") {
@@ -74,10 +73,6 @@ function client(o: Overrides, helperHash: string) {
       if (functionName === "timelock") return o.guardTimelock ?? TIMELOCK;
       if (functionName === "handoffHelperCodehash") return o.guardCodehash ?? helperHash;
       if (functionName === "handoffHelper") return o.guardHelper ?? HELPER;
-      if (functionName === "communityAdmins" || functionName === "communityAdminCount") {
-        if (o.failRegistryAdmin) throw new Error("rpc down");
-        return functionName === "communityAdmins" ? address === REGISTRY && args[1] === TIMELOCK : 1n;
-      }
       if (functionName === "MEMBER_COURSE") return "0x".padEnd(66, "0");
       if (functionName === "getCourse") return { verifier: TIMELOCK, active: true, exists: true };
       if (functionName === "isMember") return true;
@@ -105,13 +100,6 @@ describe("readVerificationSnapshot treasury facts (fail closed + Hardhat parity)
     const snapshot = await readVerificationSnapshot(client({ failEngagementsRole: true }, hash), 84532, 3, RUN);
     expect(snapshot.roles.vaIssuerEngagements).toBeUndefined();
     expect(snapshot.unreadable).toContain("vaIssuerEngagements");
-  });
-
-  it("marks a registry admin read that failed as unreadable", async () => {
-    const hash = await expectedHelperHash();
-    const snapshot = await readVerificationSnapshot(client({ failRegistryAdmin: true }, hash), 84532, 3, RUN, { deployer: DEPLOYER, timelock: TIMELOCK } as any);
-    expect(snapshot.registryAdmin).toBeUndefined();
-    expect(snapshot.unreadable).toContain("registryAdmin");
   });
 
   it("passes the parity facts when everything points at the Safe, the guard is bound and pinned, and guardians hold the role", async () => {
