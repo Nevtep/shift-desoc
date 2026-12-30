@@ -19,8 +19,6 @@ type Meta {
 type Query {
   communities(id: Int!): communities
   communitiess(where: communitiesFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): communitiesPage!
-  communityAdmins(id: String!): communityAdmins
-  communityAdminss(where: communityAdminsFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): communityAdminsPage!
   modulePauseState(moduleAddress: String!): modulePauseState
   modulePauseStates(where: modulePauseStateFilter, orderBy: String, orderDirection: String, before: String, after: String, limit: Int): modulePauseStatePage!
   engagementVerificationEvents(id: String!): engagementVerificationEvents
@@ -278,98 +276,6 @@ input communitiesFilter {
   createdAt_ends_with: String
   createdAt_not_starts_with: String
   createdAt_not_ends_with: String
-}
-
-type communityAdmins {
-  id: String!
-  communityId: Int!
-  account: String!
-  active: Boolean!
-  grantedBy: String
-  revokedBy: String
-  updatedAtBlock: BigInt!
-  updatedAt: String!
-}
-
-type communityAdminsPage {
-  items: [communityAdmins!]!
-  pageInfo: PageInfo!
-  totalCount: Int!
-}
-
-input communityAdminsFilter {
-  AND: [communityAdminsFilter]
-  OR: [communityAdminsFilter]
-  id: String
-  id_not: String
-  id_in: [String]
-  id_not_in: [String]
-  id_contains: String
-  id_not_contains: String
-  id_starts_with: String
-  id_ends_with: String
-  id_not_starts_with: String
-  id_not_ends_with: String
-  communityId: Int
-  communityId_not: Int
-  communityId_in: [Int]
-  communityId_not_in: [Int]
-  communityId_gt: Int
-  communityId_lt: Int
-  communityId_gte: Int
-  communityId_lte: Int
-  account: String
-  account_not: String
-  account_in: [String]
-  account_not_in: [String]
-  account_contains: String
-  account_not_contains: String
-  account_starts_with: String
-  account_ends_with: String
-  account_not_starts_with: String
-  account_not_ends_with: String
-  active: Boolean
-  active_not: Boolean
-  active_in: [Boolean]
-  active_not_in: [Boolean]
-  grantedBy: String
-  grantedBy_not: String
-  grantedBy_in: [String]
-  grantedBy_not_in: [String]
-  grantedBy_contains: String
-  grantedBy_not_contains: String
-  grantedBy_starts_with: String
-  grantedBy_ends_with: String
-  grantedBy_not_starts_with: String
-  grantedBy_not_ends_with: String
-  revokedBy: String
-  revokedBy_not: String
-  revokedBy_in: [String]
-  revokedBy_not_in: [String]
-  revokedBy_contains: String
-  revokedBy_not_contains: String
-  revokedBy_starts_with: String
-  revokedBy_ends_with: String
-  revokedBy_not_starts_with: String
-  revokedBy_not_ends_with: String
-  updatedAtBlock: BigInt
-  updatedAtBlock_not: BigInt
-  updatedAtBlock_in: [BigInt]
-  updatedAtBlock_not_in: [BigInt]
-  updatedAtBlock_gt: BigInt
-  updatedAtBlock_lt: BigInt
-  updatedAtBlock_gte: BigInt
-  updatedAtBlock_lte: BigInt
-  updatedAt: String
-  updatedAt_not: String
-  updatedAt_in: [String]
-  updatedAt_not_in: [String]
-  updatedAt_contains: String
-  updatedAt_not_contains: String
-  updatedAt_starts_with: String
-  updatedAt_ends_with: String
-  updatedAt_not_starts_with: String
-  updatedAt_not_ends_with: String
 }
 
 type modulePauseState {
@@ -8693,7 +8599,6 @@ input membershipInvitesFilter {
 type communityRoles {
   id: String!
   communityId: Int!
-  source: String!
   roleKey: String!
   account: String!
   active: Boolean!
@@ -8730,16 +8635,6 @@ input communityRolesFilter {
   communityId_lt: Int
   communityId_gte: Int
   communityId_lte: Int
-  source: String
-  source_not: String
-  source_in: [String]
-  source_not_in: [String]
-  source_contains: String
-  source_not_contains: String
-  source_starts_with: String
-  source_ends_with: String
-  source_not_starts_with: String
-  source_not_ends_with: String
   roleKey: String
   roleKey_not: String
   roleKey_in: [String]
