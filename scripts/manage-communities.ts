@@ -39,7 +39,6 @@ interface AddressBook {
   valuableActionRegistry: string;
   engagements: string;
   valuableActionSBT: string;
-  communityToken: string;
   revenueRouter?: string;
   cohortRegistry?: string;
   investmentCohortManager?: string;
@@ -51,6 +50,9 @@ interface AddressBook {
   commerceDisputes?: string;
   housingManager?: string;
   marketplace?: string;
+  storeCatalog?: string;
+  sbtPermissions?: string;
+  positionSanctions?: string;
   projectFactory?: string;
 }
 
@@ -83,7 +85,6 @@ function loadDeploymentAddresses(network: string): AddressBook {
       valuableActionRegistry: process.env.VALUABLE_ACTION_REGISTRY_ADDRESS || "",
       engagements: process.env.ENGAGEMENTS_ADDRESS || "",
       valuableActionSBT: process.env.VALUABLE_ACTION_SBT_ADDRESS || "",
-      communityToken: process.env.COMMUNITY_TOKEN_ADDRESS || "",
       revenueRouter: process.env.REVENUE_ROUTER_ADDRESS || "",
       cohortRegistry: process.env.COHORT_REGISTRY_ADDRESS || "",
       investmentCohortManager: process.env.INVESTMENT_COHORT_MANAGER_ADDRESS || "",
@@ -95,6 +96,9 @@ function loadDeploymentAddresses(network: string): AddressBook {
       commerceDisputes: process.env.COMMERCE_DISPUTES_ADDRESS || "",
       housingManager: process.env.HOUSING_MANAGER_ADDRESS || "",
       marketplace: process.env.MARKETPLACE_ADDRESS || "",
+      storeCatalog: process.env.STORE_CATALOG_ADDRESS || "",
+      sbtPermissions: process.env.SBT_PERMISSIONS_ADDRESS || "",
+      positionSanctions: process.env.POSITION_SANCTIONS_ADDRESS || "",
       projectFactory: process.env.PROJECT_FACTORY_ADDRESS || "",
     };
   }
@@ -214,10 +218,12 @@ class CommunityAdmin {
       revenueRouter: this.addresses.revenueRouter || ethers.ZeroAddress,
       treasuryVault: ethers.ZeroAddress,
       treasuryAdapter: this.addresses.treasuryAdapter,
-      communityToken: this.addresses.communityToken || ethers.ZeroAddress,
       paramController: this.addresses.paramController,
       commerceDisputes: this.addresses.commerceDisputes || ethers.ZeroAddress,
       marketplace: this.addresses.marketplace || ethers.ZeroAddress,
+      storeCatalog: this.addresses.storeCatalog || ethers.ZeroAddress,
+      sbtPermissions: this.addresses.sbtPermissions || ethers.ZeroAddress,
+      positionSanctions: this.addresses.positionSanctions || ethers.ZeroAddress,
       housingManager: this.addresses.housingManager || ethers.ZeroAddress,
       projectFactory: this.addresses.projectFactory || ethers.ZeroAddress,
     };

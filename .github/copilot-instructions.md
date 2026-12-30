@@ -652,7 +652,6 @@ struct ValuableAction {
 
     // Governance Requirements
     address proposer;              // Who proposed this Valuable Action
-    bool requiresGovernanceApproval; // Whether this action needs community vote to activate
 
     // Metadata
     string evidenceSpecCID;        // IPFS: detailed evidence requirements
@@ -661,7 +660,6 @@ struct ValuableAction {
     // Time-Based Parameters
     uint64 activationDelay;        // Governance approval → active period
     uint64 deprecationWarning;     // Time before auto-deactivation
-    bool founderVerified;          // Special status for community bootstrapping
 }
 
 // Engagement workflow: submit → verify (M-of-N) → approve → mint SBT + MembershipTokens

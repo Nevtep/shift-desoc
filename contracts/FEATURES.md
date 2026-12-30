@@ -165,7 +165,7 @@ Composer authority surface update (2026-04): manager draft action availability i
 | **Max Concurrent Limit** | Action types can limit how many active engagements a participant may have simultaneously. |
 | **Issuance Pausing** | Global pause switch for SBT issuance in emergencies. |
 | **Community Narrowing** | Per-community allowlists restrict which modules can issue SBTs. |
-| **Founder Bootstrap** | Founder whitelist for initial community setup before governance is fully operational. |
+| **Founder Bootstrap** | The deploy gives each founder wallet membership tokens, the member credential and the treasury guardian role. The registry keeps no list of founders. |
 | **Manager Canonical Route** | Work-verification UX uses canonical `/engagements` routes, with temporary `/claims` compatibility wrappers during migration. |
 | **Manager Valuable Action Admin (Feature 012)** | Community-scoped catalog/detail/admin route with fail-closed authority modes: `direct_write`, `governance_required`, `blocked`. |
 | **Projection Readiness Transparency** | Indexer/web readiness surfaced as `healthy`, `lagging`, `unavailable`; admin operations are gated when projection is unavailable. |
