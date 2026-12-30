@@ -50,7 +50,6 @@ contract StoreCatalogTest is StoreFixture {
         cfg.communityId = COMMUNITY_ID;
         cfg.valuableActionRegistry = stub;
         cfg.verifierPowerToken = stub;
-        cfg.founder = address(this);
         cfg.valuableActionSBT = address(sbt);
         cfg.revenueRouter = stub;
         cfg.treasuryAdapter = stub;

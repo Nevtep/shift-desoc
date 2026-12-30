@@ -1225,17 +1225,6 @@
       "contractName": "ValuableActionRegistry",
       "roleName": "ADMIN_ROLE",
       "roleValue": "adminRole",
-      "selector": "0xef4ec047",
-      "signature": "addFounder(address)",
-      "sourceFile": "apps/web/lib/deploy/access-matrix.json",
-      "sourceLine": 1,
-      "targetKey": "valuableActionRegistry",
-      "targetVariable": "valuableActionRegistry"
-    },
-    {
-      "contractName": "ValuableActionRegistry",
-      "roleName": "ADMIN_ROLE",
-      "roleValue": "adminRole",
       "selector": "0xff012a43",
       "signature": "setValuableActionSBT(address)",
       "sourceFile": "apps/web/lib/deploy/access-matrix.json",

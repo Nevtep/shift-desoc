@@ -197,13 +197,12 @@ contract EngagementsTest is JuryDraws {
 
         // Allow governance (AccessManager admin) to call registry admin functions
         vm.startPrank(governance);
-        bytes4[] memory registryAdminSelectors = new bytes4[](6);
+        bytes4[] memory registryAdminSelectors = new bytes4[](5);
         registryAdminSelectors[0] = actionRegistry.setValuableActionSBT.selector;
         registryAdminSelectors[1] = actionRegistry.setIssuanceModule.selector;
         registryAdminSelectors[2] = actionRegistry.setCommunityNarrowing.selector;
         registryAdminSelectors[3] = actionRegistry.setCommunityIssuanceModule.selector;
-        registryAdminSelectors[4] = actionRegistry.addFounder.selector;
-        registryAdminSelectors[5] = actionRegistry.setIssuancePaused.selector;
+        registryAdminSelectors[4] = actionRegistry.setIssuancePaused.selector;
         accessManager.setTargetFunctionRole(address(actionRegistry), registryAdminSelectors, accessManager.ADMIN_ROLE());
 
         // Allow governance to manage verifier contracts

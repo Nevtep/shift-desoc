@@ -237,7 +237,6 @@ contract BootstrapCoordinatorGuardsTest is Test {
         cfg.communityId = COMMUNITY_ID;
         cfg.valuableActionRegistry = module;
         cfg.verifierPowerToken = module;
-        cfg.founder = founder;
         cfg.valuableActionSBT = module;
         cfg.revenueRouter = module;
         cfg.treasuryAdapter = module;
@@ -272,10 +271,6 @@ contract BootstrapCoordinatorGuardsTest is Test {
 
         cfg = _runtimeConfig();
         cfg.verifierPowerToken = address(0);
-        _expectMissingAddress(cfg);
-
-        cfg = _runtimeConfig();
-        cfg.founder = address(0);
         _expectMissingAddress(cfg);
 
         cfg = _runtimeConfig();
@@ -330,7 +325,6 @@ contract BootstrapCoordinatorGuardsTest is Test {
         _bootstrapRuntime(cfg);
 
         assertEq(ValuableActionRegistry(cfg.valuableActionRegistry).valuableActionSBT(), module);
-        assertTrue(ValuableActionRegistry(cfg.valuableActionRegistry).founderWhitelist(founder));
         assertTrue(VerifierPowerToken1155(cfg.verifierPowerToken).communityInitialized());
         assertEq(RevenueRouter(cfg.revenueRouter).communityTreasuries(), vault);
         assertTrue(RevenueRouter(cfg.revenueRouter).supportedTokens(usdc));

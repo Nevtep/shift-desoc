@@ -34,7 +34,6 @@ struct RuntimeBootstrapConfig {
   uint256 communityId;
   address valuableActionRegistry;
   address verifierPowerToken;
-  address founder;
   address valuableActionSBT;
   address revenueRouter;
   address treasuryAdapter;
@@ -90,7 +89,7 @@ Realiza un bootstrap completo en una sola llamada al coordinador:
 
 1. Aplica todas las asignaciones de roles por selector y concesiones de roles.
 2. Inicializa los metadatos de la comunidad en el token de poder de verificador (si no están inicializados).
-3. Vincula las referencias de runtime de ValuableActionRegistry (`valuableActionSBT`, lista de fundadores).
+3. Vincula las referencias de runtime de ValuableActionRegistry (`valuableActionSBT`).
 4. Define la tesorería de RevenueRouter y los tokens soportados.
 5. Define la lista de tokens permitidos de TreasuryAdapter y los bps de tope. El `treasuryVault` es la dirección del Safe de tesorería de la comunidad.
 6. Activa la comunidad en StoreCatalog, para que sus ofertas se puedan vender.

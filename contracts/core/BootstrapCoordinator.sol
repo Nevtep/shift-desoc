@@ -69,12 +69,8 @@ interface IValuableActionRegistryBootstrap {
     function valuableActionSBT() external view returns (address);
 
 
-    function founderWhitelist(address founder) external view returns (bool);
-
     function setValuableActionSBT(address sbt) external;
 
-
-    function addFounder(address founder) external;
 }
 
 interface IVerifierPowerTokenBootstrap {
@@ -132,7 +128,6 @@ contract BootstrapCoordinator {
         uint256 communityId;
         address valuableActionRegistry;
         address verifierPowerToken;
-        address founder;
         address valuableActionSBT;
         address revenueRouter;
         address treasuryAdapter;
@@ -429,7 +424,6 @@ contract BootstrapCoordinator {
         if (cfg.communityId == 0) revert Errors.InvalidInput("Invalid communityId");
         if (cfg.valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
         if (cfg.verifierPowerToken == address(0)) revert Errors.ZeroAddress();
-        if (cfg.founder == address(0)) revert Errors.ZeroAddress();
         if (cfg.valuableActionSBT == address(0)) revert Errors.ZeroAddress();
         if (cfg.revenueRouter == address(0)) revert Errors.ZeroAddress();
         if (cfg.treasuryAdapter == address(0)) revert Errors.ZeroAddress();
@@ -445,10 +439,6 @@ contract BootstrapCoordinator {
         IValuableActionRegistryBootstrap registry = IValuableActionRegistryBootstrap(cfg.valuableActionRegistry);
         if (registry.valuableActionSBT() != cfg.valuableActionSBT) {
             registry.setValuableActionSBT(cfg.valuableActionSBT);
-        }
-
-        if (!registry.founderWhitelist(cfg.founder)) {
-            registry.addFounder(cfg.founder);
         }
 
         IVerifierPowerTokenBootstrap vpt = IVerifierPowerTokenBootstrap(cfg.verifierPowerToken);

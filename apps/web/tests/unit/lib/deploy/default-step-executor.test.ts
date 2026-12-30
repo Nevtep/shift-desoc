@@ -205,8 +205,6 @@ describe("factory-step-executor strict staging guards", () => {
             return "0x1000000000000000000000000000000000000013";
           case "isIssuanceModule":
             return true;
-          case "founderWhitelist":
-            return true;
           case "communityTreasuries":
             return "0x1111111111111111111111111111111111111111";
           case "supportedTokens":

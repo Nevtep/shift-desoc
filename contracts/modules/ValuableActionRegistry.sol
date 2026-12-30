@@ -106,10 +106,6 @@ contract ValuableActionRegistry is AccessManaged {
     /// @notice CommunityRegistry for resolving per-community module addresses
     CommunityRegistry public immutable communityRegistry;
     
-    /// @notice System for founder verification (single-community bootstrap security)
-    mapping(address => bool) internal _founderWhitelist;
-    address[] internal _communityFounders;
-
     /// @notice Ensure issuance is not paused and SBT set
     modifier issuanceEnabled() {
         if (issuancePaused) revert Errors.InvalidInput("Issuance paused");
@@ -162,17 +158,6 @@ contract ValuableActionRegistry is AccessManaged {
     function setCommunityIssuanceModule(address module, bool allowed) external restricted {
         if (module == address(0)) revert Errors.ZeroAddress();
         _isCommunityIssuanceModule[module] = allowed;
-    }
-
-    /// @notice Add founder to whitelist for community bootstrap
-    /// @param founder Address to add as founder
-    function addFounder(address founder) external restricted {
-        if (founder == address(0)) revert Errors.ZeroAddress();
-        
-        if (!_founderWhitelist[founder]) {
-            _founderWhitelist[founder] = true;
-            _communityFounders.push(founder);
-        }
     }
 
     /// @notice Propose a valuable action as a community member; it stays pending until governance activates it
@@ -425,16 +410,6 @@ contract ValuableActionRegistry is AccessManaged {
                 ids[index++] = i;
             }
         }
-    }
-
-    /// @notice Get founders for this community-scoped registry
-    /// @return founders Array of founder addresses
-    function getCommunityFounders() external view returns (address[] memory founders) {
-        return _communityFounders;
-    }
-
-    function founderWhitelist(address founder) external view returns (bool) {
-        return _founderWhitelist[founder];
     }
 
     function isCommunityIssuanceModule(address module) external view returns (bool) {

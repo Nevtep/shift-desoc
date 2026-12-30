@@ -60,7 +60,6 @@
         "setIssuanceModule(address,bool)",
         "setCommunityNarrowing(bool)",
         "setCommunityIssuanceModule(address,bool)",
-        "addFounder(address)",
         "proposeValuableActionByAuthority((uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string),bytes32)",
         "rejectPendingValuableAction(uint256)",
         "activateFromGovernance(uint256,bytes32)",

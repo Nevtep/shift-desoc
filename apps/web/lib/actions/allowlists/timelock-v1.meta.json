@@ -30,9 +30,9 @@
     "verifierPowerToken": [],
     "workOffers": []
   },
-  "profileHash": "a97810ae0e495fe03c73dbb9a624dadf907f52a870fae01b946170f58a3d86ef",
+  "profileHash": "2b93572b7f1557164460ec2c3297e367b936344a7752f520065d5477767aabb5",
   "profileId": "timelock-v1",
-  "signatureCount": 105,
+  "signatureCount": 104,
   "skippedTargets": [],
   "targetCount": 21
 }

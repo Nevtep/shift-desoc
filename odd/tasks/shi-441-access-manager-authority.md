@@ -18,6 +18,7 @@ Risk: items 2, 3 and 5 (authority, contracts others consume, deploy). Independen
 - S12 `BootstrapCoordinator` writes only to modules whose `authority()` is the AccessManager passed by the caller, and rejects a caller whose `ADMIN_ROLE` has an execution delay.
 - S13 `ValuableActionRegistry` has no moderator list: `isModerator`, `setModerator`, `ModeratorUpdated`, its constructor argument, role 17 and the `timelock` argument of `VerificationLayerFactory.deployCore` are removed everywhere. Role id 17 is not reused.
 - S14 The ABIs of the Manager and the indexer and the bytecode bundled in the wizard equal the compiled contracts.
+- S15 `ValuableActionRegistry` has no founder list: `addFounder`, `founderWhitelist`, `getCommunityFounders`, the `founder` field of `RuntimeBootstrapConfig` and the "Add founder" proposal of the Manager are removed everywhere. The founders of the wizard still receive membership tokens, the member credential and the guardian role.
 
 ## Non-goals
 - The Governor settings and the Timelock delay (OpenZeppelin: governance only).
@@ -32,6 +33,7 @@ Risk: items 2, 3 and 5 (authority, contracts others consume, deploy). Independen
 - [x] T6 (S9, S10) ABIs, docs and runbook.
 - [x] T8 (S12) `BootstrapCoordinator` authority with tests. Inline.
 - [x] T9 (S13, S14) Moderator list removed; ABIs, wizard bundles and allowlist regenerated. Inline.
+- [x] T10 (S15, S14) Founder list removed; copies regenerated. Inline.
 - [x] T7 Independent verification and full suites.
 
 ## Open questions
@@ -53,3 +55,9 @@ None.
 - L12 (2026-12-30): The metadata hash of `CommunityTokenAddon` changed because a source it imports changed, so the pinned hash of its creation code was updated. The Manager recognises tokens by that exact code. No created token can exist: the last community on Base Sepolia dates from 2026-12-12 and add-ons entered the contracts on 2026-12-18. After the redeploy, a change like this one would need the old code kept.
 - L13 (2026-12-30): Evidence for T9 on the final contracts. Full Forge suite: 1557 passed, 0 failed, 2 skipped. Hardhat: 148 passed. Rehearsal: OK, 94,545,153 gas. Manager unit: 3057 of 3059, the 2 failures (grant count, token code hash) fixed and their areas rerun, 659 passed. Indexer unit 403, integration 317, `check:events` passed. The 67 contract ABIs of each app equal the build, and `copy-web-deploy-artifacts.js --check` verifies the 37 bundles after `hardhat compile --force`; an incremental compile gives other bytecode for some contracts.
 - Risk (T9): items 3 and 5 (a constructor and a factory function lose an argument; the deploy flow changes).
+- L14 (2026-12-30): Commit 50196859 (T9), pushed. Owner, verbatim: "para que necesitamos una lista de founders? suena como algo que en todo caso tendria que operarse desde el manage dando roles o mintieando tokens". The list let a founder skip governance for the first actions; commit 7b166ec3 (2025-12-21) removed that check and left the list without effect.
+- L15 (2026-12-30): Owner, verbatim: "si borrala, corregí \"alrededor\" osea esa propuesta de add founder no va, y revisá tambien el wizard que hace si uno agrega founders exactamente?" (S15). The wizard never used the list for them: it recorded only the deployer.
+- L16 (2026-12-30): Owner, verbatim: "quiero que dejes el pr listo y despliegues con los cambios de esta rama, cuando la auditoria termine y no haya mas correcciones y el pr esté listo para merge hacé el redeploy de la shared infra y dejame todas las variables listas". Addresses that stay stored next to a role, on purpose: `ParamController.systemAdmin` (links the registry once), `CohortRegistry.revenueRouter` and `cohortManager` (an admin cannot replace them without the investors that are owed), `TreasuryPolicyGuard.timelock` (the Safe is in governance state).
+- L17 (2026-12-30): Preliminary audit of 50196859 (separate session): no way around the authority in the contracts. Corrected with T10: role 17 still offered by the Manager roles page (S13); `manage-communities.ts` required a `communityToken` that current deploys do not record; the CLI guides said that registering grants the admin role, and did not say that `create` needs an unused AccessManager (S9, S11); selector rows of the checklist (141); moderators and curators stored in the registry in the agent instructions (S9).
+- L18 (2026-12-30): Evidence for T10 on the final contracts, after a forced Hardhat compile. Forge: 1555 passed, 0 failed, 2 skipped (two tests of the list removed). Hardhat: 148 passed. Rehearsal: OK, governance-managed, 181 transactions, 94,346,205 gas. Indexer: unit, integration and `check:events` passed. Manager: 3058 of 3059; the failure used the retired role 17 and passes after the correction. 67 ABIs per app and 37 wizard bundles equal the build. Not run: indexer `check:compat` (missing environment). Native review is off for this clone.
+- L19 (2026-12-30): Owner, verbatim: "si usa el .env de la carpeta principal pero desplegá solo la shared infra y dame los valores de start block los registries las factories y el coordinator para poder actualizar mi .env antes de desplegar la comunidad 1".

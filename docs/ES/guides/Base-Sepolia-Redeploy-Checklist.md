@@ -109,7 +109,7 @@ rm deployments/base_sepolia.json deployments/latest.json
 
 (Alternativa: conserva los archivos y exporta `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` para el paso 3.1. Entonces `startBlock` conserva el valor viejo, más bajo: usa como `START_BLOCK` y como `COMMUNITY_REGISTRY_START_BLOCK` del indexador el bloque del registro nuevo (el de su transacción de despliegue). El valor viejo no rompe nada, pero el indexador reprocesa más bloques de los necesarios.)
 
-**3.1 Infra compartida** (9 transacciones, unos 13,6 M de gas)
+**3.1 Infra compartida** (9 transacciones, unos 12,9 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base_sepolia
@@ -120,7 +120,7 @@ Escribe `deployments/base_sepolia.json` y `deployments/latest.json` (`addresses`
 
 Anota ahora el valor de `START_BLOCK`. El paso 3.2 reemplaza `startBlock` en el registro con el bloque donde **empezó** el despliegue de esa comunidad. El indexador necesita el anterior, para ver todas las comunidades del registro.
 
-**3.2 Stack de la comunidad con Safe, guard y helper** (66 transacciones, unos 73,4 M de gas)
+**3.2 Stack de la comunidad con Safe, guard y helper** (65 transacciones, unos 73,3 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
@@ -138,13 +138,13 @@ cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc(
 
 Tiene que imprimir la dirección de USDC en Base Sepolia.
 
-**3.3 Cableado de roles y traspaso a gobernanza** (111 transacciones, unos 8,4 M de gas)
+**3.3 Cableado de roles y traspaso a gobernanza** (107 transacciones, unos 8,1 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
 ```
 
-Aplica cada fila de la matriz de acceso (`apps/web/lib/deploy/access-matrix.json`, 143 filas de selectores), otorga el rol de guardián y `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) al Marketplace, cablea los contratos de inversores (InvestorApproval fijado una vez en el CohortRegistry y en el Marketplace, el router y el cohort manager del CohortRegistry, el router del Marketplace y el árbitro de inversión cuando `INVESTMENT_ARBITRATOR` está definido), permite `RevenueRouter.withdrawTreasury` como llamada de la tesorería para que el Safe pueda cobrar su parte de las ventas, cablea las ofertas de trabajo (registra WorkOffers como módulo de extensión `workOffers`, permite `WorkOffers.publish` como llamada de la tesorería y fija su árbitro cuando `WORK_OFFERS_ARBITRATOR` está definido), cablea los sorteos de jurados (rol 23 a Engagements, rol 24 a JuryRandomness y `Engagements.setJuryRandomness`; hasta entonces nadie puede enviar trabajo), acuña los tokens del fundador, vincula el guard al Timelock y, en modo gobernanza, traspasa el Safe al Timelock (`SafeHandoffHelper.completeHandoff`), rota el verificador del curso de miembro de la comunidad y revoca el ADMIN del deployer. Imprime `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
+Aplica cada fila de la matriz de acceso (`apps/web/lib/deploy/access-matrix.json`, 141 filas de selectores), otorga el rol de guardián y `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) al Marketplace, cablea los contratos de inversores (InvestorApproval fijado una vez en el CohortRegistry y en el Marketplace, el router y el cohort manager del CohortRegistry, el router del Marketplace y el árbitro de inversión cuando `INVESTMENT_ARBITRATOR` está definido), permite `RevenueRouter.withdrawTreasury` como llamada de la tesorería para que el Safe pueda cobrar su parte de las ventas, cablea las ofertas de trabajo (registra WorkOffers como módulo de extensión `workOffers`, permite `WorkOffers.publish` como llamada de la tesorería y fija su árbitro cuando `WORK_OFFERS_ARBITRATOR` está definido), cablea los sorteos de jurados (rol 23 a Engagements, rol 24 a JuryRandomness y `Engagements.setJuryRandomness`; hasta entonces nadie puede enviar trabajo), acuña los tokens del fundador, vincula el guard al Timelock y, en modo gobernanza, traspasa el Safe al Timelock (`SafeHandoffHelper.completeHandoff`), rota el verificador del curso de miembro de la comunidad y revoca el ADMIN del deployer. Imprime `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
 
 **3.4 VERIFY** (solo lectura)
 
@@ -287,17 +287,17 @@ Unidades de gas del ensayo local (gas de ejecución; los contratos de Safe son c
 
 | Fase | Script | Transacciones | Gas |
 | --- | --- | ---: | ---: |
-| Infra compartida | `deploy-shared-infra.ts` | 9 | 12.866.958 |
-| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 65 | 73.425.334 |
-| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 108 | 8.252.861 |
+| Infra compartida | `deploy-shared-infra.ts` | 9 | 12.885.694 |
+| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 65 | 73.314.692 |
+| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 107 | 8.145.819 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **182** | **94.545.153** |
+| **Total** | | **181** | **94.346.205** |
 
-Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 81,7 M de gas (unos 81,3 M si se reutiliza el helper).
+Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 81,5 M de gas (unos 81,1 M si se reutiliza el helper).
 
-Despliegues más grandes: CommunityRegistry 5,44 M, ShiftGovernor 4,82 M, Engagements 4,20 M, InvestmentCohortManager 3,95 M, DraftsManager 3,57 M, VerifierElection 3,47 M, ValuableActionRegistry 3,42 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,21 M, WorkOffers 3,17 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
+Despliegues más grandes: CommunityRegistry 5,44 M, ShiftGovernor 4,82 M, Engagements 4,20 M, InvestmentCohortManager 3,95 M, DraftsManager 3,57 M, VerifierElection 3,47 M, ValuableActionRegistry 3,31 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,21 M, WorkOffers 3,17 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
 
-El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 94,5 M de gas son unos 0,0095 ETH; a 0,01 gwei, unos 0,001 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
+El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 94,3 M de gas son unos 0,0095 ETH; a 0,01 gwei, unos 0,001 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
 
 Estos límites se aplican a los scripts. En el asistente de despliegue y en la página "Mover a gobernanza" la billetera elige las comisiones: antes de confirmar, comprueba que la comisión de prioridad no esté muy por encima de 0,02 gwei y, si lo está, bájala en la billetera.
 

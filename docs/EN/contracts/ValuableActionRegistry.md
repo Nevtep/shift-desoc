@@ -46,7 +46,7 @@ The ValuableActionRegistry follows these key principles:
 
 1. **Democratic Definition**: Communities decide what work is valuable through governance
 2. **Reward Integration**: Each Valuable Action defines the MembershipToken reward and the verification parameters
-3. **Bootstrap Path**: The authority path (founder whitelist plus BootstrapCoordinator) lets a new community seed its first actions without waiting for a governance vote
+3. **Bootstrap Path**: The authority path (`ADMIN_ROLE` or BootstrapCoordinator) lets a new community seed its first actions without waiting for a governance vote
 4. **Evidence Standards**: IPFS-based specifications ensure transparent work requirements
 
 ## ⚙️ Key Functions
@@ -148,7 +148,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Access Control
 
-- **AccessManager (`ADMIN`, governance)**: `update`, `deactivate`, `activateFromGovernance`, `rejectPendingValuableAction`, `proposeValuableActionByAuthority`, `addFounder`, `setValuableActionSBT`, `setIssuancePaused`, `setIssuanceModule`, community narrowing switches.
+- **AccessManager (`ADMIN`, governance)**: `update`, `deactivate`, `activateFromGovernance`, `rejectPendingValuableAction`, `proposeValuableActionByAuthority`, `setValuableActionSBT`, `setIssuancePaused`, `setIssuanceModule`, community narrowing switches.
 - **Issuer role (`VALUABLE_ACTION_REGISTRY_ISSUER_ROLE`)**: `issueEngagement`, `issueVerifiedEngagement`, `issuePosition`, `issueInvestment`, `closePositionToken`, `issueRoleFromPosition`; held by the issuing modules (Engagements, CredentialManager, PositionManager, investment modules).
 - **Members**: `proposeValuableAction`; the proposer, or anyone after expiry, for `cancelPendingValuableAction`.
 - **Public**: read-only access to all Valuable Action configurations
@@ -159,8 +159,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Bootstrap Path
 
-- **Founder Whitelist**: `addFounder` records founders; BootstrapCoordinator checks `founderWhitelist(founder)` before bootstrapping. The registry itself does not gate anything on the whitelist.
-- **Community Scoped**: one registry per community; the founder list is that community's.
+- **Community Scoped**: one registry per community.
 
 ## 📊 Economic Model
 
@@ -214,13 +213,7 @@ Each Valuable Action references an IPFS document describing:
 
 ### Bootstrap System
 
-The founder whitelist supports community launch:
-
-```solidity
-function addFounder(address founder) external restricted;
-function founderWhitelist(address founder) external view returns (bool);
-function getCommunityFounders() external view returns (address[] memory);
-```
+The registry keeps no list of founders. A new community seeds its first actions through a holder of `ADMIN_ROLE` in its AccessManager, or through `BootstrapCoordinator.bootstrapInitialization` during the deploy. A founder is a normal account with membership tokens, the member credential and the roles it was granted.
 
 ### Governance Integration
 
@@ -238,7 +231,6 @@ mapping(address => uint256) public pendingCountByProposer; // bounded by VALUABL
 Essential getters for frontend integration:
 
 - `getActiveValuableActions()` - All currently active Valuable Actions
-- `getCommunityFounders()` - Founder list of this community
 - `isValuableActionActive(uint256 id)` - Quick status check
 
 ## 🎛️ Configuration Examples
@@ -270,9 +262,6 @@ function getValuableAction(uint256 id) external view returns (Types.ValuableActi
 
 // List all active Valuable Actions for selection UI
 function getActiveValuableActions() external view returns (uint256[] memory)
-
-// Community founder management
-function getCommunityFounders() external view returns (address[] memory)
 ```
 
 ### Event Tracking

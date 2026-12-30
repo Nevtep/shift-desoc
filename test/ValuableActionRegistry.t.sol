@@ -91,8 +91,6 @@ contract ValuableActionRegistryTest is Test {
     ParamsMock params;
     
     address governance = makeAddr("governance");
-    address founder1 = makeAddr("founder1");
-    address founder2 = makeAddr("founder2");
     address user = makeAddr("user");
     address requestHubModule = makeAddr("requestHub");
     
@@ -153,15 +151,14 @@ contract ValuableActionRegistryTest is Test {
         );
 
         vm.startPrank(governance);
-        bytes4[] memory registryAdminSelectors = new bytes4[](8);
+        bytes4[] memory registryAdminSelectors = new bytes4[](7);
         registryAdminSelectors[0] = registry.setValuableActionSBT.selector;
         registryAdminSelectors[1] = registry.setIssuancePaused.selector;
         registryAdminSelectors[2] = registry.setIssuanceModule.selector;
         registryAdminSelectors[3] = registry.setCommunityNarrowing.selector;
         registryAdminSelectors[4] = registry.setCommunityIssuanceModule.selector;
-        registryAdminSelectors[5] = registry.addFounder.selector;
-        registryAdminSelectors[6] = registry.proposeValuableActionByAuthority.selector;
-        registryAdminSelectors[7] = registry.rejectPendingValuableAction.selector;
+        registryAdminSelectors[5] = registry.proposeValuableActionByAuthority.selector;
+        registryAdminSelectors[6] = registry.rejectPendingValuableAction.selector;
         accessManager.setTargetFunctionRole(address(registry), registryAdminSelectors, accessManager.ADMIN_ROLE());
 
         bytes4[] memory registryIssuerSelectors = new bytes4[](5);
@@ -203,12 +200,6 @@ contract ValuableActionRegistryTest is Test {
             evidenceSpecCID: "QmTestEvidenceSpec",
             titleTemplate: "Test Action: {{description}}"
         });
-        
-        // Setup founders
-        vm.startPrank(governance);
-        registry.addFounder(founder1);
-        registry.addFounder(founder2);
-        vm.stopPrank();
     }
     
     function testConstructor() public view {
@@ -224,41 +215,6 @@ contract ValuableActionRegistryTest is Test {
 
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Invalid communityId"));
         new ValuableActionRegistry(address(accessManager), address(communityRegistry), 0);
-    }
-    
-    function testAddFounder() public {
-        address newFounder = makeAddr("newFounder");
-        uint256 communityId = COMMUNITY_ID;
-
-        address[] memory foundersBefore = registry.getCommunityFounders();
-        uint256 lengthBefore = foundersBefore.length;
-        
-        vm.startPrank(governance);
-        registry.addFounder(newFounder);
-        
-        // Check founder was added to whitelist and list
-        assertTrue(registry.founderWhitelist(newFounder));
-        address[] memory founders = registry.getCommunityFounders();
-        assertEq(founders.length, lengthBefore + 1);
-        assertEq(founders[founders.length - 1], newFounder);
-        
-        vm.stopPrank();
-    }
-    
-    function testAddFounderDuplicate() public {
-        // Adding same founder twice should not duplicate
-        vm.startPrank(governance);
-        registry.addFounder(founder1);
-        
-        address[] memory foundersBefore = registry.getCommunityFounders();
-        uint256 lengthBefore = foundersBefore.length;
-        
-        registry.addFounder(founder1); // Add again
-        
-        address[] memory foundersAfter = registry.getCommunityFounders();
-        assertEq(foundersAfter.length, lengthBefore); // No increase
-        
-        vm.stopPrank();
     }
     
     function testProposeValuableActionDirect() public {

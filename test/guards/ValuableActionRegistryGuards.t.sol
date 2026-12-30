@@ -45,8 +45,6 @@ contract ValuableActionRegistryGuardsTest is Test {
         registry.setIssuanceModule(address(0), true);
         vm.expectRevert(Errors.ZeroAddress.selector);
         registry.setCommunityIssuanceModule(address(0), true);
-        vm.expectRevert(Errors.ZeroAddress.selector);
-        registry.addFounder(address(0));
     }
 
     function testProposingNeedsNeitherTimelockNorGovernor() public {

@@ -136,13 +136,12 @@ contract WiringTest is CohortWiring {
 
         // Wire SBT manager + issuance allowlists
         vm.startPrank(governance, governance);
-        bytes4[] memory registryAdminSelectors = new bytes4[](6);
+        bytes4[] memory registryAdminSelectors = new bytes4[](5);
         registryAdminSelectors[0] = valuableActionRegistry.setValuableActionSBT.selector;
         registryAdminSelectors[1] = valuableActionRegistry.setIssuanceModule.selector;
         registryAdminSelectors[2] = valuableActionRegistry.setCommunityNarrowing.selector;
         registryAdminSelectors[3] = valuableActionRegistry.setCommunityIssuanceModule.selector;
-        registryAdminSelectors[4] = valuableActionRegistry.addFounder.selector;
-        registryAdminSelectors[5] = valuableActionRegistry.setIssuancePaused.selector;
+        registryAdminSelectors[4] = valuableActionRegistry.setIssuancePaused.selector;
         accessManager.setTargetFunctionRole(address(valuableActionRegistry), registryAdminSelectors, accessManager.ADMIN_ROLE());
 
         bytes4[] memory registryIssuerSelectors = new bytes4[](5);

@@ -1299,7 +1299,6 @@ export async function wireCommunityRoles(
   await (await valuableActionRegistry.setIssuanceModule(addresses.positionManager, true, txOverrides)).wait();
   await (await valuableActionRegistry.setIssuanceModule(addresses.investmentCohortManager, true, txOverrides)).wait();
   await (await valuableActionRegistry.setIssuanceModule(addresses.credentialManager, true, txOverrides)).wait();
-  await (await valuableActionRegistry.addFounder(config.founderAddress, txOverrides)).wait();
 
   await (await positionManager.setRevenueRouter(addresses.revenueRouter, txOverrides)).wait();
   const treasuryVault = addresses.treasurySafe ?? config.treasuryVault;
