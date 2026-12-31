@@ -1080,7 +1080,7 @@ async function readPreparedCommunity(
         throw error;
       });
       if (pending) throw new Error(`The transaction that creates the AccessManager and the treasury (${hash}) is still pending. Wait until it is confirmed and use Resume.`);
-      continue; // dropped or replaced: it created nothing
+      continue; // dropped, or replaced in the wallet under another hash that is unknown here: sign it again
     }
     const prepared = decodeCommunityPrepared(receipt, coordinator);
     if (prepared) return { ...prepared, hash };
