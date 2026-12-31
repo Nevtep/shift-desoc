@@ -45,11 +45,16 @@ const reverting = createClient({
 
 const GUARD_STORAGE_SLOT = "0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8";
 
+let chains = 0;
+
 /** Sends events to the real handlers with the fields Ponder 0.7.17 gives, no more, over one of its two stores. */
 export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, mode: "realtime" | "historical", client: Record<string, any> = {}) => {
   let block = 100;
+  const chainNumber = ++chains; // two chains of a test file never share a block hash
   const sent: Array<[string, any]> = [];
   const calls = new Map<string, number>(); // RPC requests by method
+  const codeReads: Array<{ address: string; at: number }> = []; // every eth_getCode, in order
+  const contractReads: string[] = []; // every readContract, as `address:function`
   const logs: any[] = []; // every log of the chain, delivered or not
   const deployed = new Map<string, Deployed & { at: number }>();
   const modules = new Map<bigint, Record<string, string>>(); // the registry record of each community
@@ -70,6 +75,7 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
       const address = String(request.address).toLowerCase();
       const contract = deployed.get(address);
       const { functionName } = request;
+      contractReads.push(`${address}:${functionName}`);
       if (address === REGISTRY && functionName === "getCommunityModules") {
         const abi = abiOf("CommunityRegistry");
         const fields = ((abi.find((item: any) => item.name === "getCommunityModules") as any).outputs[0].components as any[]).map((c) => c.name);
@@ -88,6 +94,8 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
     },
     getCode: async (request: any) => {
       const at = Number(request.blockNumber ?? block);
+      codeReads.push({ address: String(request.address).toLowerCase(), at });
+      if (client.beforeCode) await client.beforeCode(request);
       const answer = (await client.getCode?.(request)) ?? codeAt(request.address, at);
       // src/rpc/empty-answers.ts: an empty answer is believed only where the registry has code
       if (answer === "0x" && client.registryAt !== undefined && at < client.registryAt) {
@@ -143,7 +151,7 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
       name: eventName,
       args: decoded,
       log: { id: `${block}-${logIndex}`, address: emitter, logIndex, data, topics },
-      block: { number: BigInt(block), timestamp: 1_700_000_000n + BigInt(block) },
+      block: { number: BigInt(block), timestamp: 1_700_000_000n + BigInt(block), hash: toHex((BigInt(chainNumber) << 64n) + BigInt(block), { size: 32 }) },
       transaction: { hash: transactionHash, from: ALICE },
     };
     logs.push({
@@ -165,6 +173,8 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
     },
     /** RPC requests made so far, by method. */
     calls,
+    codeReads,
+    contractReads,
     /** The node fails for `method` until `recover`. */
     fail: (method: string, { error = () => nodeDown(method), skip = 0, times = Infinity }: { error?: () => unknown; skip?: number; times?: number } = {}) =>
       failing.set(method, { error, skip, times }),
@@ -202,6 +212,10 @@ export const createChain = (store: Awaited<ReturnType<typeof createRealStore>>, 
         newAddress: emitter,
         updatedBy: ALICE,
       }, { ...options, emitter: REGISTRY });
+    },
+    /** The registry already has these contracts for the community, as at the end of a block that registers several. */
+    record: (communityId: bigint, fields: Record<string, string>) => {
+      modules.set(communityId, { ...modules.get(communityId), ...fields });
     },
     /** The same events again, as after a restart. */
     replay: async () => {

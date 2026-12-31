@@ -235,6 +235,114 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
     return out;
   };
 
+  describe("the past of a module costs few reads (SHI-449)", () => {
+    test("a module deployed shortly before its registration: one read of its code in the past, however old the chain is", async () => {
+      vi.stubEnv("COMMUNITY_REGISTRY_START_BLOCK", "1");
+      chain.mine(500_000);
+      chain.deploy(MODULE, { communityId: 1n });
+      await request(chain, 1n, { deliver: false });
+      chain.mine(400);
+      const { block } = await chain.register("requestHub", 1n, MODULE);
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
+      expect([...new Set(chain.codeReads.map(({ at }) => at).filter((at) => at < Number(block.number)))]).toHaveLength(1);
+    });
+
+    test.each([999, 1_001, 4_001, 16_001, 64_001])("its first log is read %i blocks after it, and the window starts no later than it", async (distance) => {
+      vi.stubEnv("COMMUNITY_REGISTRY_START_BLOCK", "1");
+      chain.mine(500_000);
+      chain.deploy(MODULE, { communityId: 1n });
+      const first = await request(chain, 1n, { deliver: false });
+      chain.mine(distance);
+      await chain.register("requestHub", 1n, MODULE);
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
+      const [window] = await windowsOf(1);
+      expect(window.activeFromBlock <= first.block.number).toBe(true);
+      expect(await store.rows(unmappedEmitterAlerts)).toEqual([]);
+    });
+
+    test("the limit of blocks is exact: a contract at the limit is read, one block older is not", async () => {
+      vi.stubEnv("COMMUNITY_REGISTRY_START_BLOCK", "1");
+      vi.stubEnv("INDEXER_CATCH_UP_MAX_BLOCKS", "5000");
+      for (const [distance, ids, alerts] of [[4_998, [1], 0], [4_999, [], 1]] as const) {
+        const { store: of, chain: on } = await newChain();
+        on.mine(50_000);
+        on.deploy(MODULE, { communityId: 1n });
+        await request(on, 1n, { deliver: false }); // one block after its creation
+        on.mine(distance);
+        await on.register("requestHub", 1n, MODULE);
+        expect((await requestsOf(of)).map(([, id]) => id)).toEqual(ids);
+        expect(await of.rows(unmappedEmitterAlerts)).toHaveLength(alerts);
+      }
+    });
+
+    test("the modules registered in one block are read together", async () => {
+      let open = 0;
+      let most = 0;
+      ({ store, chain } = await newChain({
+        beforeCode: async () => {
+          open += 1;
+          most = Math.max(most, open);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          open -= 1;
+        },
+      }));
+      const names = ["requestHub", "draftsManager", "engagementsManager", "verifierManager"];
+      const modules = names.map((_, i) => `0x${(0xe0 + i).toString(16).padStart(40, "0")}`);
+      for (const module of modules) chain.deploy(module, { communityId: 1n });
+      await request(chain, 1n, { emitter: modules[0], deliver: false });
+      chain.record(1n, Object.fromEntries(names.map((name, i) => [name, modules[i]!]))); // the registry at the end of the block
+      for (const [i, name] of names.entries()) await chain.register(name, 1n, modules[i], ZERO, { logIndex: i, sameBlock: i > 0 });
+      expect(most).toBeGreaterThan(1);
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
+      expect(await windowsOf(1)).toHaveLength(4);
+    });
+
+    test("a registration that waits is checked once for each block, not once for each module of the block", async () => {
+      chain.deploy(MANAGER);
+      await chain.register("accessManager", 1n, MANAGER);
+      const checks = () => chain.contractReads.filter((read) => read === `${MANAGER}:communityId`).length;
+      const before = checks();
+      const names = ["requestHub", "draftsManager", "verifierManager"];
+      const modules = names.map((_, i) => `0x${(0xe0 + i).toString(16).padStart(40, "0")}`);
+      for (const module of modules) chain.deploy(module, { communityId: 1n });
+      for (const [i, name] of names.entries()) await chain.register(name, 1n, modules[i], ZERO, { logIndex: i, sameBlock: i > 0 });
+      expect(checks() - before).toBe(2); // once when the block is read together, once when it is checked
+      chain.deploy(TOKEN, { communityId: 1n, authority: MANAGER });
+      await chain.wire(MANAGER, TOKEN);
+      await chain.register("membershipToken", 1n, TOKEN); // a later block: it is checked again, and now it is proven
+      expect((await windowsOf(1)).map((window) => window.emitterAddress)).toContain(MANAGER);
+    });
+
+    test("a node that fails while they are read together changes nothing: each registration asks again", async () => {
+      let failures = 3;
+      ({ store, chain } = await newChain({
+        beforeCode: async () => {
+          if (failures-- > 0) throw new Error("fetch failed");
+        },
+      }));
+      chain.deploy(MODULE, { communityId: 1n });
+      chain.deploy(ELECTION, { communityId: 1n });
+      chain.deploy(HOSTILE, { communityId: 2n });
+      chain.record(1n, { requestHub: MODULE, verifierElection: ELECTION, engagementsManager: HOSTILE });
+      await chain.register("requestHub", 1n, MODULE);
+      await chain.register("verifierElection", 1n, ELECTION, ZERO, { logIndex: 1, sameBlock: true });
+      await chain.register("engagementsManager", 1n, HOSTILE, ZERO, { logIndex: 2, sameBlock: true });
+      expect((await windowsOf(1)).map((window) => window.emitterAddress).sort()).toEqual([MODULE, ELECTION].sort());
+    });
+
+    test("a module replaced later: the modules that already count are not read again", async () => {
+      const NEXT = "0x00000000000000000000000000000000000000e9";
+      for (const [name, module] of [["requestHub", MODULE], ["verifierElection", ELECTION]] as const) {
+        chain.deploy(module, { communityId: 1n });
+        await chain.register(name, 1n, module);
+      }
+      chain.deploy(NEXT, { communityId: 1n });
+      const before = chain.codeReads.length;
+      await chain.register("requestHub", 1n, NEXT, MODULE);
+      expect([...new Set(chain.codeReads.slice(before).map(({ address }) => address))]).toEqual([NEXT]);
+    });
+  });
+
   test("a reindex gives the same rows as live indexing, in every table (acceptance 3)", async () => {
     const PARAMS = "0x00000000000000000000000000000000000000cc";
     const run = async (reindex: boolean) => {

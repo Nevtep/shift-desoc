@@ -1,8 +1,9 @@
 import { projectTreasurySafeRegistered } from "../economy/safe-treasury-handlers";
 import { asSavedStep } from "../ponder";
-import { catchUpPast, creationBlock, hasCatchUp, pastWithinLimit, type CatchUpPlan } from "./catch-up";
+import { abiOfContract } from "./abis";
+import { catchUpMaxBlocks, catchUpPast, hasCatchUp, pastOf, type CatchUpPlan } from "./catch-up";
 import { applyModuleAddressUpdate, recordPending } from "./mapping-windows";
-import { proveRegistration, type Proof } from "./module-proof";
+import { communityOf, proveRegistration, type Proof } from "./module-proof";
 import { moduleKeys } from "./module-keys";
 import { writeUnmappedEmitterTelemetry } from "./unmapped-emitter-telemetry";
 import { everCounted, openWindowId, pendingCommunitiesOf, pendingWindowsOf, windowsOfEmitter } from "./windows";
@@ -54,11 +55,11 @@ const catchUp = async (context: any, input: Registration, proof: Proof): Promise
   const address = input.newAddress.toLowerCase();
   const reads = proof === "proven" || input.moduleKey === moduleKeys.PARAM_CONTROLLER;
   if (!reads || (await everCounted(context.db, address))) return undefined;
-  const startBlock = await creationBlock(context, address, input.blockNumber);
-  if (startBlock === undefined) return undefined;
+  const past = await pastOf(context, address, input.blockNumber);
+  if (past === undefined) return undefined;
+  const startBlock = past.fromBlock;
   if (!hasCatchUp(input.moduleKey)) return { startBlock };
-  const tooFar = pastWithinLimit(startBlock, input.blockNumber);
-  if (tooFar === undefined) {
+  if (!past.tooFar) {
     const plan: CatchUpPlan = {
       chainId: context.network.chainId,
       address,
@@ -77,7 +78,7 @@ const catchUp = async (context: any, input: Registration, proof: Proof): Promise
     chainId: context.network.chainId,
     emitterAddress: address,
     moduleKeyHint: input.moduleKey,
-    eventName: tooFar,
+    eventName: `catch-up skipped: more than ${catchUpMaxBlocks()} blocks`,
     blockNumber: input.blockNumber,
     txHash: input.txHash,
     logIndex: input.logIndex,
@@ -105,14 +106,28 @@ const confirm = async (context: any, event: any, input: Registration, proof: Pro
   });
 };
 
+/**
+ * The registrations that nothing proved yet at the last block checked. Reads are made at a block, not at an event, so
+ * the answer is the same at every other event of that block: it is not asked again for each module of a new community
+ * (SHI-449).
+ */
+let unproven: { block: string; ids: Set<string> } = { block: "", ids: new Set() };
+
 /** Registrations of these communities that waited for a proof: some may be proven now, at the current event. */
 export const checkPending = async (context: any, event: any, communityIds: number[]) => {
+  const block = `${context.network.chainId}:${event.block.hash}`;
+  if (unproven.block !== block) unproven = { block, ids: new Set() };
+  const { ids } = unproven;
   for (const communityId of communityIds) {
     for (const pending of await pendingWindowsOf(context.db, communityId)) {
+      if (event.block.hash && ids.has(String(pending.id))) continue;
       const [, chainId, txHash, logIndex] = String(pending.id).split(":");
       await asSavedStep("CommunityRegistry:ModuleAddressUpdated", context, async (inner) => {
         const proof = await proveRegistration(inner, { communityId, moduleKey: pending.moduleKey, address: pending.emitterAddress });
-        if (proof === "pending") return;
+        if (proof === "pending") {
+          ids.add(String(pending.id));
+          return;
+        }
         // It counts from this event, the one that proves it; its window keeps the id of its registration
         const input: Registration = {
           communityId,
@@ -141,9 +156,36 @@ export const checkPendingOfEmitter = async (context: any, event: any) => {
   if (communities.length > 0) context.later((saved: any) => checkPending(saved, event, communities));
 };
 
+/** The last block whose registrations were read together. Only to not do it again at each registration of the block. */
+let readTogether = "";
+
+/**
+ * Reads at the same time what the registrations of one block ask one after another (SHI-449): a new community registers
+ * all its modules at once, and events wait for each other. The answers stay in Ponder's cache, by block, where each
+ * registration finds them. Nothing is decided here: a read that fails is made again by the registration that needs it.
+ */
+const readBlockTogether = async (context: any, event: any, input: Registration) => {
+  const block = `${context.network.chainId}:${input.communityId}:${input.blockNumber}:${event.block.hash ?? ""}`;
+  if (readTogether === block) return;
+  readTogether = block;
+  const registry = context.contracts?.CommunityRegistry?.address;
+  if (!registry) return;
+  const record = await context.client
+    .readContract({ address: registry, abi: abiOfContract("CommunityRegistry"), functionName: "getCommunityModules", args: [BigInt(input.communityId)] })
+    .catch((error: Error) => console.warn("[indexer] the modules of a block are read one by one", { block, reason: error?.message }));
+  const modules = Object.values((record ?? {}) as Record<string, unknown>).filter((module): module is string => typeof module === "string");
+  const fresh: string[] = [];
+  for (const module of new Set(modules.map((address) => address.toLowerCase()))) {
+    if (module !== ZERO && !(await everCounted(context.db, module))) fresh.push(module);
+  }
+  if (fresh.length < 2) return;
+  await Promise.allSettled(fresh.flatMap((module) => [communityOf(context, module), pastOf(context, module, input.blockNumber)]));
+};
+
 /** `ModuleAddressUpdated`: the registry gave a role of a community to a contract. */
 export const applyRegistration = async (context: any, event: any, input: Registration) => {
   if (input.newAddress.toLowerCase() === ZERO) return confirm(context, event, input, "kept");
+  await readBlockTogether(context, event, input);
   const proof = await proveRegistration(context, { communityId: input.communityId, moduleKey: input.moduleKey, address: input.newAddress });
   if (proof === "refused") return ignore(context, input, "the contract is of another community");
   if (proof === "pending") {
