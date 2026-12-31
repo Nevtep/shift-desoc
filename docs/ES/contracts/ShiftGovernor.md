@@ -113,7 +113,7 @@ function _executor() internal view override returns (address) {
 
 **Flujo de Ejecución**: `La votación pasa → Cola en el timelock → Periodo de espera → Ejecución`
 
-**Roles e identidad de quien llama**: el `TimelockController` de la comunidad es el ejecutor del Governor, por lo que es el `msg.sender` efectivo en cada destino. El wizard (no la factory) otorga al Governor `PROPOSER_ROLE`, `EXECUTOR_ROLE` y `CANCELLER_ROLE` en el timelock, otorga al timelock el `ADMIN_ROLE` del AccessManager y revoca al desplegador. `getMinDelay()` es el único retraso de ejecución.
+**Roles e identidad de quien llama**: el `TimelockController` de la comunidad es el ejecutor del Governor, por lo que es el `msg.sender` efectivo en cada destino. En el wizard, `BootstrapCoordinator.finishGovernanceManaged` (no la factory) otorga al Governor `PROPOSER_ROLE`, `EXECUTOR_ROLE` y `CANCELLER_ROLE` en el timelock, otorga al timelock el `ADMIN_ROLE` del AccessManager y se lo quita al desplegador y al coordinador, en una sola transacción. `getMinDelay()` es el único retraso de ejecución.
 
 **Beneficios de Seguridad**: El retraso del timelock permite a la comunidad revisar y potencialmente cancelar propuestas maliciosas incluso después de que superen la votación.
 

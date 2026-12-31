@@ -135,10 +135,10 @@ El producto canónico es el sistema de contratos. La administración web y el in
 
 | Capa | Contratos |
 |------|-----------|
-| **Infraestructura core** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions |
+| **Infraestructura core** | CommunityRegistry, ParamController, BootstrapCoordinator, SafeHandoffHelper, ShiftAccessManager, SBTPermissions |
 | **Gobernanza** | ShiftGovernor (multi-opción nativa), MembershipTokenERC20Votes, TimelockController |
 | **Verificación y reputación** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, JuryRandomness, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
-| **Económica** | PositionSanctions, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Económica** | PositionSanctions, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard |
 | **Comercio y coordinación** | RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers |
 
 ### Tipos de SBT (vía ValuableActionSBT)

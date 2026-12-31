@@ -6,7 +6,6 @@ import {
   buildInitializationPlan,
   parseInitialTokenAmount,
   hasInitialization,
-  countFounderAdmissions,
   treasuryGuardianAddresses,
 } from "../../../../lib/deploy/initialization";
 
@@ -133,11 +132,20 @@ describe("SHI-231 founders and initial token amount", () => {
     expect(validateDeploymentConfig(config(admin)).isValid).toBe(true);
   });
 
-  it("caps the founder list so the single batch mint stays under the per-transaction gas cap", () => {
-    const many = Array.from({ length: 51 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, "0")}`).join(",");
-    expect(validateDeploymentConfig(config({ founderWalletsCsv: many, initialTokenAmount: "1" })).errors).toContain(
-      "At most 50 founder wallets are allowed.",
-    );
+  it("caps founders, members and verifiers so the setup transaction stays under the per-transaction gas cap", () => {
+    const wallets = (count: number, from: number) =>
+      Array.from({ length: count }, (_, i) => `0x${(from + i).toString(16).padStart(40, "0")}`).join(",");
+    const errors = (founders: number, members: number, verifiers: number) =>
+      validateDeploymentConfig(
+        config({ founderWalletsCsv: wallets(founders, 1), initialTokenAmount: "1", initialMembersCsv: wallets(members, 1000), initialVerifiersCsv: wallets(verifiers, 2000) }),
+      ).errors;
+    const tooMany = "The founders, initial members and verifiers do not fit in one transaction. Use fewer now and invite the rest after the deploy.";
+    expect(errors(13, 0, 0)).toEqual([]);
+    expect(errors(14, 0, 0)).toEqual(["At most 13 founder wallets are allowed."]);
+    expect(errors(4, 25, 5)).toEqual([]);
+    expect(errors(1, 59, 0)).toEqual([]);
+    expect(errors(1, 60, 0)).toEqual([tooMany]);
+    expect(errors(13, 0, 2)).toEqual([tooMany]);
   });
 
   it("rejects the zero address as a founder and amounts too large to mint", () => {
@@ -154,12 +162,7 @@ describe("SHI-231 founders and initial token amount", () => {
   });
 });
 
-describe("SHI-236 founder admissions", () => {
-  it("counts founder wallets other than the deployer, deduplicated", () => {
-    expect(countFounderAdmissions(config({ founderWalletsCsv: `${A},${B},${C},${B}` }), A as `0x${string}`)).toBe(2);
-    expect(countFounderAdmissions(config({ founderWalletsCsv: "" }), A as `0x${string}`)).toBe(0);
-  });
-
+describe("SHI-246 treasury guardians", () => {
   it("admin-managed: guardians are the deployer plus the founder wallets (SHI-246)", () => {
     const admin = { authorityMode: "admin_managed" as const };
     expect(treasuryGuardianAddresses(config({ ...admin, founderWalletsCsv: `${B},${C},${A},${B}` }), A as `0x${string}`)).toEqual([A, B, C]);

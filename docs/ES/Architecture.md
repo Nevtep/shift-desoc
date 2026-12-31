@@ -62,10 +62,10 @@ La ruta del Manager `/communities/[communityId]` es el punto de entrada canónic
     - **T4 2026**: Integrar los primeros adoptantes tempranos y ampliar los flujos de trabajo de la app guiados por la comunidad Shift.
 
 **Suite de contratos (se excluyen librerías e interfaces):**
-- **Infraestructura Central**: CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions
+- **Infraestructura Central**: CommunityRegistry, ParamController, BootstrapCoordinator, SafeHandoffHelper, ShiftAccessManager, SBTPermissions
 - **Gobernanza**: ShiftGovernor (conteo multi-opción nativo), TimelockController, MembershipTokenERC20Votes
 - **Verificación y Reputación**: VerifierPowerToken1155, VerifierElection, VerifierManager, JuryRandomness, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
-- **Capa Económica**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper, InvestmentCohortManager
+- **Capa Económica**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, InvestmentCohortManager
 - **Comercio y Módulos de Coordinación**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers
 
 Para recorridos paso a paso de los ciclos, ver [Flows](./Flows.md).

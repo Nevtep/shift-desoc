@@ -68,6 +68,10 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
     expect(await safe.getOwners()).to.deep.equal([deployer]);
     expect(Number(await safe.getThreshold())).to.equal(1);
     expect(ethers.getAddress("0x" + (await safe.getStorageAt(GUARD_SLOT, 1)).slice(-40))).to.equal(addresses.treasuryGuard);
+    // SHI-443: every guard pins the helper of the shared infra, the community does not deploy one
+    const coordinator = await ethers.getContractAt("BootstrapCoordinator", addresses.bootstrapCoordinator);
+    expect(addresses.safeHandoffHelper).to.equal(await coordinator.handoffHelper());
+    expect(await (await ethers.getContractAt("TreasuryPolicyGuard", addresses.treasuryGuard!)).handoffHelper()).to.equal(addresses.safeHandoffHelper);
 
     const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
     expect((await registry.getCommunityModules(communityId)).treasuryVault).to.equal(addresses.treasurySafe);

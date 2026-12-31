@@ -9,7 +9,7 @@ Todas las cifras salen de un ensayo local con las mismas funciones de la librer�
 | Capa | Antes | Después |
 | --- | --- | --- |
 | Infra compartida (ParamController, CommunityRegistry, BootstrapCoordinator, cinco fábricas de capas) | Despliegue anterior en `deployments/base_sepolia.json` | Direcciones nuevas; las viejas se abandonan, no se actualizan. Hay que redesplegarlas: `CoordinationLayerFactory.deployLayer` tiene una firma nueva (también crea WorkOffers y [JuryRandomness](../contracts/JuryRandomness.md)), y ParamController tiene el nuevo período de revisión |
-| Stack de la comunidad (30 contratos más el helper de traspaso del Safe: el catálogo de la tienda, los permisos SBT, las sanciones de posición, InvestorApproval, WorkOffers y JuryRandomness forman parte) | Comunidad anterior | Comunidad nueva; el `communityId` sale del registro nuevo |
+| Stack de la comunidad (30 contratos: el catálogo de la tienda, los permisos SBT, las sanciones de posición, InvestorApproval, WorkOffers y JuryRandomness forman parte) | Comunidad anterior | Comunidad nueva; el `communityId` sale del registro nuevo |
 | Tesorería | EOA del deployer o un Safe anterior | Safe v1.5.0 (SafeL2) aprovisionado por el script, protegido por `TreasuryPolicyGuard` y con el Timelock de la comunidad como dueño tras el traspaso |
 | Indexador | Indexa el registro viejo | Debe apuntar al nuevo `CommunityRegistry` y reprocesar desde el nuevo bloque inicial |
 | Manager | Lee las direcciones compartidas viejas | Debe configurarse con las direcciones compartidas nuevas |
@@ -109,24 +109,26 @@ rm deployments/base_sepolia.json deployments/latest.json
 
 (Alternativa: conserva los archivos y exporta `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` para el paso 3.1. Entonces `startBlock` conserva el valor viejo, más bajo: usa como `START_BLOCK` y como `COMMUNITY_REGISTRY_START_BLOCK` del indexador el bloque del registro nuevo (el de su transacción de despliegue). El valor viejo no rompe nada, pero el indexador reprocesa más bloques de los necesarios.)
 
-**3.1 Infra compartida** (9 transacciones, unos 12,9 M de gas)
+**3.1 Infra compartida** (9 transacciones, unos 15,2 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base_sepolia
 START_BLOCK=$(jq -r .startBlock deployments/base_sepolia.json); echo "$START_BLOCK"
 ```
 
-Escribe `deployments/base_sepolia.json` y `deployments/latest.json` (`addresses`: `paramController`, `communityRegistry`, `bootstrapCoordinator` y las cinco `*LayerFactory`; `startBlock`). Imprime las líneas `NEXT_PUBLIC_*` para el Manager (sección 5).
+Escribe `deployments/base_sepolia.json` y `deployments/latest.json` (`addresses`: `paramController`, `communityRegistry`, `bootstrapCoordinator` y las cinco `*LayerFactory`; `startBlock`). Imprime las líneas `NEXT_PUBLIC_*` para el Manager (sección 5) y la dirección del `SafeHandoffHelper`, que el BootstrapCoordinator crea en su constructor. Los scripts y el wizard la leen del coordinador, por lo que no necesita variable.
+
+Si el registro ya tiene una infra compartida que funciona, este comando vuelve a desplegar solo el BootstrapCoordinator o las fábricas de capas cuyo código cambió, e imprime las variables que hay que actualizar. El CommunityRegistry, y con él las comunidades y `START_BLOCK`, no cambian.
 
 Anota ahora el valor de `START_BLOCK`. El paso 3.2 reemplaza `startBlock` en el registro con el bloque donde **empezó** el despliegue de esa comunidad. El indexador necesita el anterior, para ver todas las comunidades del registro.
 
-**3.2 Stack de la comunidad con Safe, guard y helper** (65 transacciones, unos 73,3 M de gas)
+**3.2 Stack de la comunidad con Safe y guard** (64 transacciones, unos 72,9 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
 ```
 
-En orden: `AccessManager`, el Safe (`SafeProxyFactory.createProxyWithNonce`, determinista por id de comunidad, y otro si ese Safe ya tiene un guard, como cuando este deployer creó la comunidad 1 de un registro anterior; dueño = deployer, umbral 1, singleton y fallback handler canónicos), los contratos de la comunidad, `SafeHandoffHelper`, `TreasuryPolicyGuard` (fija el code hash del helper), el guard instalado en el Safe (primero el module guard, luego el transaction guard, mediante `execTransaction`), `TreasuryAdapter.setGuard`, el resto de los módulos, `registerCommunity` y las 27 llamadas `setModuleAddress`. Imprime `✅ Community stack deployed (communityId=N)` y el modo de autoridad al que llegará.
+En orden: `AccessManager`, el Safe (`SafeProxyFactory.createProxyWithNonce`, determinista por id de comunidad, y otro si ese Safe ya tiene un guard, como cuando este deployer creó la comunidad 1 de un registro anterior; dueño = deployer, umbral 1, singleton y fallback handler canónicos), los contratos de la comunidad, `TreasuryPolicyGuard` (fija el `SafeHandoffHelper` del BootstrapCoordinator y su code hash), el guard instalado en el Safe (primero el module guard, luego el transaction guard, mediante `execTransaction`), `TreasuryAdapter.setGuard`, el resto de los módulos, `registerCommunity` y las 27 llamadas `setModuleAddress`. Imprime `✅ Community stack deployed (communityId=N)` y el modo de autoridad al que llegará.
 
 Escribe el registro completo (`communityId`, todas las direcciones de módulos, más `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
@@ -154,12 +156,10 @@ npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_se
 
 Imprime `✅ Verification checks passed for communityId=N (governance-managed)`. Cualquier error indica el invariante que falló; no sigas con el indexador hasta que pase.
 
-**3.5 Registrar el helper de traspaso (opcional, ahorra gas en la próxima comunidad).** El paso 3.2 desplegó un `SafeHandoffHelper` porque `config/safe-deployments.json` tiene `"safeHandoffHelper": null` para la cadena `84532`. Para reutilizarlo en comunidades posteriores (scripts y asistente), asigna a ese campo la dirección desplegada (`jq -r .addresses.safeHandoffHelper deployments/base_sepolia.json`) y haz commit. El despliegue compara su code hash con el artefacto compilado antes de instalar un guard que lo fija.
-
 ## 4. Commit del registro de despliegue
 
 ```bash
-git add deployments/base_sepolia.json deployments/latest.json config/safe-deployments.json
+git add deployments/base_sepolia.json deployments/latest.json
 git commit -m "chore(deployments): record the Base Sepolia redeploy"
 ```
 
@@ -287,17 +287,17 @@ Unidades de gas del ensayo local (gas de ejecución; los contratos de Safe son c
 
 | Fase | Script | Transacciones | Gas |
 | --- | --- | ---: | ---: |
-| Infra compartida | `deploy-shared-infra.ts` | 9 | 12.885.694 |
-| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 65 | 73.314.692 |
-| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 107 | 8.145.819 |
+| Infra compartida | `deploy-shared-infra.ts` | 9 | 15.209.288 |
+| Stack de la comunidad, Safe, guard | `deploy-community-stack.ts` | 64 | 72.926.352 |
+| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 107 | 8.145.913 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **181** | **94.346.205** |
+| **Total** | | **180** | **96.281.553** |
 
-Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 81,5 M de gas (unos 81,1 M si se reutiliza el helper).
+Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 81,1 M de gas.
 
 Despliegues más grandes: CommunityRegistry 5,44 M, ShiftGovernor 4,82 M, Engagements 4,20 M, InvestmentCohortManager 3,95 M, DraftsManager 3,57 M, VerifierElection 3,47 M, ValuableActionRegistry 3,31 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,21 M, WorkOffers 3,17 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
 
-El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 94,3 M de gas son unos 0,0095 ETH; a 0,01 gwei, unos 0,001 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
+El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 96,3 M de gas son unos 0,0096 ETH; a 0,01 gwei, unos 0,001 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
 
 Estos límites se aplican a los scripts. En el asistente de despliegue y en la página "Mover a gobernanza" la billetera elige las comisiones: antes de confirmar, comprueba que la comisión de prioridad no esté muy por encima de 0,02 gwei y, si lo está, bájala en la billetera.
 

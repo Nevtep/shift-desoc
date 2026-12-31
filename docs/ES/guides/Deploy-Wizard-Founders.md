@@ -8,7 +8,7 @@ El paso aparece justo despues de elegir el modo de autoridad.
 
 | Campo | Regla |
 | --- | --- |
-| Wallets fundadoras | Direcciones `0x` separadas por coma o salto de linea. Los duplicados (sin distinguir mayusculas) se unifican. Maximo 50. |
+| Wallets fundadoras | Direcciones `0x` separadas por coma o salto de linea. Los duplicados (sin distinguir mayusculas) se unifican. Maximo 13, porque todos se dan de alta en una sola transaccion. |
 | Cantidad inicial de tokens por wallet | Tokens enteros, mayor que cero. La misma cantidad va a cada fundador y a la wallet de despliegue. |
 
 - La wallet de despliegue siempre recibe la misma cantidad, aunque no figure en la lista. Incluirla no causa problema.
@@ -18,12 +18,12 @@ El paso aparece justo despues de elegir el modo de autoridad.
 
 ## Que hace el despliegue
 
-1. `CONFIGURE_ACCESS_PERMISSIONS` envia `bootstrapInitialization` (una transaccion planificada extra cuando hay cantidad). Hace un solo `MembershipToken.batchMint` para el deployer y todos los fundadores mientras el coordinador de bootstrap aun tiene `ADMIN_ROLE`, con un rol minter prestado temporalmente que se restaura en la misma llamada.
-2. `FINALIZE_AUTHORITY_MODE` traspasa la autoridad al timelock solo despues.
+1. `CONFIGURE_ACCESS_PERMISSIONS` envia una sola transaccion de configuracion (`BootstrapCoordinator.multicall`) con los permisos, los fundadores, los miembros iniciales y las conexiones entre modulos. Fundadores y miembros no suman firmas. Dentro de ella, `bootstrapInitialization` hace un solo `MembershipToken.batchMint` para el deployer y todos los fundadores mientras el coordinador de bootstrap aun tiene `ADMIN_ROLE`, con un rol minter prestado temporalmente que se restaura en la misma llamada.
+2. En una comunidad administrada por gobernanza, `FINALIZE_AUTHORITY_MODE` traspasa la autoridad al timelock despues, en una transaccion. Una comunidad administrada por admin ya queda cerrada en la transaccion de configuracion.
 3. Los titulares se auto-delegan al recibir por primera vez (`MembershipTokenERC20Votes._update`), asi que `getVotes` muestra poder de inmediato y no hace falta una transaccion `delegate`.
 4. La verificacion agrega el chequeo `FOUNDER_VOTING_POWER` para comunidades administradas por gobernanza: `totalSupply()` del MembershipToken debe ser mayor que cero (falla cerrado si no se puede leer).
 
-Gas: un `batchMint` de hasta 51 titulares queda muy por debajo del limite por transaccion (16.777.216); el wizard estima el gas antes de enviar.
+Gas: fundadores, miembros iniciales y verificadores comparten la transaccion de configuracion, que tiene un tope de 16.777.216 de gas. El wizard rechaza antes de empezar una lista que no entra: unos 59 miembros iniciales con un fundador. El resto se invita despues del despliegue.
 
 ## QA en Base Sepolia (staging)
 

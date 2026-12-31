@@ -10,7 +10,7 @@ import {ShiftGovernor} from "contracts/core/ShiftGovernor.sol";
 import {ShiftTimelockController} from "contracts/core/ShiftTimelockController.sol";
 import {TreasuryAdapter} from "contracts/modules/TreasuryAdapter.sol";
 import {TreasuryPolicyGuard} from "contracts/modules/TreasuryPolicyGuard.sol";
-import {SafeHandoffHelper} from "contracts/modules/SafeHandoffHelper.sol";
+import {SafeHandoffHelper} from "contracts/core/SafeHandoffHelper.sol";
 import {ISafe} from "contracts/interfaces/ISafe.sol";
 import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
 import {ParamController} from "contracts/modules/ParamController.sol";

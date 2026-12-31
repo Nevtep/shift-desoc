@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { encodeFunctionData, getAddress, keccak256 } from "viem";
+import { decodeFunctionData, encodeDeployData, getAddress, keccak256, zeroAddress, type Abi } from "viem";
 
-import { SAFE_ABI, buildSetupData, predictSafeAddress, treasurySaltNonce } from "../../../../lib/deploy/safe-treasury";
-import { completeTreasuryHandoff, provisionTreasurySafeStep, setupTreasuryGuardStep } from "../../../../lib/deploy/safe-treasury-steps";
+import { BOOTSTRAP_COORDINATOR_ABI } from "../../../../lib/deploy/compiled-abis";
+import { buildSetupData, predictSafeAddress, treasurySaltNonce } from "../../../../lib/deploy/safe-treasury";
+import { completeTreasuryHandoff, installTreasuryGuardStep, prepareCommunityStep, readHandoffHelper } from "../../../../lib/deploy/safe-treasury-steps";
 
+const COORDINATOR = getAddress("0x9900000000000000000000000000000000000099");
+const MANAGER = getAddress("0x6666666666666666666666666666666666666666");
 const DEPLOYER = getAddress("0x1111111111111111111111111111111111111111");
 const TIMELOCK = getAddress("0x2222222222222222222222222222222222222222");
 const INFRA = {
@@ -47,8 +50,22 @@ async function predicted(client: never) {
   return predictSafeAddress(client, INFRA, buildSetupData([DEPLOYER], 1, INFRA.fallbackHandler), treasurySaltNonce(5));
 }
 
-describe("provisionTreasurySafeStep (SHI-245)", () => {
-  it("creates the Safe with the deterministic salt when no code exists yet, then verifies it", async () => {
+describe("prepareCommunityStep (SHI-245, SHI-443)", () => {
+  const SETUP = buildSetupData([DEPLOYER], 1, INFRA.fallbackHandler);
+  const prepare = (client: unknown, write: unknown, input: Partial<Parameters<typeof prepareCommunityStep>[1]> = {}) =>
+    prepareCommunityStep(
+      { publicClient: client as never, write: write as never, connected: DEPLOYER },
+      {
+        coordinator: COORDINATOR,
+        accessManagerCode: "0x6005",
+        safe: { infra: INFRA, codeHashes: HASHES, communityId: 5n },
+        readPrepared: () => ({ accessManager: MANAGER }),
+        ...input,
+      },
+    );
+  const receipt = { logs: [] };
+
+  it("creates the AccessManager and the Safe with the deterministic salt when no code exists yet, then verifies it", async () => {
     const { client, safeAddress } = fakeClient({});
     safeAddress.value = await predicted(client as never);
     const write = vi.fn(async () => {
@@ -57,20 +74,40 @@ describe("provisionTreasurySafeStep (SHI-245)", () => {
         const hit = (Object.entries(INFRA) as [keyof typeof CODE, string][]).find(([, a]) => a.toLowerCase() === address.toLowerCase());
         return hit ? CODE[hit[0]] : "0x6004";
       });
+      return receipt;
     });
-    const result = await provisionTreasurySafeStep({ publicClient: client as never, write, deploy: vi.fn(), connected: DEPLOYER }, { infra: INFRA, codeHashes: HASHES, communityId: 5n });
-    expect(result).toEqual({ safe: safeAddress.value, created: true });
+    const result = await prepare(client, write);
+    expect(result).toEqual({ accessManager: MANAGER, treasurySafe: safeAddress.value });
     expect(write).toHaveBeenCalledTimes(1);
-    expect(write.mock.calls[0][0]).toMatchObject({ address: INFRA.safeProxyFactory, functionName: "createProxyWithNonce", args: [INFRA.safeL2, buildSetupData([DEPLOYER], 1, INFRA.fallbackHandler), treasurySaltNonce(5)] });
+    expect((write.mock.calls as any[][])[0][0]).toMatchObject({
+      address: COORDINATOR,
+      functionName: "prepareCommunity",
+      args: ["0x6005", INFRA.safeProxyFactory, INFRA.safeL2, SETUP, treasurySaltNonce(5)],
+    });
   });
 
-  it("reuses a Safe that already exists after verifying its owners (resume)", async () => {
+  it("creates only the AccessManager when the Safe already exists, or with an EOA treasury", async () => {
+    const { client, safeAddress } = fakeClient({ safeExists: true });
+    safeAddress.value = await predicted(client as never);
+    const write = vi.fn(async () => receipt);
+    expect(await prepare(client, write)).toEqual({ accessManager: MANAGER, treasurySafe: safeAddress.value });
+    expect(await prepare(client, write, { safe: undefined })).toEqual({ accessManager: MANAGER });
+    for (const [call] of write.mock.calls as any[][]) expect(call.args).toEqual(["0x6005", zeroAddress, zeroAddress, "0x", 0n]);
+  });
+
+  it("sends nothing when an earlier attempt already created them", async () => {
     const { client, safeAddress } = fakeClient({ safeExists: true });
     safeAddress.value = await predicted(client as never);
     const write = vi.fn();
-    const result = await provisionTreasurySafeStep({ publicClient: client as never, write, deploy: vi.fn(), connected: DEPLOYER }, { infra: INFRA, codeHashes: HASHES, communityId: 5n });
-    expect(result.created).toBe(false);
+    const both = { accessManager: MANAGER, treasurySafe: safeAddress.value as `0x${string}` };
+    expect(await prepare(client, write, { prepared: both })).toEqual(both);
+    expect(await prepare(client, write, { prepared: { accessManager: MANAGER } })).toEqual(both);
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("does not guess the AccessManager when the receipt does not name it", async () => {
+    const { client } = fakeClient({});
+    await expect(prepare(client, vi.fn(async () => receipt), { readPrepared: () => undefined })).rejects.toThrow(/Use Resume/);
   });
 
   it.each(["0x4a20", "0xb104"])("SHI-349: leaves a Safe with a guard (%s) alone and creates another one for the community", async (guardSlot) => {
@@ -83,19 +120,22 @@ describe("provisionTreasurySafeStep (SHI-245)", () => {
     const storage = client.getStorageAt.getMockImplementation()! as (args: { slot: string }) => Promise<string>;
     client.getStorageAt.mockImplementation((async ({ address, slot }: { address: string; slot: string }) =>
       address === first && slot.startsWith(guardSlot) ? word(TIMELOCK) : storage({ slot })) as never);
-    const write = vi.fn(async () => void created.add(second));
-    const provision = () =>
-      provisionTreasurySafeStep({ publicClient: client as never, write, deploy: vi.fn(), connected: DEPLOYER }, { infra: INFRA, codeHashes: HASHES, communityId: 5n });
-    expect(await provision()).toEqual({ safe: second, created: true });
-    expect(await provision()).toEqual({ safe: second, created: false });
-    expect(write).toHaveBeenCalledTimes(1);
+    const write = vi.fn(async () => {
+      created.add(second);
+      return receipt;
+    });
+    const provision = () => prepare(client, write);
+    expect((await provision()).treasurySafe).toBe(second);
+    expect((await provision()).treasurySafe).toBe(second);
+    const factories = (write.mock.calls as any[][]).map(([call]) => call.args[1]);
+    expect(factories).toEqual([INFRA.safeProxyFactory, zeroAddress]); // the second run finds the Safe
   });
 
   it("refuses a pre-deployed Safe owned by someone else, before sending anything", async () => {
     const { client, safeAddress } = fakeClient({ safeExists: true, owners: ["0x9999999999999999999999999999999999999999"] });
     safeAddress.value = await predicted(client as never);
     const write = vi.fn();
-    await expect(provisionTreasurySafeStep({ publicClient: client as never, write, deploy: vi.fn(), connected: DEPLOYER }, { infra: INFRA, codeHashes: HASHES, communityId: 5n })).rejects.toThrow(/owners mismatch/);
+    await expect(prepare(client, write)).rejects.toThrow(/owners mismatch/);
     expect(write).not.toHaveBeenCalled();
   });
 
@@ -103,7 +143,7 @@ describe("provisionTreasurySafeStep (SHI-245)", () => {
     const { client } = fakeClient({});
     const write = vi.fn();
     await expect(
-      provisionTreasurySafeStep({ publicClient: client as never, write, deploy: vi.fn(), connected: DEPLOYER }, { infra: INFRA, codeHashes: { ...HASHES, safeL2: keccak256("0x00") }, communityId: 5n }),
+      prepare(client, write, { safe: { infra: INFRA, codeHashes: { ...HASHES, safeL2: keccak256("0x00") }, communityId: 5n } }),
     ).rejects.toThrow(/Code hash mismatch for safeL2/);
     expect(write).not.toHaveBeenCalled();
   });
@@ -115,63 +155,90 @@ describe("provisionTreasurySafeStep (SHI-245)", () => {
     const write = vi.fn();
     document.cookie = "shift_locale=en";
     await expect(
-      provisionTreasurySafeStep({ publicClient: client as never, write, deploy: vi.fn(), connected: DEPLOYER }, { infra: INFRA, codeHashes: HASHES, communityId: 5n }),
+      prepare(client, write),
     ).rejects.toThrow(`Safe's TokenCallbackHandler (${INFRA.fallbackHandler}) has no code on this network, so the treasury cannot be created.`);
     document.cookie = "shift_locale=; max-age=0";
     expect(write).not.toHaveBeenCalled();
   });
 });
 
-describe("setupTreasuryGuardStep and completeTreasuryHandoff", () => {
+describe("installTreasuryGuardStep and completeTreasuryHandoff", () => {
   const guard = getAddress("0x3333333333333333333333333333333333333333");
   const helper = getAddress("0x4444444444444444444444444444444444444444");
+  const guardAbi = [
+    { type: "constructor", stateMutability: "nonpayable", inputs: ["address", "uint256", "address", "address", "address", "address", "bytes32"].map((type) => ({ type, name: "" })) },
+  ] as unknown as Abi;
   const common = {
+    coordinator: COORDINATOR,
     safe: getAddress("0x5555555555555555555555555555555555555555"),
     communityId: 5n,
-    accessManager: getAddress("0x6666666666666666666666666666666666666666"),
+    accessManager: MANAGER,
     adapter: getAddress("0x7777777777777777777777777777777777777777"),
     paramController: getAddress("0x8888888888888888888888888888888888888888"),
-    timelock: TIMELOCK,
     helper,
     helperCodehash: keccak256("0x00") as `0x${string}`,
-    guardArtifact: { abi: [] as never, bytecode: "0x60" as `0x${string}` },
+    guardArtifact: { abi: guardAbi, bytecode: "0x60" as `0x${string}` },
   };
-
-  it("a finished setup sends nothing again (idempotent resume)", async () => {
-    const reads: Record<string, unknown> = { guard, timelock: TIMELOCK };
+  /** A Safe with these guards, and the one that the transaction installs. */
+  function safe(guards: { module: string; tx: string }, o: { installs?: boolean; authority?: string } = {}) {
     const publicClient = {
-      getBytecode: vi.fn(async () => "0x6001"),
-      getStorageAt: vi.fn(async () => word(guard)),
-      readContract: vi.fn(async ({ functionName }: { functionName: string }) => reads[functionName]),
+      getStorageAt: vi.fn(async ({ slot }: { slot: string }) => word(slot.startsWith("0xb104") ? guards.module : guards.tx)),
+      readContract: vi.fn(async () => o.authority ?? MANAGER),
     };
-    const write = vi.fn();
-    const deploy = vi.fn();
-    const result = await setupTreasuryGuardStep({ publicClient: publicClient as never, write, deploy, connected: DEPLOYER }, { ...common, existingGuard: guard });
-    expect(result.guard).toBe(guard);
-    expect(write).not.toHaveBeenCalled();
-    expect(deploy).not.toHaveBeenCalled();
+    const write = vi.fn(async () => {
+      if (o.installs !== false) Object.assign(guards, { module: guard, tx: guard });
+    });
+    return { deps: { publicClient: publicClient as never, write, connected: DEPLOYER }, calls: write.mock.calls as any[][] };
+  }
+  const none = () => ({ module: zeroAddress as string, tx: zeroAddress as string });
+
+  it.each([
+    ["keeps the owner", undefined, zeroAddress],
+    ["leaves the timelock as the only owner", TIMELOCK, TIMELOCK],
+  ])("installs the guard in one transaction that the Safe delegates to the coordinator, and %s", async (_name, newOwner, expected) => {
+    const { deps, calls } = safe(none());
+    expect(await installTreasuryGuardStep(deps, { ...common, newOwner })).toBe(guard);
+    expect(await installTreasuryGuardStep(deps, { ...common, newOwner })).toBe(guard); // a second run sends nothing
+    expect(calls).toHaveLength(1);
+    const { address, functionName, args } = calls[0][0];
+    expect([address, functionName, args[0], args[1], args[3]]).toEqual([common.safe, "execTransaction", COORDINATOR, 0n, 1]); // 1 = DelegateCall
+    expect(decodeFunctionData({ abi: BOOTSTRAP_COORDINATOR_ABI, data: args[2] })).toEqual({
+      functionName: "installTreasuryGuard",
+      args: [
+        encodeDeployData({
+          abi: guardAbi,
+          bytecode: "0x60",
+          args: [common.safe, 5n, MANAGER, common.adapter, common.paramController, helper, common.helperCodehash],
+        } as never),
+        expected,
+      ],
+    });
   });
 
-  it("a fresh setup installs the module guard first, then the transaction guard, then wires the adapter and the timelock", async () => {
-    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", timelock: "0x0000000000000000000000000000000000000000" };
-    const publicClient = {
-      getBytecode: vi.fn(async () => "0x6001"),
-      getStorageAt: vi.fn(async () => ZERO_WORD),
-      readContract: vi.fn(async ({ functionName }: { functionName: string }) => reads[functionName]),
-    };
-    const write = vi.fn();
-    const deploy = vi.fn(async () => guard);
-    const result = await setupTreasuryGuardStep({ publicClient: publicClient as never, write, deploy, connected: DEPLOYER }, common);
-    expect(result.guard).toBe(guard);
-    expect(deploy).toHaveBeenCalledTimes(1);
-    expect(deploy.mock.calls[0][0].args).toEqual([common.safe, 5n, common.accessManager, common.adapter, common.paramController, helper, common.helperCodehash]);
-    const order = write.mock.calls.map((c) => {
-      const a = c[0];
-      return a.functionName === "execTransaction" ? `safe:${(a.args[2] as string).slice(0, 10)}` : a.functionName;
-    });
-    const selectorOf = (name: "setModuleGuard" | "setGuard") => encodeFunctionData({ abi: SAFE_ABI, functionName: name, args: [guard] }).slice(0, 10);
-    expect(order.slice(0, 2)).toEqual([`safe:${selectorOf("setModuleGuard")}`, `safe:${selectorOf("setGuard")}`]);
-    expect(order.slice(2)).toEqual(["setGuard", "bindTimelock"]);
+  it("stops when the transaction left the Safe without its two guards", async () => {
+    await expect(installTreasuryGuardStep(safe(none(), { installs: false }).deps, common)).rejects.toThrow(/does not have its guard installed/);
+    const half = safe({ module: guard, tx: zeroAddress });
+    await expect(installTreasuryGuardStep(half.deps, common)).rejects.toThrow(/does not have its guard installed/);
+    expect(half.calls).toHaveLength(0);
+  });
+
+  it("refuses a Safe that has the guard of another community", async () => {
+    const other = safe({ module: guard, tx: guard }, { authority: TIMELOCK });
+    await expect(installTreasuryGuardStep(other.deps, common)).rejects.toThrow(/already has the guard of another deployment/);
+    expect(other.calls).toHaveLength(0);
+  });
+
+  it("takes the helper from the coordinator only when its code is the compiled one", async () => {
+    const read = (code: string | undefined, answers = true) =>
+      readHandoffHelper(
+        { getBytecode: async () => code, readContract: async () => (answers ? helper : Promise.reject(new Error("no function"))) } as never,
+        COORDINATOR,
+        "0x6001",
+      );
+    expect(await read("0x6001")).toBe(helper);
+    await expect(read("0x6002")).rejects.toThrow(/does not match the compiled artifact/);
+    await expect(read(undefined)).rejects.toThrow(/does not match the compiled artifact/);
+    await expect(read("0x6001", false)).rejects.toThrow(/NEXT_PUBLIC_BOOTSTRAP_COORDINATOR/);
   });
 
   it("the handoff delegatecalls the helper once and is skipped when the timelock already owns the Safe", async () => {
@@ -186,84 +253,15 @@ describe("setupTreasuryGuardStep and completeTreasuryHandoff", () => {
         throw new Error(functionName);
       }),
     };
-    const write = vi.fn(async () => {
+    const write = vi.fn(async (_action: { args: readonly unknown[] }) => {
       owners.value = [TIMELOCK];
     });
-    const deps = { publicClient: publicClient as never, write, deploy: vi.fn(), connected: DEPLOYER };
+    const deps = { publicClient: publicClient as never, write, connected: DEPLOYER };
     await completeTreasuryHandoff(deps, { safe: common.safe, helper, timelock: TIMELOCK });
     expect(write).toHaveBeenCalledTimes(1);
     expect(write.mock.calls[0][0]).toMatchObject({ address: common.safe, functionName: "execTransaction" });
     expect(write.mock.calls[0][0].args[3]).toBe(1); // operation = DelegateCall
     await completeTreasuryHandoff(deps, { safe: common.safe, helper, timelock: TIMELOCK });
     expect(write).toHaveBeenCalledTimes(1);
-  });
-
-  it("reports the guard address right after it is deployed, before any install transaction", async () => {
-    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", timelock: "0x0000000000000000000000000000000000000000" };
-    const publicClient = {
-      getBytecode: vi.fn(async () => "0x6001"),
-      getStorageAt: vi.fn(async () => ZERO_WORD),
-      readContract: vi.fn(async ({ functionName }: { functionName: string }) => reads[functionName]),
-    };
-    const events: string[] = [];
-    const write = vi.fn(async () => {
-      events.push("write");
-    });
-    const deploy = vi.fn(async () => {
-      events.push("deploy");
-      return guard;
-    });
-    await setupTreasuryGuardStep(
-      { publicClient: publicClient as never, write, deploy, connected: DEPLOYER },
-      { ...common, onGuardDeployed: (address: `0x${string}`) => events.push(`persist:${address}`) },
-    );
-    expect(events.slice(0, 3)).toEqual(["deploy", `persist:${guard}`, "write"]);
-  });
-
-  it("resumes an interrupted setup with the recorded guard: no replacement guard, only the missing transactions", async () => {
-    const installed = { module: false, tx: false };
-    const reads: Record<string, unknown> = { guard: "0x0000000000000000000000000000000000000000", timelock: "0x0000000000000000000000000000000000000000" };
-    const publicClient = {
-      getBytecode: vi.fn(async () => "0x6001"),
-      getStorageAt: vi.fn(async ({ slot }: { slot: string }) => {
-        if (slot.startsWith("0xb104")) return installed.module ? word(guard) : ZERO_WORD;
-        if (slot.startsWith("0x4a20")) return installed.tx ? word(guard) : ZERO_WORD;
-        return ZERO_WORD;
-      }),
-      readContract: vi.fn(async ({ functionName }: { functionName: string }) => reads[functionName]),
-    };
-    const moduleGuardSelector = encodeFunctionData({ abi: SAFE_ABI, functionName: "setModuleGuard", args: [guard] }).slice(0, 10);
-    let persisted: string | undefined;
-    // first attempt: the module guard lands, then the wallet rejects the transaction-guard install
-    const failingWrite = vi.fn(async (action: { args: readonly unknown[] }) => {
-      if (String(action.args[2]).startsWith(moduleGuardSelector)) {
-        installed.module = true;
-        return;
-      }
-      throw new Error("User rejected the request");
-    });
-    const deploy = vi.fn(async () => guard);
-    await expect(
-      setupTreasuryGuardStep(
-        { publicClient: publicClient as never, write: failingWrite as never, deploy, connected: DEPLOYER },
-        { ...common, onGuardDeployed: (address: `0x${string}`) => { persisted = address; } },
-      ),
-    ).rejects.toThrow(/rejected/);
-    expect(persisted).toBe(guard);
-    expect(deploy).toHaveBeenCalledTimes(1);
-
-    // resume with the persisted guard: nothing is redeployed and the already-installed module guard is not sent again
-    const write = vi.fn(async (action: { functionName: string }) => {
-      if (action.functionName === "execTransaction") installed.tx = true;
-    });
-    const resumed = await setupTreasuryGuardStep(
-      { publicClient: publicClient as never, write: write as never, deploy, connected: DEPLOYER },
-      { ...common, existingGuard: persisted as `0x${string}` },
-    );
-    expect(resumed.guard).toBe(guard);
-    expect(deploy).toHaveBeenCalledTimes(1);
-    const sent = write.mock.calls.map(([a]: any[]) => (a.functionName === "execTransaction" ? `safe:${String(a.args[2]).slice(0, 10)}` : a.functionName));
-    expect(sent).not.toContain(`safe:${moduleGuardSelector}`);
-    expect(sent[0]).toMatch(/^safe:/);
   });
 });

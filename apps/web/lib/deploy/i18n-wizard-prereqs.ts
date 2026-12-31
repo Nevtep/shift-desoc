@@ -34,40 +34,6 @@ const wizardPrereqs = {
         `La red ${chainId} no tiene un wrapper de Chainlink VRF configurado, así que no se podrían sortear jurados.`,
       wrapperWithoutCode: (wrapper: string) =>
         `El wrapper de Chainlink VRF ${wrapper} no tiene código en esta red, así que no se podrían sortear jurados.`
-    },
-    plannedLabels: {
-      supportPaymentTokenRevenue: "Aceptar USDC en ingresos",
-      allowTreasuryCollection: "Permitir que la tesorería cobre las ventas",
-      setHousingStockProvider: "Conectar la vivienda a la tienda",
-      setDisputeReceiver: "Conectar disputas con el Marketplace",
-      setArbitrator: "Configurar el árbitro de comercio",
-      keepCredentialApprover: "Conservar el rol de aprobador de credenciales",
-      setCohortInvestorApproval: "Conectar las cohortes con la aprobación de inversores",
-      setCohortRevenueRouter: "Conectar las cohortes con el RevenueRouter",
-      setCohortManager: "Conectar las cohortes con el gestor de rondas",
-      setMarketplaceInvestorApproval: "Conectar el Marketplace con la aprobación de inversores",
-      setInvestmentArbitrator: "Configurar el árbitro de hitos de inversión",
-      setJuryRandomness: "Conectar los engagements con el sorteo de jurados",
-      registerWorkOffers: "Registrar las ofertas de trabajo",
-      allowTreasuryWorkOffers: "Permitir ofertas de trabajo de la tesorería",
-      setWorkOffersArbitrator: "Configurar el árbitro de ofertas de trabajo"
-    },
-    plannedPurpose: {
-      supportPaymentTokenRevenue: "Permite que las compras pagadas en USDC se repartan por el RevenueRouter.",
-      allowTreasuryCollection: "El Safe puede retirar del router la parte de las ventas que le toca a la tesorería.",
-      setHousingStockProvider: "La vivienda descuenta y devuelve stock a través de la tienda de la comunidad.",
-      setDisputeReceiver: "Las resoluciones y cancelaciones de disputas llegan al Marketplace.",
-      setArbitrator: "Permite abrir disputas de órdenes con el árbitro que indicaste.",
-      keepCredentialApprover: "Deja el rol 16 en tu billetera admin para aprobar credenciales mientras la comunidad sea administrada por admin.",
-      setCohortInvestorApproval: "Con inversores activos, cambiar el router o el gestor de rondas requiere su aprobación.",
-      setCohortRevenueRouter: "Solo el RevenueRouter de la comunidad paga a los inversores de cada cohorte.",
-      setCohortManager: "Solo el gestor de rondas abre, cierra y libera las rondas de inversión.",
-      setMarketplaceInvestorApproval: "Agregar una moneda o cambiar el router pasa por la objeción de los inversores.",
-      setInvestmentArbitrator: "Permite llevar a arbitraje la objeción de un hito de inversión.",
-      setJuryRandomness: "Los jurados se sortean con un número de Chainlink VRF. Sin esta conexión nadie puede enviar trabajo.",
-      registerWorkOffers: "La comunidad y el indexador encuentran el contrato de ofertas de trabajo en el registro.",
-      allowTreasuryWorkOffers: "La tesorería puede publicar ofertas de trabajo y dejar el pago en garantía.",
-      setWorkOffersArbitrator: "Permite publicar ofertas de trabajo y llevar a arbitraje un trabajo objetado."
     }
   },
   en: {
@@ -101,40 +67,6 @@ const wizardPrereqs = {
         `Network ${chainId} has no Chainlink VRF wrapper in the settings, so juries could not be drawn.`,
       wrapperWithoutCode: (wrapper: string) =>
         `The Chainlink VRF wrapper ${wrapper} has no contract code on this network, so juries could not be drawn.`
-    },
-    plannedLabels: {
-      supportPaymentTokenRevenue: "Accept USDC as revenue",
-      allowTreasuryCollection: "Let the treasury collect its sales",
-      setHousingStockProvider: "Connect housing to the store",
-      setDisputeReceiver: "Connect disputes to the Marketplace",
-      setArbitrator: "Set the commerce arbitrator",
-      keepCredentialApprover: "Keep the credential approver role",
-      setCohortInvestorApproval: "Connect cohorts to investor approval",
-      setCohortRevenueRouter: "Connect cohorts to the RevenueRouter",
-      setCohortManager: "Connect cohorts to the round manager",
-      setMarketplaceInvestorApproval: "Connect the Marketplace to investor approval",
-      setInvestmentArbitrator: "Set the investment milestone arbitrator",
-      setJuryRandomness: "Connect engagements to the jury draw",
-      registerWorkOffers: "Register work offers",
-      allowTreasuryWorkOffers: "Allow treasury work offers",
-      setWorkOffersArbitrator: "Set the work offers arbitrator"
-    },
-    plannedPurpose: {
-      supportPaymentTokenRevenue: "Lets purchases paid in USDC be routed through the RevenueRouter.",
-      allowTreasuryCollection: "The Safe can withdraw the treasury's part of the sales from the router.",
-      setHousingStockProvider: "Housing takes and returns stock through the community store.",
-      setDisputeReceiver: "Dispute rulings and cancellations reach the Marketplace.",
-      setArbitrator: "Lets order disputes be opened with the arbitrator you gave.",
-      keepCredentialApprover: "Keeps role 16 on your admin wallet so you can approve credentials while the community is admin-managed.",
-      setCohortInvestorApproval: "Once investors are in, changing the router or the round manager needs their approval.",
-      setCohortRevenueRouter: "Only the community RevenueRouter pays each cohort's investors.",
-      setCohortManager: "Only the round manager opens, closes and releases investment rounds.",
-      setMarketplaceInvestorApproval: "Adding a currency or changing the router goes through the investors' objection window.",
-      setInvestmentArbitrator: "Lets an objection to an investment milestone go to arbitration.",
-      setJuryRandomness: "Juries are drawn with a Chainlink VRF number. Without this connection nobody can submit work.",
-      registerWorkOffers: "The community and the indexer find the work offers contract in the registry.",
-      allowTreasuryWorkOffers: "The treasury can publish work offers and leave the payment in escrow.",
-      setWorkOffersArbitrator: "Lets work offers be published and objected work go to arbitration."
     }
   }
 } as const;

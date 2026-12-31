@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useDeployContract as useWagmiDeployContract, useSendTransaction as useWagmiSendTransaction, useWriteContract as useWagmiWriteContract } from "wagmi";
+import { useSendTransaction as useWagmiSendTransaction, useWriteContract as useWagmiWriteContract } from "wagmi";
 
 import { accountNotInUse, getWriteSurfaceI18n } from "../lib/i18n-write-surface";
 import { getChainName, getDefaultChainId } from "../lib/chains/registry";
@@ -51,14 +51,6 @@ export function useWriteContract() {
   const writeContractAsync = useManagerNetwork(write.writeContractAsync);
   const error = useMemo(() => explain(write.error, chainId, write.variables?.account), [write.error, write.variables, chainId]);
   return { writeContractAsync, isPending: write.isPending, error };
-}
-
-/**
- * The same for creating a contract. The wallet is asked when the contract is sent, so it does not matter on which network it
- * was when it connected (SHI-353).
- */
-export function useDeployContract() {
-  return { deployContractAsync: useManagerNetwork(useWagmiDeployContract().deployContractAsync) };
 }
 
 /** The same for a call without an ABI: the CREATE2 deployer takes a salt and a creation code (SHI-330). */

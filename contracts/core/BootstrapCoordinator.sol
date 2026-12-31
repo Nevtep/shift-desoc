@@ -2,7 +2,15 @@
 pragma solidity ^0.8.24;
 
 import {Errors} from "contracts/libs/Errors.sol";
+import {Roles} from "contracts/libs/Roles.sol";
 import {Types} from "contracts/libs/Types.sol";
+import {Multicall} from "@openzeppelin/contracts/utils/Multicall.sol";
+import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+import {ISafe} from "contracts/interfaces/ISafe.sol";
+import {SafeHandoffHelper} from "contracts/core/SafeHandoffHelper.sol";
+import {ICommunityRegistry} from "contracts/modules/interfaces/ICommunityRegistry.sol";
+import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
+import {WorkOffers} from "contracts/modules/WorkOffers.sol";
 
 interface IAccessManagerBootstrap {
     function ADMIN_ROLE() external view returns (uint64);
@@ -16,6 +24,8 @@ interface IAccessManagerBootstrap {
     function revokeRole(uint64 roleId, address account) external;
 
     function getTargetFunctionRole(address target, bytes4 selector) external view returns (uint64);
+
+    function execute(address target, bytes calldata data) external payable returns (uint32);
 }
 
 interface IManagedModuleBootstrap {
@@ -99,19 +109,147 @@ interface ITreasuryAdapterBootstrap {
 
 
     function setCapBps(address token, uint16 capBpsValue) external;
+
+    function guard() external view returns (address);
+
+    function setGuard(address newGuard) external;
+
+    function callAllowed(address target, bytes4 selector) external view returns (bool);
+
+    function setCallAllowed(address target, bytes4 selector, bool allowed) external;
 }
 
 interface IStoreCatalogBootstrap {
     function communityActive() external view returns (bool);
 
     function setCommunityActive(bool active) external;
+
+    function stockProviders(address provider) external view returns (bool);
+
+    function setStockProvider(address provider, bool allowed) external;
+}
+
+interface IExtensionRegistryBootstrap is ICommunityRegistry {
+    function extensionModules(uint256 communityId, bytes32 key) external view returns (address);
+
+    function setExtensionModule(uint256 communityId, bytes32 moduleKey, address moduleAddress) external;
+}
+
+interface ISafeProxyFactoryBootstrap {
+    function createProxyWithNonce(address singleton, bytes calldata initializer, uint256 saltNonce)
+        external
+        returns (address proxy);
+}
+
+interface ITreasuryGuardBootstrap {
+    function safe() external view returns (address);
+
+    function timelock() external view returns (address);
+
+    function bindTimelock(address timelock_) external;
+}
+
+interface ITimelockBootstrap {
+    function DEFAULT_ADMIN_ROLE() external view returns (bytes32);
+
+    function PROPOSER_ROLE() external view returns (bytes32);
+
+    function EXECUTOR_ROLE() external view returns (bytes32);
+
+    function CANCELLER_ROLE() external view returns (bytes32);
+
+    function hasRole(bytes32 role, address account) external view returns (bool);
+
+    function grantRole(bytes32 role, address account) external;
+
+    function renounceRole(bytes32 role, address callerConfirmation) external;
+}
+
+interface IGovernorBootstrap {
+    function timelock() external view returns (address);
+}
+
+/// @dev Setters that several modules share
+interface IParamControlledBootstrap {
+    function paramController() external view returns (address);
+
+    function setParamController(address newController) external;
+}
+
+interface IArbitrableBootstrap {
+    function arbitrator() external view returns (address);
+
+    function setArbitrator(address newArbitrator, bytes calldata extraData) external;
+}
+
+interface IInvestorApprovedBootstrap {
+    function investorApproval() external view returns (address);
+
+    function setInvestorApproval(address approval) external;
+}
+
+interface ICohortRegistryBootstrap {
+    function revenueRouter() external view returns (address);
+
+    function setRevenueRouter(address router) external;
+
+    function cohortManager() external view returns (address);
+
+    function setCohortManager(address manager_) external;
+}
+
+interface IHousingManagerBootstrap {
+    function communityTreasury() external view returns (address);
+
+    function setCommunityTreasury(address treasury) external;
+}
+
+interface ICommerceDisputesBootstrap {
+    function disputeReceiver() external view returns (address);
+
+    function setDisputeReceiver(address receiver) external;
+}
+
+interface IEngagementsBootstrap {
+    function juryRandomness() external view returns (address);
+
+    function setJuryRandomness(address newRandomness) external;
 }
 
 /// @title BootstrapCoordinator
-/// @notice Batches AccessManager selector-role assignments and role grants in a single call.
+/// @notice Creates and configures a community with as few signatures as possible (SHI-443). `multicall` joins any of the
+///         calls below in one transaction, with the same caller.
 /// @dev Caller must currently hold ADMIN_ROLE on the AccessManager, and this coordinator
-///      must also hold ADMIN_ROLE to execute the writes.
-contract BootstrapCoordinator {
+///      must also hold ADMIN_ROLE to execute the writes. It keeps no storage of its own.
+contract BootstrapCoordinator is Multicall {
+    /// @dev Keys of the modules that the registry keeps outside its fixed struct
+    bytes32 internal constant MEMBERSHIP_INVITES_KEY = keccak256("membershipInvites");
+    bytes32 internal constant WORK_OFFERS_KEY = keccak256("workOffers");
+
+    address private immutable SELF = address(this);
+    /// @notice The delegatecall target that every treasury guard pins: stateless, one per network
+    SafeHandoffHelper public immutable handoffHelper = new SafeHandoffHelper();
+
+    /// @notice What `connectModules` needs besides the modules that the registry already lists
+    /// @dev Zero `treasuryGuard` (EOA treasury) and zero arbitrators are skipped
+    struct ConnectionsConfig {
+        address communityRegistry;
+        uint256 communityId;
+        address orderToken;
+        address treasuryGuard;
+        address investorApproval;
+        address juryRandomness;
+        address membershipInvites;
+        address workOffers;
+        address commerceArbitrator;
+        address investmentArbitrator;
+        address workOffersArbitrator;
+    }
+
+    event CommunityPrepared(address indexed operator, address indexed accessManager, address treasurySafe);
+    event ModulesConnected(address indexed operator, uint256 indexed communityId);
+    event AuthorityFinalized(address indexed accessManager, address indexed admin);
+
     struct TargetRoleConfig {
         address target;
         bytes4[] selectors;
@@ -184,6 +322,232 @@ contract BootstrapCoordinator {
     );
 
     event RuntimeBootstrapped(address indexed operator, uint256 indexed communityId, uint256 supportedTokenCount);
+
+    /*//////////////////////////////////////////////////////////////
+                         CREATION (SHI-443)
+    //////////////////////////////////////////////////////////////*/
+
+    /// @notice Creates the AccessManager of a new community, with the caller and this coordinator as admins, and its
+    ///         treasury Safe.
+    /// @param accessManagerCreationCode ShiftAccessManager creation code, without its constructor argument
+    /// @param safeProxyFactory Zero when the treasury already exists
+    /// @param safeSetup `Safe.setup` calldata: it names the owners, this coordinator is none of them
+    function prepareCommunity(
+        bytes calldata accessManagerCreationCode,
+        address safeProxyFactory,
+        address safeSingleton,
+        bytes calldata safeSetup,
+        uint256 safeSaltNonce
+    ) external returns (address accessManager, address treasurySafe) {
+        accessManager = _create(bytes.concat(accessManagerCreationCode, abi.encode(address(this))));
+        IAccessManagerBootstrap manager = IAccessManagerBootstrap(accessManager);
+        manager.grantRole(manager.ADMIN_ROLE(), msg.sender, 0);
+
+        if (safeProxyFactory != address(0)) {
+            treasurySafe = ISafeProxyFactoryBootstrap(safeProxyFactory).createProxyWithNonce(
+                safeSingleton, safeSetup, safeSaltNonce
+            );
+        }
+        emit CommunityPrepared(msg.sender, accessManager, treasurySafe);
+    }
+
+    /// @notice Creates the TreasuryPolicyGuard of a Safe and installs it. The Safe DELEGATECALLs this function, signed by
+    ///         its owner: every write is on the Safe itself.
+    /// @param guardInitCode TreasuryPolicyGuard creation code with its constructor arguments
+    /// @param newOwner The timelock in a governance-managed community, which becomes the only owner. Zero keeps the owners
+    function installTreasuryGuard(bytes calldata guardInitCode, address newOwner)
+        external
+        returns (address guard)
+    {
+        if (address(this) == SELF) revert Errors.InvalidInput("Only from a Safe");
+        guard = _create(guardInitCode);
+        // The guard of another Safe would lock this one
+        if (ITreasuryGuardBootstrap(guard).safe() != address(this)) revert Errors.InvalidInput("Guard of another Safe");
+
+        ISafe(address(this)).setModuleGuard(guard);
+        ISafe(address(this)).setGuard(guard);
+        if (newOwner != address(0)) {
+            Address.functionDelegateCall(address(handoffHelper), abi.encodeCall(SafeHandoffHelper.completeHandoff, (newOwner)));
+        }
+    }
+
+    function _create(bytes memory initCode) private returns (address deployed) {
+        if (initCode.length == 0) revert Errors.InvalidInput("Empty init code");
+        assembly ("memory-safe") {
+            deployed := create(0, add(initCode, 0x20), mload(initCode))
+        }
+        if (deployed == address(0) || deployed.code.length == 0) revert Errors.InvalidInput("Create failed");
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                       CONNECTIONS (SHI-443)
+    //////////////////////////////////////////////////////////////*/
+
+    /// @notice Writes every address that a module keeps of another one, once the community is registered.
+    /// @dev Idempotent: a value that is already right is not written again.
+    function connectModules(address accessManager, ConnectionsConfig calldata cfg) external {
+        IAccessManagerBootstrap manager = _requireAdminPair(accessManager);
+        IExtensionRegistryBootstrap registry = IExtensionRegistryBootstrap(cfg.communityRegistry);
+        ICommunityRegistry.ModuleAddresses memory m = registry.getCommunityModules(cfg.communityId);
+        // The registry accepts this coordinator in every community that is being created: the caller must be of this one
+        if (m.accessManager != accessManager) revert Errors.InvalidInput("Community of another AccessManager");
+
+        _connectTreasury(manager, m, cfg);
+        _connectCommerce(manager, m, cfg);
+        _connectInvestment(manager, m, cfg);
+
+        _requireManagedBy(manager, m.engagementsManager);
+        IEngagementsBootstrap engagements = IEngagementsBootstrap(m.engagementsManager);
+        if (engagements.juryRandomness() != cfg.juryRandomness) engagements.setJuryRandomness(cfg.juryRandomness);
+        _setArbitrator(manager, cfg.workOffers, cfg.workOffersArbitrator);
+
+        _registerExtension(registry, cfg.communityId, MEMBERSHIP_INVITES_KEY, cfg.membershipInvites);
+        _registerExtension(registry, cfg.communityId, WORK_OFFERS_KEY, cfg.workOffers);
+
+        emit ModulesConnected(msg.sender, cfg.communityId);
+    }
+
+    function _connectTreasury(
+        IAccessManagerBootstrap manager,
+        ICommunityRegistry.ModuleAddresses memory m,
+        ConnectionsConfig calldata cfg
+    ) private {
+        _requireManagedBy(manager, m.treasuryAdapter);
+        ITreasuryAdapterBootstrap adapter = ITreasuryAdapterBootstrap(m.treasuryAdapter);
+        if (cfg.treasuryGuard != address(0)) {
+            _requireManagedBy(manager, cfg.treasuryGuard);
+            ITreasuryGuardBootstrap guard = ITreasuryGuardBootstrap(cfg.treasuryGuard);
+            // Both are set only once
+            if (guard.safe() != m.treasuryVault) revert Errors.InvalidInput("Guard of another Safe");
+            if (adapter.guard() != cfg.treasuryGuard) adapter.setGuard(cfg.treasuryGuard);
+            if (guard.timelock() != m.timelock) guard.bindTimelock(m.timelock);
+        }
+        // The treasury collects its part of the sales and may publish work offers (SHI-352, SHI-337)
+        _allowCall(adapter, m.revenueRouter, RevenueRouter.withdrawTreasury.selector);
+        _allowCall(adapter, cfg.workOffers, WorkOffers.publish.selector);
+    }
+
+    function _connectCommerce(
+        IAccessManagerBootstrap manager,
+        ICommunityRegistry.ModuleAddresses memory m,
+        ConnectionsConfig calldata cfg
+    ) private {
+        _requireManagedBy(manager, m.revenueRouter);
+        IRevenueRouterBootstrap router = IRevenueRouterBootstrap(m.revenueRouter);
+        if (!router.supportedTokens(cfg.orderToken)) router.setSupportedToken(cfg.orderToken, true);
+
+        _setParamController(manager, m.housingManager, m.paramController);
+        IHousingManagerBootstrap housing = IHousingManagerBootstrap(m.housingManager);
+        if (housing.communityTreasury() != m.treasuryVault) housing.setCommunityTreasury(m.treasuryVault);
+
+        _requireManagedBy(manager, m.storeCatalog);
+        IStoreCatalogBootstrap catalog = IStoreCatalogBootstrap(m.storeCatalog);
+        if (!catalog.stockProviders(m.housingManager)) catalog.setStockProvider(m.housingManager, true);
+
+        _requireManagedBy(manager, m.commerceDisputes);
+        ICommerceDisputesBootstrap disputes = ICommerceDisputesBootstrap(m.commerceDisputes);
+        if (disputes.disputeReceiver() != m.marketplace) disputes.setDisputeReceiver(m.marketplace);
+        _setArbitrator(manager, m.commerceDisputes, cfg.commerceArbitrator);
+    }
+
+    function _connectInvestment(
+        IAccessManagerBootstrap manager,
+        ICommunityRegistry.ModuleAddresses memory m,
+        ConnectionsConfig calldata cfg
+    ) private {
+        _setParamController(manager, m.cohortRegistry, m.paramController);
+        _setInvestorApproval(manager, m.cohortRegistry, cfg.investorApproval);
+        ICohortRegistryBootstrap cohorts = ICohortRegistryBootstrap(m.cohortRegistry);
+        if (cohorts.revenueRouter() != m.revenueRouter) cohorts.setRevenueRouter(m.revenueRouter);
+        if (cohorts.cohortManager() != m.investmentCohortManager) cohorts.setCohortManager(m.investmentCohortManager);
+        _setInvestorApproval(manager, m.marketplace, cfg.investorApproval);
+        _setArbitrator(manager, m.investmentCohortManager, cfg.investmentArbitrator);
+    }
+
+    function _allowCall(ITreasuryAdapterBootstrap adapter, address target, bytes4 selector) private {
+        if (!adapter.callAllowed(target, selector)) adapter.setCallAllowed(target, selector, true);
+    }
+
+    function _setParamController(IAccessManagerBootstrap manager, address module, address controller) private {
+        _requireManagedBy(manager, module);
+        if (IParamControlledBootstrap(module).paramController() != controller) {
+            IParamControlledBootstrap(module).setParamController(controller);
+        }
+    }
+
+    /// @dev Set once: another value is left to fail in the module
+    function _setInvestorApproval(IAccessManagerBootstrap manager, address module, address approval) private {
+        _requireManagedBy(manager, module);
+        if (IInvestorApprovedBootstrap(module).investorApproval() != approval) {
+            IInvestorApprovedBootstrap(module).setInvestorApproval(approval);
+        }
+    }
+
+    function _setArbitrator(IAccessManagerBootstrap manager, address module, address arbitrator) private {
+        if (arbitrator == address(0)) return;
+        _requireManagedBy(manager, module);
+        if (IArbitrableBootstrap(module).arbitrator() != arbitrator) {
+            IArbitrableBootstrap(module).setArbitrator(arbitrator, "");
+        }
+    }
+
+    function _registerExtension(IExtensionRegistryBootstrap registry, uint256 communityId, bytes32 key, address module)
+        private
+    {
+        if (registry.extensionModules(communityId, key) != module) registry.setExtensionModule(communityId, key, module);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                        FINAL AUTHORITY (SHI-443)
+    //////////////////////////////////////////////////////////////*/
+
+    /// @notice Leaves the caller as the admin: it also approves credentials and administers the timelock, which is given
+    ///         its powers in a later handoff. The coordinator keeps nothing.
+    /// @dev The timelock is deployed with the AccessManager as its admin, so only an admin of this community reaches it
+    function finishAdminManaged(address accessManager, address timelock) external {
+        IAccessManagerBootstrap manager = _requireAdminPair(accessManager);
+        (bool approver,) = manager.hasRole(Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, msg.sender);
+        if (!approver) manager.grantRole(Roles.CREDENTIAL_MANAGER_APPROVER_ROLE, msg.sender, 0);
+
+        bytes32 timelockAdmin = ITimelockBootstrap(timelock).DEFAULT_ADMIN_ROLE();
+        _grantInTimelock(manager, timelock, timelockAdmin, msg.sender);
+        _leaveTimelock(manager, timelock, timelockAdmin);
+
+        manager.revokeRole(manager.ADMIN_ROLE(), address(this));
+        emit AuthorityFinalized(accessManager, msg.sender);
+    }
+
+    /// @notice Gives the community to its governance: the Governor acts through the timelock and the timelock is the only
+    ///         admin. Neither the caller nor the coordinator keeps a power. It cannot be undone.
+    function finishGovernanceManaged(address accessManager, address timelock, address governor) external {
+        IAccessManagerBootstrap manager = _requireAdminPair(accessManager);
+        if (IGovernorBootstrap(governor).timelock() != timelock) revert Errors.InvalidInput("Governor of another timelock");
+
+        ITimelockBootstrap target = ITimelockBootstrap(timelock);
+        _grantInTimelock(manager, timelock, target.PROPOSER_ROLE(), governor);
+        _grantInTimelock(manager, timelock, target.EXECUTOR_ROLE(), governor);
+        _grantInTimelock(manager, timelock, target.CANCELLER_ROLE(), governor);
+        _leaveTimelock(manager, timelock, target.DEFAULT_ADMIN_ROLE());
+
+        uint64 adminRole = manager.ADMIN_ROLE();
+        manager.grantRole(adminRole, timelock, 0);
+        manager.revokeRole(adminRole, msg.sender);
+        manager.revokeRole(adminRole, address(this));
+        emit AuthorityFinalized(accessManager, timelock);
+    }
+
+    function _grantInTimelock(IAccessManagerBootstrap manager, address timelock, bytes32 role, address account) private {
+        if (ITimelockBootstrap(timelock).hasRole(role, account)) return;
+        manager.execute(timelock, abi.encodeCall(ITimelockBootstrap.grantRole, (role, account)));
+    }
+
+    function _leaveTimelock(IAccessManagerBootstrap manager, address timelock, bytes32 adminRole) private {
+        manager.execute(timelock, abi.encodeCall(ITimelockBootstrap.renounceRole, (adminRole, address(manager))));
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                        ROLES AND RUNTIME
+    //////////////////////////////////////////////////////////////*/
 
     /// @notice Configure selector roles and grants on a target AccessManager.
     /// @param accessManager Address of the AccessManager to configure.

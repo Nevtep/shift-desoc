@@ -9,7 +9,7 @@ Every number below comes from a local rehearsal of the same library functions, i
 | Layer | Before | After |
 | --- | --- | --- |
 | Shared infra (ParamController, CommunityRegistry, BootstrapCoordinator, five layer factories) | Previous deployment in `deployments/base_sepolia.json` | New addresses; the old ones are abandoned, not upgraded. They must be redeployed: `CoordinationLayerFactory.deployLayer` has a new signature (it also creates WorkOffers and [JuryRandomness](../contracts/JuryRandomness.md)), and ParamController has the new review period |
-| Community stack (30 contracts plus the Safe handoff helper: the store catalog, SBT permissions, position sanctions, InvestorApproval, WorkOffers and JuryRandomness are part of it) | Previous community | New community with `communityId` read from the new registry |
+| Community stack (30 contracts: the store catalog, SBT permissions, position sanctions, InvestorApproval, WorkOffers and JuryRandomness are part of it) | Previous community | New community with `communityId` read from the new registry |
 | Treasury | Deployer EOA or older Safe | Safe v1.5.0 (SafeL2) provisioned by the script, guarded by `TreasuryPolicyGuard`, owned by the community Timelock after the handoff |
 | Indexer | Indexes the old registry | Must point at the new `CommunityRegistry` and replay from the new start block |
 | Manager | Reads the old shared addresses | Must be configured with the new shared addresses |
@@ -109,24 +109,26 @@ rm deployments/base_sepolia.json deployments/latest.json
 
 (Alternative: keep the files and export `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` for step 3.1. Then `startBlock` keeps the old, lower value: set `START_BLOCK` and the indexer's `COMMUNITY_REGISTRY_START_BLOCK` to the block of the new registry instead (the block of its deploy transaction). The old value does no harm, but the indexer replays more blocks than needed.)
 
-**3.1 Shared infra** (9 transactions, about 12.9M gas)
+**3.1 Shared infra** (9 transactions, about 15.2M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base_sepolia
 START_BLOCK=$(jq -r .startBlock deployments/base_sepolia.json); echo "$START_BLOCK"
 ```
 
-Writes `deployments/base_sepolia.json` and `deployments/latest.json` (`addresses`: `paramController`, `communityRegistry`, `bootstrapCoordinator` and the five `*LayerFactory`; `startBlock`). Prints the `NEXT_PUBLIC_*` lines for the Manager (section 5).
+Writes `deployments/base_sepolia.json` and `deployments/latest.json` (`addresses`: `paramController`, `communityRegistry`, `bootstrapCoordinator` and the five `*LayerFactory`; `startBlock`). Prints the `NEXT_PUBLIC_*` lines for the Manager (section 5) and the address of the `SafeHandoffHelper`, which the BootstrapCoordinator creates in its constructor. The scripts and the wizard read it from the coordinator, so it needs no variable.
+
+If the record already has a working shared infra, this command deploys again only the BootstrapCoordinator or the layer factories whose code changed, and prints the variables to update. The CommunityRegistry, and with it the communities and `START_BLOCK`, stay the same.
 
 Write the value of `START_BLOCK` down now. Step 3.2 replaces `startBlock` in the record with the block where the deploy of that community **started**. The indexer needs the earlier one, to see every community of the registry.
 
-**3.2 Community stack with Safe, guard and helper** (65 transactions, about 73.3M gas)
+**3.2 Community stack with Safe and guard** (64 transactions, about 72.9M gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
 ```
 
-In order: `AccessManager`, the Safe (`SafeProxyFactory.createProxyWithNonce`, deterministic per community id, and another one when that Safe already has a guard, as when this deployer created community 1 of an earlier registry; owner = deployer, threshold 1, canonical singleton and fallback handler), the community contracts, `SafeHandoffHelper`, `TreasuryPolicyGuard` (pins the helper code hash), the guard installed on the Safe (module guard first, then transaction guard, through `execTransaction`), `TreasuryAdapter.setGuard`, then the remaining modules, `registerCommunity` and the 27 `setModuleAddress` calls. Prints `✅ Community stack deployed (communityId=N)` and the authority mode it will reach.
+In order: `AccessManager`, the Safe (`SafeProxyFactory.createProxyWithNonce`, deterministic per community id, and another one when that Safe already has a guard, as when this deployer created community 1 of an earlier registry; owner = deployer, threshold 1, canonical singleton and fallback handler), the community contracts, `TreasuryPolicyGuard` (pins the `SafeHandoffHelper` of the BootstrapCoordinator and its code hash), the guard installed on the Safe (module guard first, then transaction guard, through `execTransaction`), `TreasuryAdapter.setGuard`, then the remaining modules, `registerCommunity` and the 27 `setModuleAddress` calls. Prints `✅ Community stack deployed (communityId=N)` and the authority mode it will reach.
 
 Writes the full record (`communityId`, every module address, plus `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
@@ -154,12 +156,10 @@ npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_se
 
 Prints `✅ Verification checks passed for communityId=N (governance-managed)`. Any thrown error names the failed invariant; do not continue to the indexer until this passes.
 
-**3.5 Record the handoff helper (optional, saves gas for the next community).** Step 3.2 deployed a `SafeHandoffHelper` because `config/safe-deployments.json` has `"safeHandoffHelper": null` for chain `84532`. To reuse it for later communities (scripts and wizard), set that field to the deployed address (`jq -r .addresses.safeHandoffHelper deployments/base_sepolia.json`) and commit. The deploy checks its code hash against the compiled artifact before it installs a guard that pins it.
-
 ## 4. Commit the deployment record
 
 ```bash
-git add deployments/base_sepolia.json deployments/latest.json config/safe-deployments.json
+git add deployments/base_sepolia.json deployments/latest.json
 git commit -m "chore(deployments): record the Base Sepolia redeploy"
 ```
 
@@ -287,17 +287,17 @@ Gas units from the local rehearsal (execution gas; the Safe contracts are canoni
 
 | Phase | Script | Transactions | Gas |
 | --- | --- | ---: | ---: |
-| Shared infra | `deploy-shared-infra.ts` | 9 | 12,885,694 |
-| Community stack, Safe, guard, helper | `deploy-community-stack.ts` | 65 | 73,314,692 |
-| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 107 | 8,145,819 |
+| Shared infra | `deploy-shared-infra.ts` | 9 | 15,209,288 |
+| Community stack, Safe, guard | `deploy-community-stack.ts` | 64 | 72,926,352 |
+| Role wiring and governance handoff | `post-deploy-role-wiring.ts` | 107 | 8,145,913 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **181** | **94,346,205** |
+| **Total** | | **180** | **96,281,553** |
 
-A second community on the same shared infra costs steps 3.2 and 3.3 only: about 81.5M gas (about 81.1M if the helper is reused).
+A second community on the same shared infra costs steps 3.2 and 3.3 only: about 81.1M gas.
 
 Largest deployments: CommunityRegistry 5.44M, ShiftGovernor 4.82M, Engagements 4.20M, InvestmentCohortManager 3.95M, DraftsManager 3.57M, VerifierElection 3.47M, ValuableActionRegistry 3.31M, TreasuryPolicyGuard 3.31M, HousingManager 3.21M, WorkOffers 3.17M. Safe provisioning is cheap: proxy creation 0.25M, guard installation 0.18M, handoff 0.27M.
 
-Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 94.3M gas is about 0.0095 ETH; at 0.01 gwei about 0.001 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
+Cost is an **assumption**, not a measurement: Base Sepolia execution gas has recently cost far below 0.1 gwei, which is also the maximum the scripts accept. At the cap, 96.3M gas is about 0.0096 ETH; at 0.01 gwei about 0.001 ETH. The L1 data fee for the creation bytecode is not included and is the larger unknown. Fund the deployer with at least **0.05 ETH** (5 to 50 times the execution estimate) and measure the real consumption on the first run.
 
 These limits apply to the scripts. In the deploy wizard and the "Move to governance" page your wallet chooses the fees: before you confirm, check that the priority fee is not far above 0.02 gwei, and lower it in the wallet if it is.
 

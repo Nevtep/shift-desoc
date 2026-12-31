@@ -138,8 +138,6 @@ export type CommunityDeployConfig = {
   allowLegacyEoaTreasury?: boolean;
   /** SHI-245: Safe v1.5.0 contract addresses override (local networks); default = canonical constants by chain id. */
   safeInfra?: SafeInfra & { codeHashes: { safeL2: string; safeProxyFactory: string; fallbackHandler: string } };
-  /** SHI-245: already deployed SafeHandoffHelper; default = constants for the chain, else deployed by the script. */
-  safeHandoffHelper?: string;
   initialMembershipTokens: bigint;
   /**
    * Explicit handoff choice. `undefined` = automatic: hand off to governance only when
@@ -588,8 +586,9 @@ async function isUsableSharedInfra(addresses: Partial<SharedInfra>): Promise<boo
   }
 }
 
-/** The layer factories of the shared infra and their contracts. */
-export const LAYER_FACTORIES = {
+/** The contracts of the shared infra that hold no community state: any of them can be deployed again on its own. */
+export const REPLACEABLE_INFRA = {
+  bootstrapCoordinator: "BootstrapCoordinator",
   governanceLayerFactory: "GovernanceLayerFactory",
   verificationLayerFactory: "VerificationLayerFactory",
   economicLayerFactory: "EconomicLayerFactory",
@@ -597,27 +596,37 @@ export const LAYER_FACTORIES = {
   coordinationLayerFactory: "CoordinationLayerFactory",
 } as const satisfies Partial<Record<keyof SharedInfra, string>>;
 
-export type LayerFactoryAddresses = Pick<SharedInfra, keyof typeof LAYER_FACTORIES>;
+export type ReplaceableInfra = Pick<SharedInfra, keyof typeof REPLACEABLE_INFRA>;
 
 /**
- * SHI-337: a recorded factory from before a change of its code reverts in the middle of a community deploy. All of them
- * are compared first, and only the outdated ones are deployed again: the factories hold no community state.
+ * SHI-337: a recorded contract from before a change of its code reverts in the middle of a community deploy. All of them
+ * are compared first, and only the outdated ones are deployed again.
  */
-export async function replaceOutdatedLayerFactories(
-  recorded: LayerFactoryAddresses,
-): Promise<{ addresses: LayerFactoryAddresses; replaced: Array<keyof LayerFactoryAddresses> }> {
-  const replaced: Array<keyof LayerFactoryAddresses> = [];
-  for (const key of Object.keys(LAYER_FACTORIES) as Array<keyof LayerFactoryAddresses>) {
-    const current = await readWithProgress(`compare ${LAYER_FACTORIES[key]} code`, () => runsCompiledCode(LAYER_FACTORIES[key], recorded[key]));
+export async function replaceOutdatedInfra(
+  recorded: ReplaceableInfra,
+): Promise<{ addresses: ReplaceableInfra; replaced: Array<keyof ReplaceableInfra> }> {
+  const replaced: Array<keyof ReplaceableInfra> = [];
+  for (const key of Object.keys(REPLACEABLE_INFRA) as Array<keyof ReplaceableInfra>) {
+    const current = await readWithProgress(`compare ${REPLACEABLE_INFRA[key]} code`, async () =>
+      (await runsCompiledCode(REPLACEABLE_INFRA[key], recorded[key])) &&
+      // The constructor of the coordinator creates the helper, so a change of the helper does not show in its own code
+      (key !== "bootstrapCoordinator" || runsCompiledCode("SafeHandoffHelper", await readHandoffHelper(recorded[key]))),
+    );
     if (!current) replaced.push(key);
   }
   const addresses = { ...recorded };
   if (replaced.length > 0) await syncDeploymentSignerNonce();
   for (const key of replaced) {
-    console.warn(`⚠️ The recorded ${LAYER_FACTORIES[key]} (${recorded[key]}) does not run the current code. Deploying it again.`);
-    addresses[key] = await (await deploy<unknown>(LAYER_FACTORIES[key])).getAddress();
+    console.warn(`⚠️ The recorded ${REPLACEABLE_INFRA[key]} (${recorded[key]}) does not run the current code. Deploying it again.`);
+    addresses[key] = await (await deploy<unknown>(REPLACEABLE_INFRA[key])).getAddress();
   }
   return { addresses, replaced };
+}
+
+/** The SafeHandoffHelper that every treasury guard pins. It is created by the constructor of the BootstrapCoordinator. */
+export async function readHandoffHelper(bootstrapCoordinator: string): Promise<string> {
+  const coordinator = await ethers.getContractAt("BootstrapCoordinator", bootstrapCoordinator);
+  return readWithProgress("BootstrapCoordinator.handoffHelper()", () => coordinator.handoffHelper());
 }
 
 export async function deploySharedInfraIfMissing(): Promise<SharedInfra> {
@@ -640,7 +649,8 @@ export async function deploySharedInfraIfMissing(): Promise<SharedInfra> {
   if (!forceRedeploySharedInfra && await isUsableSharedInfra(existingShared)) {
     console.log("[shared] reusing existing shared infra from deployment file");
     const recorded = existingShared as SharedInfra;
-    const { addresses, replaced } = await replaceOutdatedLayerFactories({
+    const { addresses, replaced } = await replaceOutdatedInfra({
+      bootstrapCoordinator: recorded.bootstrapCoordinator,
       governanceLayerFactory: recorded.governanceLayerFactory,
       verificationLayerFactory: recorded.verificationLayerFactory,
       economicLayerFactory: recorded.economicLayerFactory,
@@ -650,8 +660,8 @@ export async function deploySharedInfraIfMissing(): Promise<SharedInfra> {
     if (replaced.length > 0) {
       saveDeploymentFile({ ...existing!, timestamp: new Date().toISOString(), addresses: { ...existing!.addresses, ...addresses } }, net);
       console.warn(
-        "⚠️ Update the layer factory addresses of the Manager's deploy wizard (NEXT_PUBLIC_*_LAYER_FACTORY):\n" +
-          replaced.map((key) => `   ${LAYER_FACTORIES[key]}=${addresses[key]}`).join("\n"),
+        "⚠️ Update these variables of the Manager's deploy wizard:\n" +
+          replaced.map((key) => `   NEXT_PUBLIC_${key.replace(/[A-Z]/g, "_$&").toUpperCase()}=${addresses[key]}`).join("\n"),
       );
     }
     return { ...recorded, ...addresses };
@@ -992,20 +1002,8 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
   let treasuryGuardAddress: string | undefined;
   let safeHandoffHelper: string | undefined;
   if (treasurySafe) {
-    const chainId = Number((await ethers.provider.getNetwork()).chainId);
-    let helper = config.safeHandoffHelper;
-    if (!helper) {
-      try {
-        helper = loadSafeConstants(chainId).safeHandoffHelper ?? undefined;
-      } catch {
-        helper = undefined;
-      }
-    }
-    if (!helper) {
-      const deployedHelper = await deploy<any>("SafeHandoffHelper");
-      helper = await deployedHelper.getAddress();
-      console.log(`ℹ️  Deployed SafeHandoffHelper at ${helper}; record it in config/safe-deployments.json for this chain.`);
-    }
+    // Shared infra: the BootstrapCoordinator created it (SHI-443)
+    const helper = await readHandoffHelper(shared.bootstrapCoordinator);
     safeHandoffHelper = helper;
     // the helper is the guard's only delegatecall target: its code must be the audited artifact BEFORE the guard exists
     const helperArtifact = await hre.artifacts.readArtifact("SafeHandoffHelper");

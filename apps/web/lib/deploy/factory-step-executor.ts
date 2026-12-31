@@ -1,6 +1,6 @@
 import type { Abi, PublicClient } from "viem";
 import { assertChainEnabled, getDefaultChainId, getMaxTxGas } from "../chains/registry";
-import { decodeEventLog, encodeDeployData, encodeFunctionData, keccak256, stringToBytes } from "viem";
+import { TransactionNotFoundError, TransactionReceiptNotFoundError, decodeEventLog, encodeFunctionData, keccak256, stringToBytes, zeroHash } from "viem";
 import { getAddress } from "viem";
 
 import { buildInitializationPlan, founderAdmissionAddresses, hasInitialization, treasuryGuardianAddresses } from "./initialization";
@@ -9,35 +9,20 @@ import { ACCESS_MATRIX, accessRoleId, type AccessRoleName } from "./access-matri
 import {
   ACCESS_MANAGED_AUTHORITY_ABI,
   BOOTSTRAP_COORDINATOR_ABI,
-  COHORT_REGISTRY_ABI,
-  COMMERCE_DISPUTES_ABI,
-  HOUSING_MANAGER_ABI,
-  INVESTMENT_COHORT_MANAGER_ABI,
   SHIFT_GOVERNOR_ABI,
   SHIFT_TIMELOCK_ABI,
   COMMUNITY_REGISTRY_ABI,
-  MARKETPLACE_ABI,
-  STORE_CATALOG_ABI,
   PARAM_CONTROLLER_ABI,
-  REVENUE_ROUTER_ABI,
   SHIFT_ACCESS_MANAGER_ABI,
   TREASURY_ADAPTER_ABI,
   VALUABLE_ACTION_REGISTRY_ABI,
   VERIFIER_POWER_TOKEN_ABI,
-  WORK_OFFERS_ABI,
-  ENGAGEMENTS_ABI,
   JURY_RANDOMNESS_ABI,
 } from "./compiled-abis";
-import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
+import { WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { WITHDRAW_TREASURY_SELECTOR, WORK_OFFERS_PUBLISH_SELECTOR } from "./treasury-calls";
 import { assertSafeFlowChainAllowed, loadSafeConstants } from "./safe-treasury";
-import {
-  type SafeStepDeps,
-  completeTreasuryHandoff,
-  ensureHandoffHelperStep,
-  provisionTreasurySafeStep,
-  setupTreasuryGuardStep,
-} from "./safe-treasury-steps";
+import { type PreparedCommunity, installTreasuryGuardStep, prepareCommunityStep, readHandoffHelper, readTreasuryProblems } from "./safe-treasury-steps";
 import {
   CommunityIdMismatchError,
   assertBindings,
@@ -52,10 +37,12 @@ import { notAnswered, othersKeepPower, readHandover, readPowersOfOthers, reasons
 import { unreadHistory } from "./role-history";
 import { isNodeFailure, listProblems, splitUnread, steadyClient } from "./steady-client";
 import { resolveRevenuePolicy, type CommunityDeploymentConfig } from "./config";
+import { recordStepTx } from "./wizard-machine";
 import type {
   DeploymentRunAddresses,
   DeploymentWizardSession,
   PreflightAssessment,
+  StepKey,
 } from "./types";
 
 const UNSUPPORTED_MODE_ENV_FLAGS = [
@@ -95,6 +82,7 @@ type DeployContext = {
   config: CommunityDeploymentConfig;
   chainId: number;
   preflight: PreflightAssessment;
+  onTxSent?: (txHash: `0x${string}`) => void;
   onTxConfirmed?: (txHash: `0x${string}`) => void;
   onDeploymentAddresses?: (addresses: Partial<DeploymentRunAddresses>) => void;
 };
@@ -146,29 +134,8 @@ const ROLES = Object.fromEntries(
 ) as Record<AccessRoleName, bigint>;
 const VPT_ELECTION_POWER_ROLE = ROLES.VPT_ELECTION_POWER_ROLE;
 
-const BASE_DEPLOY_FALLBACK_GAS = 900000n;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const WIZARD_REQUIRED_CONFIRMATIONS = 3;
-const GAS_FALLBACK_BY_FUNCTION: Record<string, bigint> = {
-  initializeCommunity: 350000n,
-  setValuableActionSBT: 250000n,
-  setIssuanceModule: 250000n,
-  setCommunityTreasury: 250000n,
-  setSupportedToken: 250000n,
-  setTokenAllowed: 250000n,
-  setCapBps: 250000n,
-  setDestinationAllowed: 250000n,
-  setCallAllowed: 250000n,
-  setCommunityActive: 250000n,
-  setDisputeReceiver: 250000n,
-  setStockProvider: 250000n,
-  setArbitrator: 250000n,
-  setJuryRandomness: 250000n,
-  configureAccessManager: 800000n,
-  bootstrapAccessAndRuntime: 1800000n,
-  grantRole: 250000n,
-  revokeRole: 250000n
-};
 
 function requireAddressArg(
   value: unknown,
@@ -811,9 +778,7 @@ function isNoDataRevert(error: unknown): boolean {
 }
 
 /**
- * Gas for a contract write. Only the documented stale-RPC case (AccessManagedUnauthorized right after role
- * wiring, for bootstrapAccessAndRuntime/configureAccessManager) keeps a fixed fallback gas. Any other estimate
- * failure stops the step before signing, with the decoded reason in the message.
+ * Gas for a contract write. An estimate failure stops the step before signing, with the decoded reason in the message.
  */
 async function resolveGasLimit(
   publicClient: PublicClient,
@@ -837,11 +802,6 @@ async function resolveGasLimit(
       rawError.includes(ACCESS_MANAGED_UNAUTHORIZED_SELECTOR) ||
       rawError.includes("AccessManagedUnauthorized")
     ) {
-      if (args.functionName === "bootstrapAccessAndRuntime" || args.functionName === "configureAccessManager") {
-        // Public RPC nodes can return stale authorization state during estimation right after role wiring.
-        // Send with fallback gas and let the receipt determine success/failure.
-        return GAS_FALLBACK_BY_FUNCTION[args.functionName] ?? BASE_DEPLOY_FALLBACK_GAS;
-      }
       throw new Error(
         `Unauthorized call for ${args.functionName}. Connected wallet lacks required AccessManager permission for this step.`
       );
@@ -905,90 +865,6 @@ async function writeAndConfirm(
   txHashes.push(hash);
   onTxConfirmed?.(hash);
   return { hash, receipt };
-}
-
-type DeployContractAsync = (args: {
-  abi: Abi;
-  bytecode: `0x${string}`;
-  args?: readonly unknown[];
-  gas?: bigint;
-  nonce?: bigint;
-}) => Promise<`0x${string}`>;
-
-async function resolveCreateGasLimit(
-  publicClient: PublicClient,
-  args: {
-    abi: Abi;
-    bytecode: `0x${string}`;
-    args?: readonly unknown[];
-  },
-  account?: `0x${string}`,
-): Promise<bigint> {
-  try {
-    const data = encodeDeployData({
-      abi: args.abi,
-      bytecode: args.bytecode,
-      args: args.args,
-    });
-    const estimated = await publicClient.estimateGas({ account, data });
-    return withGasMargin(publicClient, estimated);
-  } catch (error) {
-    throw new Error(`Gas estimation failed for contract deployment: ${estimateFailureReason(error)}`);
-  }
-}
-
-async function deployAndConfirm(
-  deployContractAsync: DeployContractAsync,
-  publicClient: PublicClient,
-  txHashes: `0x${string}`[],
-  args: {
-    abi: Abi;
-    bytecode: `0x${string}`;
-    args?: readonly unknown[];
-  },
-  account?: `0x${string}`,
-  nonce?: bigint,
-  onTxConfirmed?: (txHash: `0x${string}`) => void,
-): Promise<`0x${string}`> {
-  const gas = await resolveCreateGasLimit(publicClient, args, account);
-  const encodedData = (() => {
-    try {
-      return encodeDeployData({
-        abi: args.abi,
-        bytecode: args.bytecode,
-        args: args.args,
-      });
-    } catch {
-      return "<encode-failed>";
-    }
-  })();
-
-  console.log("[DeployWizard] Wallet tx request", {
-    kind: "contract-deploy",
-    account,
-    manualNonceMode: FORCE_MANUAL_NONCE,
-    nonce: typeof nonce === "bigint" ? nonce.toString() : undefined,
-    gas: gas.toString(),
-    bytecodeLength: args.bytecode.length,
-    args: args.args,
-    data: encodedData,
-  });
-  const hash = await deployContractAsync({ ...args, gas, nonce });
-  const receipt = await publicClient.waitForTransactionReceipt({
-    hash,
-    confirmations: WIZARD_REQUIRED_CONFIRMATIONS,
-    timeout: 300_000,
-    retryCount: 24,
-  });
-  if (receipt.status !== "success") {
-    throw new Error(`Contract deployment reverted (${hash}).`);
-  }
-  if (!receipt.contractAddress) {
-    throw new Error(`Deployment receipt missing contractAddress (${hash}).`);
-  }
-  txHashes.push(hash);
-  onTxConfirmed?.(hash);
-  return receipt.contractAddress;
 }
 
 let factoryArtifactsPromise: Promise<{
@@ -1174,65 +1050,155 @@ async function loadSafeArtifacts() {
   return safeArtifactsPromise;
 }
 
+/** The coordinator of this session, checked to be one that prepares, connects and closes a community (SHI-443). */
+async function requireBootstrapCoordinator(publicClient: PublicClient, session: DeploymentWizardSession): Promise<`0x${string}`> {
+  const coordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
+  if (!coordinator) {
+    throw new Error("The deploy needs NEXT_PUBLIC_BOOTSTRAP_COORDINATOR: every signature of the wizard goes through it.");
+  }
+  const code = await publicClient.getBytecode({ address: coordinator });
+  if (!code || code === "0x") throw new Error(`BootstrapCoordinator has no bytecode at ${coordinator}.`);
+  return coordinator;
+}
+
+const EARLIER_WIZARD = "This deployment was started with an earlier version of the wizard and cannot be resumed. Start a new one.";
+
+/** What a confirmed transaction of this step already created. */
+async function readPreparedCommunity(
+  publicClient: PublicClient,
+  session: DeploymentWizardSession,
+  coordinator: `0x${string}`,
+): Promise<PreparedCommunity | undefined> {
+  for (const hash of session.steps.find((step) => step.key === "PROVISION_TREASURY_SAFE")?.txHashes ?? []) {
+    const prepared = decodeCommunityPrepared(await publicClient.getTransactionReceipt({ hash }), coordinator);
+    if (prepared) return prepared;
+  }
+  return undefined;
+}
+
 /**
- * SHI-245/SHI-303: creates the community treasury Safe (and the SafeHandoffHelper the guard pins) BEFORE the stack is
- * deployed, because the economic layer, the registry and the access wiring all reference the treasury address.
- * Canonical Safe contracts are verified by code hash first, and an existing Safe is verified before reuse.
+ * The page can be closed between the signature and the confirmation. The last transaction that the wallet sent is
+ * looked up before a step runs, and recorded in it when it was mined, so that Resume does not sign it again (SHI-443).
  */
-async function executeProvisionTreasurySafe(
+async function recordLostConfirmation(
+  publicClient: PublicClient,
+  step: StepKey,
+  session: DeploymentWizardSession,
+  context: DeployContext,
+): Promise<DeploymentWizardSession> {
+  const hash = session.lastSentTx;
+  if (!hash || session.steps.some((item) => item.txHashes.includes(hash))) return session;
+  const receipt = await publicClient.getTransactionReceipt({ hash }).catch((error) => {
+    if (error instanceof TransactionReceiptNotFoundError) return undefined;
+    throw error;
+  });
+  if (!receipt) {
+    const pending = await publicClient.getTransaction({ hash }).catch((error) => {
+      if (error instanceof TransactionNotFoundError) return undefined;
+      throw error;
+    });
+    if (pending) throw new Error(`The last transaction you signed (${hash}) is still pending. Wait until it is confirmed and use Resume.`);
+    return session; // dropped, or replaced in the wallet under another hash that is unknown here
+  }
+  if (receipt.status !== "success") return session;
+  context.onTxConfirmed?.(hash);
+  return { ...session, steps: recordStepTx(session.steps, step, hash) };
+}
+
+/**
+ * A session of the wizard from before SHI-443 has the wallet as the admin of its timelock, which the coordinator cannot
+ * configure. It is refused before it spends a signature or is told to revoke a role.
+ */
+async function assertStartedWithThisWizard(publicClient: PublicClient, session: DeploymentWizardSession): Promise<void> {
+  const { accessManager, timelock } = session.deploymentAddresses ?? {};
+  const coordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
+  if (!accessManager || !timelock || !coordinator) return;
+  const coordinatorIsAdmin = ((await publicClient.readContract({
+    address: accessManager,
+    abi: SHIFT_ACCESS_MANAGER_ABI,
+    functionName: "hasRole",
+    args: [0n, coordinator],
+  })) as readonly [boolean, number])[0];
+  // Once the community is closed the coordinator has nothing left to do
+  if (coordinatorIsAdmin && !(await readTimelockRole(publicClient, timelock, zeroHash, accessManager))) throw new Error(EARLIER_WIZARD);
+}
+
+function decodeCommunityPrepared(receipt: { logs?: readonly unknown[] }, coordinator: `0x${string}`): PreparedCommunity | undefined {
+  for (const log of (receipt.logs ?? []) as Array<{ address: string; data: `0x${string}`; topics: [`0x${string}`] }>) {
+    if (log.address?.toLowerCase() !== coordinator.toLowerCase()) continue;
+    try {
+      const decoded = decodeEventLog({ abi: BOOTSTRAP_COORDINATOR_ABI, data: log.data, topics: log.topics });
+      if (decoded.eventName !== "CommunityPrepared") continue;
+      const { accessManager, treasurySafe } = decoded.args as unknown as Required<PreparedCommunity>;
+      return { accessManager, ...(isNonZeroAddress(treasurySafe) ? { treasurySafe } : {}) };
+    } catch {
+      // Not an event of the coordinator
+    }
+  }
+  return undefined;
+}
+
+/**
+ * SHI-443: one transaction creates the AccessManager, with the wallet and the coordinator as admins, and the treasury
+ * Safe (SHI-245/SHI-303), BEFORE the stack that references both. The canonical Safe contracts are verified by code hash
+ * first, and a Safe that already exists is verified before it is used.
+ */
+async function executePrepareCommunity(
   params: {
     publicClient: PublicClient;
     writeContractAsync: WriteContractAsync;
-    deployContractAsync?: DeployContractAsync;
     connectedAddress?: `0x${string}`;
   },
   session: DeploymentWizardSession,
   context: DeployContext,
 ): Promise<StepExecutionResult> {
   assertSafeFlowChainAllowed(context.chainId);
-  if (context.config.allowEoaTreasury) return { txHashes: [] };
-  if (!params.deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry deployment.");
-  const deployContractAsync = params.deployContractAsync;
   const txHashes: `0x${string}`[] = [];
   const { publicClient, writeContractAsync, connectedAddress } = params;
   const sender = requireAddressArg(connectedAddress ?? session.deployerAddress, "deployment sender");
-  const sharedInfra = resolveSharedInfra(context.preflight);
-  const constants = loadSafeConstants(context.chainId);
-  const nextCommunityId = (await publicClient.readContract({
-    address: sharedInfra.communityRegistry,
-    abi: COMMUNITY_REGISTRY_ABI,
-    functionName: "nextCommunityId",
-  })) as bigint;
+  const coordinator = await requireBootstrapCoordinator(publicClient, session);
+  const safeHandoffHelper = await readHandoffHelper(publicClient, coordinator, (await loadSafeArtifacts()).helper.deployedBytecode);
+  const { creationCodes } = await loadFactoryArtifacts();
 
-  const nonceCursor = { next: await initializeNonceCursor(publicClient, connectedAddress) };
-  const consumeNonce = () => {
-    if (typeof nonceCursor.next !== "bigint") return undefined;
-    const current = nonceCursor.next;
-    nonceCursor.next += 1n;
-    return current;
-  };
-  const deps: SafeStepDeps = {
-    publicClient,
-    connected: sender,
-    write: async (action) => {
-      await writeAndConfirm(writeContractAsync, publicClient, txHashes, action, connectedAddress, consumeNonce(), context.onTxConfirmed);
+  const recorded = session.deploymentAddresses;
+  const prepared =
+    recorded?.accessManager && (await isUsableAccessManager(publicClient, recorded.accessManager))
+      ? { accessManager: recorded.accessManager, ...(recorded.treasurySafe ? { treasurySafe: recorded.treasurySafe } : {}) }
+      : await readPreparedCommunity(publicClient, session, coordinator);
+
+  let safe: Parameters<typeof prepareCommunityStep>[1]["safe"];
+  if (!context.config.allowEoaTreasury) {
+    const { safeL2, safeProxyFactory, fallbackHandler, codeHashes } = loadSafeConstants(context.chainId);
+    const communityId = (await publicClient.readContract({
+      address: resolveSharedInfra(context.preflight).communityRegistry,
+      abi: COMMUNITY_REGISTRY_ABI,
+      functionName: "nextCommunityId",
+    })) as bigint;
+    safe = { infra: { safeL2, safeProxyFactory, fallbackHandler }, codeHashes, communityId };
+  }
+
+  let nonce = await initializeNonceCursor(publicClient, connectedAddress);
+  const { accessManager, treasurySafe } = await prepareCommunityStep(
+    {
+      publicClient,
+      connected: sender,
+      write: async (action) => {
+        const { receipt } = await writeAndConfirm(writeContractAsync, publicClient, txHashes, action, connectedAddress, nonce, context.onTxConfirmed);
+        if (typeof nonce === "bigint") nonce += 1n;
+        return receipt;
+      },
     },
-    deploy: (action) => deployAndConfirm(deployContractAsync, publicClient, txHashes, action, connectedAddress, consumeNonce(), context.onTxConfirmed),
-  };
-
-  // A resumed run reuses the Safe it already created (the next community id has not moved if no registry write happened).
-  const { safe } = await provisionTreasurySafeStep(deps, {
-    infra: { safeL2: constants.safeL2, safeProxyFactory: constants.safeProxyFactory, fallbackHandler: constants.fallbackHandler },
-    codeHashes: constants.codeHashes,
-    communityId: nextCommunityId,
-  });
-  const artifacts = await loadSafeArtifacts();
-  const { helper } = await ensureHandoffHelperStep(deps, {
-    existing: session.deploymentAddresses?.safeHandoffHelper ?? constants.safeHandoffHelper,
-    artifact: artifacts.helper,
-  });
-  const patch = { treasurySafe: safe, safeHandoffHelper: helper };
-  context.onDeploymentAddresses?.(patch);
+    {
+      coordinator,
+      accessManagerCode: creationCodes.shiftAccessManager,
+      // A Safe that already existed is not in the event of the transaction that used it
+      prepared: prepared && { accessManager: prepared.accessManager, treasurySafe: prepared.treasurySafe ?? recorded?.treasurySafe },
+      safe,
+      onExistingSafe: (treasurySafe) => context.onDeploymentAddresses?.({ treasurySafe }),
+      readPrepared: (receipt) => decodeCommunityPrepared(receipt, coordinator),
+    },
+  );
+  context.onDeploymentAddresses?.({ accessManager, ...(treasurySafe ? { treasurySafe, safeHandoffHelper } : {}) });
   return { txHashes };
 }
 
@@ -1240,7 +1206,6 @@ async function executeDeployStackWithFactories(
   params: {
     publicClient: PublicClient;
     writeContractAsync: WriteContractAsync;
-    deployContractAsync?: DeployContractAsync;
     connectedAddress?: `0x${string}`;
   },
   session: DeploymentWizardSession,
@@ -1250,9 +1215,6 @@ async function executeDeployStackWithFactories(
   const { publicClient, writeContractAsync, connectedAddress } = params;
   const sharedInfra = resolveSharedInfra(context.preflight);
   const factories = resolveFactoryAddressesFromPreflight(context.preflight);
-  if (!params.deployContractAsync) {
-    throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry deployment.");
-  }
   const artifacts = await loadFactoryArtifacts();
   let runAddresses: Partial<DeploymentRunAddresses> = {
     ...(session.deploymentAddresses ?? {}),
@@ -1272,7 +1234,6 @@ async function executeDeployStackWithFactories(
   const hasPriorDeployProgress = priorDeployStepTxHashes.length > 0;
 
   const priorTouchedAddresses = new Set<string>();
-  const priorContractDeployments: `0x${string}`[] = [];
   if (priorDeployStepTxHashes.length > 0) {
     for (const hash of priorDeployStepTxHashes) {
       try {
@@ -1282,15 +1243,6 @@ async function executeDeployStackWithFactories(
         }
       } catch {
         // Ignore unavailable tx details and continue best-effort recovery.
-      }
-
-      try {
-        const receipt = await publicClient.getTransactionReceipt({ hash });
-        if (receipt.contractAddress && receipt.contractAddress !== ZERO_ADDRESS) {
-          priorContractDeployments.push(receipt.contractAddress as `0x${string}`);
-        }
-      } catch {
-        // Ignore unavailable receipts and continue best-effort recovery.
       }
     }
   }
@@ -1311,69 +1263,12 @@ async function executeDeployStackWithFactories(
     return current;
   };
 
-  let accessManager: `0x${string}`;
-  let accessManagerFromPriorDeployProgress = false;
-  const reuseAccessManager = hasPriorDeployProgress && hasAddresses(runAddresses, ["accessManager"])
-    ? requireAddressArg(runAddresses.accessManager, "run.accessManager")
-    : undefined;
-
-  if (reuseAccessManager && (await isUsableAccessManager(publicClient, reuseAccessManager))) {
-    accessManager = reuseAccessManager;
-    accessManagerFromPriorDeployProgress = true;
-    console.log("[DeployWizard] AccessManager selected from prior DEPLOY_STACK progress", {
-      accessManager,
-      hasPriorDeployProgress,
-    });
-  } else {
-    let recoveredAccessManager: `0x${string}` | undefined;
-    if (priorContractDeployments.length > 0) {
-      for (const deployedAddress of priorContractDeployments) {
-        if (await isUsableAccessManager(publicClient, deployedAddress)) {
-          recoveredAccessManager = deployedAddress;
-          break;
-        }
-      }
-    }
-
-    if (recoveredAccessManager) {
-      console.log("[DeployWizard] Recovered AccessManager from prior DEPLOY_STACK tx receipts", {
-        accessManager: recoveredAccessManager,
-      });
-      accessManager = recoveredAccessManager;
-      accessManagerFromPriorDeployProgress = true;
-      publishAddresses({ accessManager });
-    } else {
-    if (reuseAccessManager) {
-      console.warn("[DeployWizard] Stored accessManager is not usable; redeploying", {
-        storedAddress: reuseAccessManager,
-      });
-    }
-
-    accessManager = await deployAndConfirm(
-      params.deployContractAsync,
-      publicClient,
-      txHashes,
-      {
-        abi: SHIFT_ACCESS_MANAGER_ABI,
-        bytecode: artifacts.creationCodes.shiftAccessManager,
-        args: [sender],
-      },
-      connectedAddress,
-      consumeNonce(),
-      context.onTxConfirmed,
-    );
-    publishAddresses({ accessManager });
-    if (hasPriorDeployProgress) {
-      console.warn("[DeployWizard] Prior DEPLOY_STACK progress exists but AccessManager was freshly redeployed; skipping prior layer recovery to avoid mixed authorities", {
-        accessManager,
-      });
-    }
-    console.log("[DeployWizard] AccessManager deployed", {
-      accessManager,
-      source: "deploy-contract",
-    });
-    }
+  // SHI-443: the previous step created it. Everything recorded in this step was deployed for it.
+  if (!runAddresses.accessManager || !(await isUsableAccessManager(publicClient, runAddresses.accessManager))) {
+    throw new Error("The AccessManager of this deployment was not found. Start a new deployment.");
   }
+  const accessManager = runAddresses.accessManager;
+  const accessManagerFromPriorDeployProgress = hasPriorDeployProgress;
 
   // Layers kept from before the interruption are useless once their id is taken: stop before paying for the rest.
   if (accessManagerFromPriorDeployProgress) {
@@ -1385,30 +1280,6 @@ async function executeDeployStackWithFactories(
       throw new CommunityIdMismatchError(
         `the layers already deployed were built for community ${builtId}, but that community was registered before they could use it`,
       );
-    }
-  }
-
-  const bootstrapCoordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
-  if (bootstrapCoordinator) {
-    const coordinatorCode = await publicClient.getBytecode({ address: bootstrapCoordinator });
-    if (coordinatorCode && coordinatorCode !== "0x") {
-      const adminRole = await readAccessManagerAdminRoleWithRetry(publicClient, accessManager);
-
-      const coordinatorHasAdmin = ((await publicClient.readContract({
-        address: accessManager,
-        abi: SHIFT_ACCESS_MANAGER_ABI,
-        functionName: "hasRole",
-        args: [adminRole, bootstrapCoordinator],
-      })) as readonly [boolean, number])[0];
-
-      if (!coordinatorHasAdmin) {
-        await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
-          address: accessManager,
-          abi: SHIFT_ACCESS_MANAGER_ABI,
-          functionName: "grantRole",
-          args: [adminRole, bootstrapCoordinator, 0],
-        }, connectedAddress, consumeNonce(), context.onTxConfirmed);
-      }
     }
   }
 
@@ -1476,7 +1347,8 @@ async function executeDeployStackWithFactories(
         // SHI-285: the membership token reads the voting-cap and quorum params from the shared ParamController
         sharedInfra.paramController,
         21600n,
-        sender,
+        // SHI-443: the AccessManager administers the timelock until the authority is final, so only its admins reach it
+        accessManager,
         artifacts.creationCodes.membershipToken,
         artifacts.creationCodes.timelock,
         artifacts.creationCodes.governor,
@@ -2250,7 +2122,6 @@ async function executeConfigureAccessPermissions(
   params: {
     publicClient: PublicClient;
     writeContractAsync: WriteContractAsync;
-    deployContractAsync?: DeployContractAsync;
     connectedAddress?: `0x${string}`;
   },
   session: DeploymentWizardSession,
@@ -2265,7 +2136,7 @@ async function executeConfigureAccessPermissions(
 
   console.log("[DeployWizard] Configure step detail", {
     communityId,
-    note: "bootstrapCommunity sets registry/policy/module wiring; bootstrapAccessAndRuntime applies access + runtime initialization in one coordinator transaction.",
+    note: "bootstrapCommunity sets registry/policy/module wiring; one coordinator multicall applies everything else.",
   });
 
   const runAddresses = requireRunScopedAddresses(session);
@@ -2573,38 +2444,53 @@ async function executeConfigureAccessPermissions(
     );
   }
 
-  // SHI-245: the guard is deployed and installed on the Safe BEFORE the access wiring references it. Every step reads the
-  // chain first, so a resumed run only sends what is missing.
+  const mode = requireAuthorityMode(session);
+  const bootstrapCoordinator = await requireBootstrapCoordinator(publicClient, session);
+  const { communityRegistry } = resolveSharedInfra(context.preflight);
+  const coordinatorHasAdminRole = ((await publicClient.readContract({
+    address: accessManager,
+    abi: SHIFT_ACCESS_MANAGER_ABI,
+    functionName: "hasRole",
+    args: [adminRole, bootstrapCoordinator]
+  })) as readonly [boolean, number])[0];
+
+  // SHI-245/SHI-443: the guard exists on the Safe BEFORE the access wiring references it. The Safe is read first, so a
+  // resumed run does not send it again.
   let treasuryGuard = hydratedRunAddresses.treasuryGuard;
   if (hydratedRunAddresses.treasurySafe) {
-    if (!params.deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry.");
     const safeArtifacts = await loadSafeArtifacts();
-    const deployContractAsync = params.deployContractAsync;
-    const safeDeps: SafeStepDeps = {
-      publicClient,
-      connected: requireAddressArg(connectedAddress ?? session.deployerAddress, "deployment sender"),
-      write: executeRestrictedWrite,
-      deploy: (action) =>
-        deployAndConfirm(deployContractAsync, publicClient, txHashes, action, connectedAddress, consumeNonce(), context.onTxConfirmed),
-    };
-    const guardResult = await setupTreasuryGuardStep(safeDeps, {
-      safe: hydratedRunAddresses.treasurySafe,
-      communityId: BigInt(communityId),
-      accessManager,
-      adapter: requireAddressArg(treasuryAdapter, "run.treasuryAdapter"),
-      paramController: resolveSharedInfra(context.preflight).paramController,
-      timelock: requireAddressArg(timelock, "run.timelock"),
-      helper: requireAddressArg(hydratedRunAddresses.safeHandoffHelper, "run.safeHandoffHelper"),
-      helperCodehash: keccak256(safeArtifacts.helper.deployedBytecode),
-      guardArtifact: safeArtifacts.guard,
-      existingGuard: treasuryGuard,
-      // Persist the guard the moment it exists: a rejected later transaction must not make Resume deploy a replacement.
-      onGuardDeployed: (deployedGuard) => {
-        context.onDeploymentAddresses?.({ treasuryGuard: deployedGuard });
+    treasuryGuard = await installTreasuryGuardStep(
+      {
+        publicClient,
+        connected: requireAddressArg(connectedAddress ?? session.deployerAddress, "deployment sender"),
+        write: executeRestrictedWrite,
       },
-    });
-    treasuryGuard = guardResult.guard;
+      {
+        coordinator: bootstrapCoordinator,
+        safe: hydratedRunAddresses.treasurySafe,
+        communityId: BigInt(communityId),
+        accessManager,
+        adapter: requireAddressArg(treasuryAdapter, "run.treasuryAdapter"),
+        paramController: resolveSharedInfra(context.preflight).paramController,
+        helper: requireAddressArg(hydratedRunAddresses.safeHandoffHelper, "run.safeHandoffHelper"),
+        helperCodehash: keccak256(safeArtifacts.helper.deployedBytecode),
+        guardArtifact: safeArtifacts.guard,
+        // Governance ends as the only owner. Until the close, the wallet still reaches it through the AccessManager.
+        ...(mode === "governance_managed" ? { newOwner: requireAddressArg(timelock, "run.timelock") } : {}),
+      },
+    );
     context.onDeploymentAddresses?.({ treasuryGuard });
+  }
+
+  // The setup is one transaction and this is its last connection: when it is there, all of the setup is.
+  const registeredWorkOffers = await readExtensionModule(publicClient, communityRegistry, communityId, WORK_OFFERS_KEY);
+  const connected = registeredWorkOffers?.toLowerCase() === workOffers.toLowerCase();
+  if (connected && (mode === "governance_managed" || !coordinatorHasAdminRole)) return { txHashes };
+
+  if (!coordinatorHasAdminRole) {
+    throw new Error(
+      `BootstrapCoordinator ${bootstrapCoordinator} is missing ADMIN_ROLE on AccessManager ${accessManager}. ${EARLIER_WIZARD}`
+    );
   }
 
   // Canonical matrix: apps/web/lib/deploy/access-matrix.json (SHI-233). Add restricted functions there only.
@@ -2769,294 +2655,102 @@ async function executeConfigureAccessPermissions(
     }
   ] as const;
 
-  const bootstrapCoordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
-  if (!bootstrapCoordinator) {
-    throw new Error(
-      "Strict configure flow requires NEXT_PUBLIC_BOOTSTRAP_COORDINATOR. Refusing direct role-by-role fallback to preserve minimal transactions."
-    );
-  }
-
-  console.log("[DeployWizard] BootstrapCoordinator detected for access wiring", {
-    bootstrapCoordinator,
-    accessManager,
-  });
-
-  const coordinatorCode = await publicClient.getBytecode({ address: bootstrapCoordinator });
-  if (!coordinatorCode || coordinatorCode === "0x") {
-    throw new Error(
-      `BootstrapCoordinator has no bytecode at ${bootstrapCoordinator}. Refusing direct selector/role fallback.`
-    );
-  }
-
-  const coordinatorHasAdminRole = ((await publicClient.readContract({
-    address: accessManager,
-    abi: SHIFT_ACCESS_MANAGER_ABI,
-    functionName: "hasRole",
-    args: [adminRole, bootstrapCoordinator]
-  })) as readonly [boolean, number])[0];
-
-  console.log("[DeployWizard] BootstrapCoordinator admin check", {
-    bootstrapCoordinator,
-    coordinatorHasAdminRole,
-  });
-
-  if (!coordinatorHasAdminRole) {
-    throw new Error(
-      `BootstrapCoordinator ${bootstrapCoordinator} is missing ADMIN_ROLE on AccessManager ${accessManager}. Re-run DEPLOY_STACK to grant coordinator admin and retry.`
-    );
-  }
-
   const tokens = parseAddresses(context.config.supportedTokensCsv);
-  await executeRestrictedWrite({
-    address: bootstrapCoordinator,
-    abi: BOOTSTRAP_COORDINATOR_ABI,
-    functionName: "bootstrapAccessAndRuntime",
-    args: [
-      accessManager,
-      selectorRoleAssignments.map((assignment) => ({
-        target: assignment.target,
-        selectors: assignment.signatures.map((signature) => selector(signature)),
-        role: Number(assignment.role)
-      })),
-      roleGrants.map((grant) => ({
-        role: Number(grant.role),
-        account: grant.account,
-        executionDelay: grant.executionDelay
-      })),
-      {
-        communityId: BigInt(communityId),
-        valuableActionRegistry,
-        verifierPowerToken,
-        valuableActionSBT,
-        revenueRouter,
-        treasuryAdapter,
-        storeCatalog,
-        treasuryVault: resolveTreasuryVault(hydratedRunAddresses, context),
-        supportedTokens: tokens,
-        // D4: spend limits are optional and OFF by default for a Safe treasury; only the EOA flow keeps the 10% cap.
-        tokenCapBps: hydratedRunAddresses.treasurySafe ? 0 : 1000,
-        verifierMetadataURI: "ipfs://shift/vpt"
-      }
-    ]
-  });
+  // SHI-443: everything that is left goes in one signature, in this order. Every call skips what the chain already has.
+  const setup: `0x${string}`[] = [];
+  const addToSetup = (functionName: string, args: readonly unknown[]) =>
+    setup.push(encodeFunctionData({ abi: BOOTSTRAP_COORDINATOR_ABI, functionName, args }));
 
-  // SHI-210: admit the founder as the first community member and let MembershipInvites admit invitees.
+  addToSetup("bootstrapAccessAndRuntime", [
+    accessManager,
+    selectorRoleAssignments.map((assignment) => ({
+      target: assignment.target,
+      selectors: assignment.signatures.map((signature) => selector(signature)),
+      role: Number(assignment.role)
+    })),
+    roleGrants.map((grant) => ({
+      role: Number(grant.role),
+      account: grant.account,
+      executionDelay: grant.executionDelay
+    })),
+    {
+      communityId: BigInt(communityId),
+      valuableActionRegistry,
+      verifierPowerToken,
+      valuableActionSBT,
+      revenueRouter,
+      treasuryAdapter,
+      storeCatalog,
+      treasuryVault: resolveTreasuryVault(hydratedRunAddresses, context),
+      supportedTokens: tokens,
+      // D4: spend limits are optional and OFF by default for a Safe treasury; only the EOA flow keeps the 10% cap.
+      tokenCapBps: hydratedRunAddresses.treasurySafe ? 0 : 1000,
+      verifierMetadataURI: "ipfs://shift/vpt"
+    }
+  ]);
+
+  // SHI-210/SHI-236: the deployer is the first member, every founder wallet becomes one too, and MembershipInvites
+  // admits the invitees.
   const membershipInvites = requireAddressArg(hydratedRunAddresses.membershipInvites, "run.membershipInvites");
-  await executeRestrictedWrite({
-    address: bootstrapCoordinator,
-    abi: BOOTSTRAP_COORDINATOR_ABI,
-    functionName: "bootstrapMembership",
-    args: [
+  for (const member of [founder, ...founderAdmissionAddresses(context.config, founder)]) {
+    addToSetup("bootstrapMembership", [
       accessManager,
-      {
-        credentialManager,
-        membershipInvites,
-        founder,
-        approverRole: Number(ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE),
-      },
-    ],
-  });
-
-  // SHI-236: every founder wallet becomes a member too, still before the coordinator's ADMIN is revoked.
-  // bootstrapMembership is idempotent, so the type, the invites role and earlier members are left as they are.
-  for (const founderWallet of founderAdmissionAddresses(context.config, founder)) {
-    await executeRestrictedWrite({
-      address: bootstrapCoordinator,
-      abi: BOOTSTRAP_COORDINATOR_ABI,
-      functionName: "bootstrapMembership",
-      args: [
-        accessManager,
-        {
-          credentialManager,
-          membershipInvites,
-          founder: founderWallet,
-          approverRole: Number(ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE),
-        },
-      ],
-    });
+      { credentialManager, membershipInvites, founder: member, approverRole: Number(ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE) },
+    ]);
   }
 
   // SHI-203: optional initial members (auto-delegated), verifier roster and starter valuable action, applied
-  // while the coordinator still holds ADMIN_ROLE. Skipped (and not planned) when the admin left the form empty.
+  // while the coordinator still holds ADMIN_ROLE. Skipped when the admin left the form empty.
   const initialization = buildInitializationPlan(context.config, founder);
   if (hasInitialization(context.config)) {
-    await executeRestrictedWrite({
-      address: bootstrapCoordinator,
-      abi: BOOTSTRAP_COORDINATOR_ABI,
-      functionName: "bootstrapInitialization",
-      args: [
-        accessManager,
-        {
-          communityId: BigInt(communityId),
-          membershipToken: requireAddressArg(hydratedRunAddresses.membershipToken, "run.membershipToken"),
-          members: initialization.members,
-          memberAmounts: initialization.memberAmounts,
-          memberReason: "community bootstrap",
-          verifierElection: requireAddressArg(hydratedRunAddresses.verifierElection, "run.verifierElection"),
-          verifiers: initialization.verifiers,
-          verifierWeights: initialization.verifierWeights,
-          verifierReason: "community bootstrap",
-          valuableActionRegistry,
-          actions: initialization.actions,
-        },
-      ],
-    });
+    addToSetup("bootstrapInitialization", [
+      accessManager,
+      {
+        communityId: BigInt(communityId),
+        membershipToken: requireAddressArg(hydratedRunAddresses.membershipToken, "run.membershipToken"),
+        members: initialization.members,
+        memberAmounts: initialization.memberAmounts,
+        memberReason: "community bootstrap",
+        verifierElection: requireAddressArg(hydratedRunAddresses.verifierElection, "run.verifierElection"),
+        verifiers: initialization.verifiers,
+        verifierWeights: initialization.verifierWeights,
+        verifierReason: "community bootstrap",
+        valuableActionRegistry,
+        actions: initialization.actions,
+      },
+    ]);
   }
 
-  // Registered as an extension module so the indexer discovers the contract through ModuleAddressUpdated.
+  // Everything a module keeps of another one, the treasury calls and the modules outside the registry's list. The
+  // arbitrators are optional and no provider is assumed (SHI-295).
+  const optionalArbitrator = (value: string | undefined, label: string) =>
+    (value ?? "").trim() ? requireAddressArg((value ?? "").trim(), label) : ZERO_ADDRESS;
+  addToSetup("connectModules", [
+    accessManager,
+    {
+      communityRegistry,
+      communityId: BigInt(communityId),
+      // The store sells in the stablecoin the Marketplace was deployed with: the first supported token, as at deploy time
+      orderToken: requireAddressArg(tokens[0] ?? context.config.treasuryStableToken, "treasury stable token"),
+      treasuryGuard: treasuryGuard ?? ZERO_ADDRESS,
+      investorApproval,
+      juryRandomness,
+      membershipInvites,
+      workOffers,
+      commerceArbitrator: optionalArbitrator(context.config.commerceArbitrator, "commerce arbitrator"),
+      investmentArbitrator: optionalArbitrator(context.config.investmentArbitrator, "investment arbitrator"),
+      workOffersArbitrator: optionalArbitrator(context.config.workOffersArbitrator, "work offers arbitrator"),
+    },
+  ]);
+  // SHI-327: the wallet stays as the admin and credential approver. Governance is closed apart, after reading the chain.
+  if (mode === "admin_managed") addToSetup("finishAdminManaged", [accessManager, timelock]);
+
   await executeRestrictedWrite({
-    address: resolveSharedInfra(context.preflight).communityRegistry,
-    abi: COMMUNITY_REGISTRY_ABI,
-    functionName: "setExtensionModule",
-    args: [BigInt(communityId), MEMBERSHIP_INVITES_KEY, membershipInvites],
+    address: bootstrapCoordinator,
+    abi: BOOTSTRAP_COORDINATOR_ABI,
+    functionName: "multicall",
+    args: [setup],
   });
-
-  // Freeze wiring: policy readers and the housing treasury, set while the deployer still holds ADMIN_ROLE.
-  const paramController = resolveSharedInfra(context.preflight).paramController;
-  const readAddress = async (address: `0x${string}`, abi: Abi, functionName: string) =>
-    String(await publicClient.readContract({ address, abi, functionName }));
-  if ((await readAddress(cohortRegistry, COHORT_REGISTRY_ABI, "paramController")).toLowerCase() !== paramController.toLowerCase()) {
-    await executeRestrictedWrite({ address: cohortRegistry, abi: COHORT_REGISTRY_ABI, functionName: "setParamController", args: [paramController] });
-  }
-  if ((await readAddress(housingManager, HOUSING_MANAGER_ABI, "paramController")).toLowerCase() !== paramController.toLowerCase()) {
-    await executeRestrictedWrite({ address: housingManager, abi: HOUSING_MANAGER_ABI, functionName: "setParamController", args: [paramController] });
-  }
-  const communityTreasury = resolveTreasuryVault(hydratedRunAddresses, context);
-  if ((await readAddress(housingManager, HOUSING_MANAGER_ABI, "communityTreasury")).toLowerCase() !== communityTreasury.toLowerCase()) {
-    await executeRestrictedWrite({ address: housingManager, abi: HOUSING_MANAGER_ABI, functionName: "setCommunityTreasury", args: [communityTreasury] });
-  }
-
-  // Commerce wiring. The coordinator already activates the store catalog and registers the supported tokens. What is
-  // left: orders are paid in USDC, so the router must accept it (purchases revert `RoutingUnavailable` otherwise),
-  // the housing module sells through the store as a stock provider, and dispute rulings need the Marketplace as
-  // receiver (`NoReceiver` otherwise).
-  // The store sells in the stablecoin the Marketplace was deployed with: the first supported token, as at deploy time.
-  const orderToken = requireAddressArg(
-    tokens[0] ?? context.config.treasuryStableToken,
-    "treasury stable token"
-  );
-  const router = requireAddressArg(revenueRouter, "run.revenueRouter");
-  const routable = await publicClient.readContract({
-    address: router,
-    abi: REVENUE_ROUTER_ABI,
-    functionName: "supportedTokens",
-    args: [orderToken]
-  });
-  if (!routable) {
-    await executeRestrictedWrite({ address: router, abi: REVENUE_ROUTER_ABI, functionName: "setSupportedToken", args: [orderToken, true] });
-  }
-  // SHI-352: the treasury's part of every sale waits in the router until the Safe withdraws it, and the Safe only sends
-  // registered calls. The router is not made an allowed destination: tokens sent straight to it are lost.
-  const adapter = requireAddressArg(treasuryAdapter, "run.treasuryAdapter");
-  const allowTreasuryCall = async (target: `0x${string}`, selector: `0x${string}`) => {
-    const allowed = await publicClient.readContract({
-      address: adapter,
-      abi: TREASURY_ADAPTER_ABI,
-      functionName: "callAllowed",
-      args: [target, selector]
-    });
-    if (!allowed) {
-      await executeRestrictedWrite({
-        address: adapter,
-        abi: TREASURY_ADAPTER_ABI,
-        functionName: "setCallAllowed",
-        args: [target, selector, true]
-      });
-    }
-  };
-  await allowTreasuryCall(router, WITHDRAW_TREASURY_SELECTOR);
-  const isHousingProvider = await publicClient.readContract({
-    address: storeCatalog,
-    abi: STORE_CATALOG_ABI,
-    functionName: "stockProviders",
-    args: [housingManager]
-  });
-  if (!isHousingProvider) {
-    await executeRestrictedWrite({ address: storeCatalog, abi: STORE_CATALOG_ABI, functionName: "setStockProvider", args: [housingManager, true] });
-  }
-  const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  const receiver = await readAddress(commerceDisputes, COMMERCE_DISPUTES_ABI, "disputeReceiver");
-  if (!sameAddress(receiver, marketplace)) {
-    await executeRestrictedWrite({ address: commerceDisputes, abi: COMMERCE_DISPUTES_ABI, functionName: "setDisputeReceiver", args: [marketplace] });
-  }
-  // SHI-295: the arbitrator is optional and no provider is assumed; it is set only when the admin gave one.
-  const arbitrator = (context.config.commerceArbitrator ?? "").trim();
-  if (arbitrator && !sameAddress(await readAddress(commerceDisputes, COMMERCE_DISPUTES_ABI, "arbitrator"), arbitrator)) {
-    await executeRestrictedWrite({
-      address: commerceDisputes,
-      abi: COMMERCE_DISPUTES_ABI,
-      functionName: "setArbitrator",
-      args: [requireAddressArg(arbitrator, "commerce arbitrator"), "0x"]
-    });
-  }
-
-  // SHI-333 investor wiring. The registry accepts investments and payments only from the exact cohort manager and router
-  // it stores, and both the registry and the Marketplace ask the approval contract before replacing them. Each setter
-  // reads first, so a resumed run only sends what is missing; the approval contract is set once.
-  if (!isNonZeroAddress(await readAddress(cohortRegistry, COHORT_REGISTRY_ABI, "investorApproval"))) {
-    await executeRestrictedWrite({ address: cohortRegistry, abi: COHORT_REGISTRY_ABI, functionName: "setInvestorApproval", args: [investorApproval] });
-  }
-  if (!sameAddress(await readAddress(cohortRegistry, COHORT_REGISTRY_ABI, "revenueRouter"), router)) {
-    await executeRestrictedWrite({ address: cohortRegistry, abi: COHORT_REGISTRY_ABI, functionName: "setRevenueRouter", args: [router] });
-  }
-  if (!sameAddress(await readAddress(cohortRegistry, COHORT_REGISTRY_ABI, "cohortManager"), investmentCohortManager)) {
-    await executeRestrictedWrite({
-      address: cohortRegistry,
-      abi: COHORT_REGISTRY_ABI,
-      functionName: "setCohortManager",
-      args: [investmentCohortManager]
-    });
-  }
-  if (!isNonZeroAddress(await readAddress(marketplace, MARKETPLACE_ABI, "investorApproval"))) {
-    await executeRestrictedWrite({ address: marketplace, abi: MARKETPLACE_ABI, functionName: "setInvestorApproval", args: [investorApproval] });
-  }
-  // Optional, like the commerce arbitrator: without one, rounds with milestones cannot be created.
-  const investmentArbitrator = (context.config.investmentArbitrator ?? "").trim();
-  if (
-    investmentArbitrator &&
-    !sameAddress(await readAddress(investmentCohortManager, INVESTMENT_COHORT_MANAGER_ABI, "arbitrator"), investmentArbitrator)
-  ) {
-    await executeRestrictedWrite({
-      address: investmentCohortManager,
-      abi: INVESTMENT_COHORT_MANAGER_ABI,
-      functionName: "setArbitrator",
-      args: [requireAddressArg(investmentArbitrator, "investment arbitrator"), "0x"]
-    });
-  }
-
-  // SHI-348: Engagements needs its provider before anybody can submit work; after the handoff only a vote could set it.
-  if (!sameAddress(await readAddress(engagements, ENGAGEMENTS_ABI, "juryRandomness"), juryRandomness)) {
-    await executeRestrictedWrite({
-      address: engagements,
-      abi: ENGAGEMENTS_ABI,
-      functionName: "setJuryRandomness",
-      args: [juryRandomness]
-    });
-  }
-
-  // SHI-337 work offers: the community finds the module in the registry and the treasury may publish offers through the
-  // Safe, both while this wallet still holds the authority. Reads first, so a resumed run only sends what is missing.
-  const { communityRegistry } = resolveSharedInfra(context.preflight);
-  const registeredWorkOffers = await readExtensionModule(publicClient, communityRegistry, communityId, WORK_OFFERS_KEY);
-  if (!registeredWorkOffers || !sameAddress(registeredWorkOffers, workOffers)) {
-    await executeRestrictedWrite({
-      address: communityRegistry,
-      abi: COMMUNITY_REGISTRY_ABI,
-      functionName: "setExtensionModule",
-      args: [BigInt(communityId), WORK_OFFERS_KEY, workOffers]
-    });
-  }
-  await allowTreasuryCall(workOffers, WORK_OFFERS_PUBLISH_SELECTOR);
-  // Optional, like the other arbitrators: without one, no offer can be published until it is set.
-  const workOffersArbitrator = (context.config.workOffersArbitrator ?? "").trim();
-  if (workOffersArbitrator && !sameAddress(await readAddress(workOffers, WORK_OFFERS_ABI, "arbitrator"), workOffersArbitrator)) {
-    await executeRestrictedWrite({
-      address: workOffers,
-      abi: WORK_OFFERS_ABI,
-      functionName: "setArbitrator",
-      args: [requireAddressArg(workOffersArbitrator, "work offers arbitrator"), "0x"]
-    });
-  }
 
   return { txHashes };
 }
@@ -3081,7 +2775,6 @@ async function executeGovernanceManagedFinalization(
   params: {
     publicClient: PublicClient;
     writeContractAsync: WriteContractAsync;
-    deployContractAsync?: DeployContractAsync;
     connectedAddress?: `0x${string}`;
   },
   session: DeploymentWizardSession,
@@ -3121,167 +2814,37 @@ async function executeGovernanceManagedFinalization(
     });
   }
 
-  let nextNonce: bigint | undefined;
-  nextNonce = await initializeNonceCursor(publicClient, connectedAddress);
-  const consumeNonce = () => {
-    if (typeof nextNonce !== "bigint") return undefined;
-    const current = nextNonce;
-    nextNonce += 1n;
-    return current;
-  };
-
   const adminRole = await readAccessManagerAdminRoleWithRetry(publicClient, accessManager).catch(() => {
     throw new Error(
       `Invalid AccessManager at ${accessManager}. The stored run address is stale, unavailable on RPC, or not a ShiftAccessManager. Re-run DEPLOY_STACK to refresh addresses.`
     );
   });
 
-  // SHI-179: the community Governor must be able to propose, execute and cancel through the TimelockController,
-  // and the deployer must not keep the timelock's DEFAULT_ADMIN_ROLE. Every step is guarded by a fresh on-chain
-  // role read, so a resume never duplicates a grant and nothing is renounced before all grants are confirmed.
-  const governor = runAddresses.governor;
-  for (const roleGetter of ["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE"] as const) {
-    const roleId = (await publicClient.readContract({
-      address: timelock,
-      abi: SHIFT_TIMELOCK_ABI,
-      functionName: roleGetter
-    })) as `0x${string}`;
-    const governorHolds = await readTimelockRole(publicClient, timelock, roleId, governor);
-    if (!governorHolds) {
-      await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
-        address: timelock,
-        abi: SHIFT_TIMELOCK_ABI,
-        functionName: "grantRole",
-        args: [roleId, governor]
-      }, connectedAddress, consumeNonce(), context.onTxConfirmed);
-    }
-  }
-  // The design only gives the deployer the last one; any other it was given is dropped too.
-  for (const roleGetter of ["PROPOSER_ROLE", "EXECUTOR_ROLE", "CANCELLER_ROLE", "DEFAULT_ADMIN_ROLE"] as const) {
-    const roleId = (await publicClient.readContract({
-      address: timelock,
-      abi: SHIFT_TIMELOCK_ABI,
-      functionName: roleGetter
-    })) as `0x${string}`;
-    if (await readTimelockRole(publicClient, timelock, roleId, handoffFrom)) {
-      if (roleGetter === "DEFAULT_ADMIN_ROLE") await assertNobodyElseGotPower(params, session, context);
-      await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
-        address: timelock,
-        abi: SHIFT_TIMELOCK_ABI,
-        functionName: "renounceRole",
-        args: [roleId, handoffFrom]
-      }, connectedAddress, consumeNonce(), context.onTxConfirmed);
-    }
-  }
-
-  // SHI-245: the Safe moves to the timelock while the deployer still owns it. It reads the chain first, so a resume
-  // never repeats it.
-  if (runAddresses.treasurySafe) {
-    if (!params.deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry.");
-    const deployContractAsync = params.deployContractAsync;
-    await completeTreasuryHandoff(
-      {
-        publicClient,
-        connected: requireAddressArg(connectedAddress ?? session.deployerAddress, "deployment sender"),
-        write: async (action) => {
-          await assertNobodyElseGotPower(params, session, context);
-          await writeAndConfirm(writeContractAsync, publicClient, txHashes, action, connectedAddress, consumeNonce(), context.onTxConfirmed);
-        },
-        deploy: (action) =>
-          deployAndConfirm(deployContractAsync, publicClient, txHashes, action, connectedAddress, consumeNonce(), context.onTxConfirmed),
-      },
-      { safe: runAddresses.treasurySafe, helper: requireAddressArg(runAddresses.safeHandoffHelper, "run.safeHandoffHelper"), timelock },
-    );
-  }
-  const timelockHasAdmin = ((await publicClient.readContract({
-    address: accessManager,
-    abi: SHIFT_ACCESS_MANAGER_ABI,
-    functionName: "hasRole",
-    args: [adminRole, timelock]
-  })) as readonly [boolean, number])[0];
-
-  if (!timelockHasAdmin) {
-    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
-      address: accessManager,
-      abi: SHIFT_ACCESS_MANAGER_ABI,
-      functionName: "grantRole",
-      args: [adminRole, timelock, 0]
-    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
-  }
-
-  const bootstrapCoordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
-  if (bootstrapCoordinator) {
-    const coordinatorHasAdmin = ((await publicClient.readContract({
+  const hasAdmin = async (account: `0x${string}`) =>
+    ((await publicClient.readContract({
       address: accessManager,
       abi: SHIFT_ACCESS_MANAGER_ABI,
       functionName: "hasRole",
-      args: [adminRole, bootstrapCoordinator]
+      args: [adminRole, account]
     })) as readonly [boolean, number])[0];
 
-    if (coordinatorHasAdmin) {
-      await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
-        address: accessManager,
-        abi: SHIFT_ACCESS_MANAGER_ABI,
-        functionName: "revokeRole",
-        args: [adminRole, bootstrapCoordinator]
-      }, connectedAddress, consumeNonce(), context.onTxConfirmed);
-    }
-  }
-
-  const handoffFromHasAdmin = ((await publicClient.readContract({
-    address: accessManager,
-    abi: SHIFT_ACCESS_MANAGER_ABI,
-    functionName: "hasRole",
-    args: [adminRole, handoffFrom]
-  })) as readonly [boolean, number])[0];
-
-  if (handoffFromHasAdmin) {
+  // SHI-179/SHI-443: one transaction gives the Governor its powers in the timelock, leaves the timelock as the only admin
+  // and takes ADMIN_ROLE from the coordinator and the wallet. It is all or nothing, so a wallet without it already did it.
+  if (await hasAdmin(handoffFrom)) {
+    const coordinator = await requireBootstrapCoordinator(publicClient, session);
     await assertNobodyElseGotPower(params, session, context);
     await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
-      address: accessManager,
-      abi: SHIFT_ACCESS_MANAGER_ABI,
-      functionName: "revokeRole",
-      args: [adminRole, handoffFrom]
-    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+      address: coordinator,
+      abi: BOOTSTRAP_COORDINATOR_ABI,
+      functionName: "finishGovernanceManaged",
+      args: [accessManager, timelock, runAddresses.governor]
+    }, connectedAddress, await initializeNonceCursor(publicClient, connectedAddress), context.onTxConfirmed);
   }
 
-  const timelockAdminAfter = ((await publicClient.readContract({
-    address: accessManager,
-    abi: SHIFT_ACCESS_MANAGER_ABI,
-    functionName: "hasRole",
-    args: [adminRole, timelock]
-  })) as readonly [boolean, number])[0];
-  if (!timelockAdminAfter) {
+  if (!(await readHasRoleWithRetry(publicClient, accessManager, adminRole, timelock, { retries: 4, delayMs: 1200 }))) {
     throw new Error("Admin handoff failed: timelock missing admin role after handoff.");
   }
-
-  let handoffFromAdminAfter = await readHasRoleWithRetry(
-    publicClient,
-    accessManager,
-    adminRole,
-    handoffFrom,
-    { retries: 4, delayMs: 1200 }
-  );
-
-  if (handoffFromAdminAfter) {
-    // Some RPC backends can lag role-index updates; retry one more revoke before failing hard.
-    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
-      address: accessManager,
-      abi: SHIFT_ACCESS_MANAGER_ABI,
-      functionName: "revokeRole",
-      args: [adminRole, handoffFrom]
-    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
-
-    handoffFromAdminAfter = await readHasRoleWithRetry(
-      publicClient,
-      accessManager,
-      adminRole,
-      handoffFrom,
-      { retries: 4, delayMs: 1200 }
-    );
-  }
-
-  if (handoffFromAdminAfter) {
+  if (await hasAdmin(handoffFrom)) {
     throw new Error("Admin handoff failed: deployer wallet still has admin role.");
   }
 
@@ -3291,21 +2854,19 @@ async function executeGovernanceManagedFinalization(
 type FinalizeParams = {
   publicClient: PublicClient;
   writeContractAsync: WriteContractAsync;
-  deployContractAsync?: DeployContractAsync;
   connectedAddress?: `0x${string}`;
 };
 
 /**
- * Admin-managed outcome: the deployer keeps ADMIN, the timelock must not hold it, and the
- * deploy-time bootstrap coordinator loses it. Fails closed on any other end state.
+ * Admin-managed outcome, already left by the setup transaction (SHI-443): the deployer keeps ADMIN and approves
+ * credentials (SHI-327), and neither the timelock nor the coordinator hold ADMIN. Sends nothing, and fails on any other
+ * end state.
  */
 async function executeAdminManagedFinalization(
   params: FinalizeParams,
   session: DeploymentWizardSession,
-  context: DeployContext,
 ): Promise<StepExecutionResult> {
-  const txHashes: `0x${string}`[] = [];
-  const { publicClient, writeContractAsync, connectedAddress } = params;
+  const { publicClient, connectedAddress } = params;
   if (!session.communityId) {
     throw new Error("Cannot finalize authority without a registered community ID.");
   }
@@ -3333,49 +2894,25 @@ async function executeAdminManagedFinalization(
     throw new Error("Admin-managed finalization failed: timelock holds admin role.");
   }
 
-  const nonceCursor = await initializeNonceCursor(publicClient, connectedAddress);
-  let nextNonce = nonceCursor;
-  const consumeNonce = () => {
-    if (typeof nextNonce !== "bigint") return undefined;
-    const current = nextNonce;
-    nextNonce += 1n;
-    return current;
-  };
-
   const bootstrapCoordinator = resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator);
   if (bootstrapCoordinator && (await hasAdmin(bootstrapCoordinator))) {
-    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
-      address: accessManager,
-      abi: SHIFT_ACCESS_MANAGER_ABI,
-      functionName: "revokeRole",
-      args: [adminRole, bootstrapCoordinator]
-    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
+    throw new Error("Admin-managed finalization failed: the bootstrap coordinator still holds admin role.");
   }
-
   if (!(await hasAdmin(deployer))) {
     throw new Error("Admin-managed finalization failed: deployer wallet does not hold admin role.");
   }
-
-  // SHI-327 (R-07): the admin wallet approves credential applications itself while the community is Admin-managed.
   const [isApprover] = (await publicClient.readContract({
     address: accessManager,
     abi: SHIFT_ACCESS_MANAGER_ABI,
     functionName: "hasRole",
     args: [ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, deployer]
   })) as readonly [boolean, number];
-  if (!isApprover) {
-    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
-      address: accessManager,
-      abi: SHIFT_ACCESS_MANAGER_ABI,
-      functionName: "grantRole",
-      args: [ROLES.CREDENTIAL_MANAGER_APPROVER_ROLE, deployer, 0]
-    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
-  }
+  if (!isApprover) throw new Error("Admin-managed finalization failed: deployer wallet cannot approve credentials.");
 
-  return { txHashes };
+  return { txHashes: [] };
 }
 
-/** The coordinator is apart because this step takes its power away. */
+/** Apart are the powers that the close takes away: ADMIN_ROLE of the wallet and the coordinator, and the AccessManager as admin of the timelock. */
 function readPowersDuringFinalize(
   publicClient: PublicClient,
   params: FinalizeParams,
@@ -3394,10 +2931,14 @@ function readPowersDuringFinalize(
     juryRandomness: run.juryRandomness,
     handover,
     wallet: params.connectedAddress ?? session.deployerAddress,
+    walletPowers: ["ADMIN_ROLE"],
     known: [...Object.values(run), session.deployerAddress, params.connectedAddress].filter(
       (value): value is `0x${string}` => typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value),
     ),
-    apart: [{ account: resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator), powers: ["ADMIN_ROLE"] }],
+    apart: [
+      { account: resolveBootstrapCoordinatorAddress(session.bootstrapCoordinator), powers: ["ADMIN_ROLE"] },
+      { account: accessManager, powers: ["DEFAULT_ADMIN_ROLE"] },
+    ],
     createdAt: () => accessManagerBlock(publicClient, session, accessManager),
   });
 }
@@ -3474,6 +3015,8 @@ async function assertCommunityWiringComplete(
   const treasuryCanPublish =
     workOffersRegistered && (await treasuryCallAllowed(workOffers as `0x${string}`, WORK_OFFERS_PUBLISH_SELECTOR));
 
+  const treasuryProblems = await readTreasuryProblems(publicClient, runAddresses, session.deploymentConfig?.authorityMode === "governance_managed");
+
   // SHI-348: the same facts VERIFY shows. Without them no work can be submitted, or a stranger could pick a jury.
   const handover = await handoverOf(publicClient, params, session);
   const { grants, jury, others } = await readPowersDuringFinalize(publicClient, params, session, context, handover);
@@ -3491,6 +3034,7 @@ async function assertCommunityWiringComplete(
     ...(missingModules.length > 0 ? [`modules not registered (${missingModules.join(", ")})`] : []),
     ...(mismatchedModules.length > 0 ? [`modules registered at a different address (${mismatchedModules.join(", ")})`] : []),
     ...(revenuePolicySet ? [] : ["revenue policy not set"]),
+    ...treasuryProblems,
     ...(treasuryCanCollect ? [] : ["treasury not allowed to collect its sales revenue"]),
     ...(workOffersRegistered ? [] : ["work offers module not registered"]),
     ...(workOffersRegistered && !treasuryCanPublish ? ["treasury not allowed to publish work offers"] : []),
@@ -3519,13 +3063,22 @@ async function handoverOf(publicClient: PublicClient, params: FinalizeParams, se
   });
 }
 
-/** The block where this run deployed the AccessManager, when one of its receipts proves it. */
+/** The block where this run created the AccessManager, when one of its receipts proves it: it logs its first grants. */
 async function accessManagerBlock(publicClient: PublicClient, session: DeploymentWizardSession, accessManager: string): Promise<bigint | undefined> {
-  for (const hash of session.steps.find((step) => step.key === "DEPLOY_STACK")?.txHashes ?? []) {
+  for (const hash of session.steps.find((step) => step.key === "PROVISION_TREASURY_SAFE")?.txHashes ?? []) {
     const receipt = await publicClient.getTransactionReceipt({ hash }).catch(() => undefined);
-    if (receipt?.contractAddress?.toLowerCase() === accessManager.toLowerCase()) return receipt.blockNumber;
+    if (receipt?.logs?.some((log) => log.address.toLowerCase() === accessManager.toLowerCase())) return receipt.blockNumber;
   }
   return undefined;
+}
+
+/** Always the mode persisted with the session; never a default and never the other mode. */
+function requireAuthorityMode(session: DeploymentWizardSession): "admin_managed" | "governance_managed" {
+  const mode = session.deploymentConfig?.authorityMode;
+  if (mode !== "admin_managed" && mode !== "governance_managed") {
+    throw new Error("Cannot finalize authority without a selected authority mode.");
+  }
+  return mode;
 }
 
 async function executeFinalizeAuthorityMode(
@@ -3533,19 +3086,16 @@ async function executeFinalizeAuthorityMode(
   session: DeploymentWizardSession,
   context: DeployContext,
 ): Promise<StepExecutionResult> {
-  // Always the mode persisted with the session; never a default and never the other mode.
-  const mode = session.deploymentConfig?.authorityMode;
-  if (mode !== "admin_managed" && mode !== "governance_managed") {
-    throw new Error("Cannot finalize authority without a selected authority mode.");
-  }
+  const mode = requireAuthorityMode(session);
   try {
+    await assertStartedWithThisWizard(steadyClient(params.publicClient), session);
     await assertCommunityWiringComplete(params, session, context);
   } catch (error) {
     if (!isNodeFailure(error)) throw error;
     throw new Error("Cannot finalize authority: the network node did not answer. Try again in a minute. No role was revoked.", { cause: error });
   }
   return mode === "admin_managed"
-    ? executeAdminManagedFinalization(params, session, context)
+    ? executeAdminManagedFinalization(params, session)
     : executeGovernanceManagedFinalization(params, session, context);
 }
 
@@ -3566,14 +3116,22 @@ async function assertArbitratorIsContract(publicClient: PublicClient, context: D
   }
 }
 
-export function createFactoryDeployStepExecutor(params: {
+export function createFactoryDeployStepExecutor(wallet: {
   publicClient: PublicClient;
   writeContractAsync: WriteContractAsync;
-  deployContractAsync?: DeployContractAsync;
   connectedAddress?: `0x${string}`;
 }): StepExecutor {
-  return async (step, session, context) => {
+  return async (step, savedSession, context) => {
     assertStrictStagingMode(context.chainId);
+    const params = {
+      ...wallet,
+      writeContractAsync: (async (args) => {
+        const hash = await wallet.writeContractAsync(args);
+        context.onTxSent?.(hash);
+        return hash;
+      }) as WriteContractAsync,
+    };
+    const session = await recordLostConfirmation(params.publicClient, step, savedSession, context);
 
     switch (step) {
       case "PRECHECKS":
@@ -3582,12 +3140,14 @@ export function createFactoryDeployStepExecutor(params: {
       case "PROVISION_TREASURY_SAFE":
         await assertArbitratorIsContract(params.publicClient, context);
         await requireJuryVrfNetwork(params.publicClient, context.chainId);
-        return executeProvisionTreasurySafe(params, session, context);
+        return executePrepareCommunity(params, session, context);
       case "DEPLOY_STACK":
         await assertArbitratorIsContract(params.publicClient, context);
         await requireJuryVrfNetwork(params.publicClient, context.chainId);
         return executeDeployStackWithFactories(params, session, context);
       case "CONFIGURE_ACCESS_PERMISSIONS": {
+        requireAuthorityMode(session);
+        await assertStartedWithThisWizard(params.publicClient, session);
         const wiringResult = await registerAndWireCommunity(params, session, context);
         const syntheticSession: DeploymentWizardSession = {
           ...session,

@@ -146,6 +146,8 @@ export type DeploymentWizardSession = {
   deploymentConfig?: CommunityDeploymentConfig;
   /** BootstrapCoordinator that received ADMIN for this run; finalization and verification use it, not the current env. */
   bootstrapCoordinator?: `0x${string}`;
+  /** The last transaction that the wallet sent, saved before its confirmation. */
+  lastSentTx?: `0x${string}`;
   targetType: "pre-registration" | "registered";
   status: WizardStatus;
   createdAt: string;

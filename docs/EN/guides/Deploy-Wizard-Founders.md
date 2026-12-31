@@ -8,7 +8,7 @@ The step comes right after the authority mode choice.
 
 | Field | Rule |
 | --- | --- |
-| Founder wallets | Comma or newline separated `0x` addresses. Duplicates (case-insensitive) collapse into one. At most 50. |
+| Founder wallets | Comma or newline separated `0x` addresses. Duplicates (case-insensitive) collapse into one. At most 13, because all of them are admitted in one transaction. |
 | Initial token amount per wallet | Whole tokens, greater than zero. The same amount goes to every founder and to the deployer. |
 
 - The deployer wallet always receives the same amount, even if it is not listed. Listing it is harmless.
@@ -18,12 +18,12 @@ The step comes right after the authority mode choice.
 
 ## What the deploy does
 
-1. `CONFIGURE_ACCESS_PERMISSIONS` sends `bootstrapInitialization` (one extra planned transaction whenever an amount is set). It performs one `MembershipToken.batchMint` for the deployer and all founders while the bootstrap coordinator still holds `ADMIN_ROLE`, using a temporarily borrowed minter role that is restored in the same call.
-2. `FINALIZE_AUTHORITY_MODE` hands authority to the timelock only afterwards.
+1. `CONFIGURE_ACCESS_PERMISSIONS` sends one setup transaction (`BootstrapCoordinator.multicall`) with the permissions, the founders, the initial members and the module connections. Founders and members add no signature. Inside it, `bootstrapInitialization` performs one `MembershipToken.batchMint` for the deployer and all founders while the bootstrap coordinator still holds `ADMIN_ROLE`, using a temporarily borrowed minter role that is restored in the same call.
+2. In a Governance-managed community, `FINALIZE_AUTHORITY_MODE` hands authority to the timelock afterwards, in one transaction. An Admin-managed community is already closed by the setup transaction.
 3. Holders are auto-delegated to themselves on first receipt (`MembershipTokenERC20Votes._update`), so `getVotes` shows power immediately and no `delegate` transaction is needed.
 4. Verification adds the `FOUNDER_VOTING_POWER` check for Governance-managed communities: MembershipToken `totalSupply()` must be greater than zero (it fails closed when unreadable).
 
-Gas: one `batchMint` for up to 51 holders stays far below the per-transaction cap (16,777,216); the wizard estimates gas before sending.
+Gas: founders, initial members and verifiers share the setup transaction, which has a cap of 16,777,216 gas. The wizard rejects a list that does not fit before the deploy starts: about 59 initial members with one founder. Invite the rest after the deploy.
 
 ## QA on Base Sepolia (staging)
 
