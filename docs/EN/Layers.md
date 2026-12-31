@@ -40,9 +40,11 @@ Expected ADMIN_ROLE holders after `FINALIZE_AUTHORITY_MODE` (verified by `VERIFY
 
 Step semantics are strict in staging:
 - `DEPLOY_STACK` deploys per-community bytecode only (governance, verification, economic, commerce, coordination) via shared layer factories.
-- `PROVISION_TREASURY_SAFE` creates the community treasury Safe before the stack is deployed (an EOA treasury needs the explicit EOA-treasury flag).
-- `CONFIGURE_ACCESS_PERMISSIONS` calls `CommunityRegistry.bootstrapCommunity` (registers the community, initializes the ParamController policy and wires the module addresses in one transaction), then `BootstrapCoordinator.bootstrapAccessAndRuntime` (access roles and runtime initialization in one coordinator transaction).
-- `FINALIZE_AUTHORITY_MODE` either performs the Timelock handoff (`Governance-managed`) or leaves the deployer in place as acting admin (`Admin-managed`).
+- `PROVISION_TREASURY_SAFE` creates the community's AccessManager and treasury Safe in one transaction, before the stack is deployed (an EOA treasury needs the explicit EOA-treasury flag).
+- `CONFIGURE_ACCESS_PERMISSIONS` calls `CommunityRegistry.bootstrapCommunity` (registers the community, initializes the ParamController policy and wires the module addresses in one transaction), then installs the treasury guard with one signature of the Safe, then sends one `BootstrapCoordinator.multicall` with the access roles, the runtime, the members, the initial state and the connections between modules. In `Admin-managed` mode that same transaction also closes the authority.
+- `FINALIZE_AUTHORITY_MODE` either performs the Timelock handoff with one transaction (`Governance-managed`) or only checks that the deployer is the acting admin (`Admin-managed`).
+
+In total, 10 signatures in `Admin-managed` mode and 11 in `Governance-managed` mode; see [BootstrapCoordinator](contracts/BootstrapCoordinator.md).
 
 ---
 

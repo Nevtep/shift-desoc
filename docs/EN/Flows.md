@@ -504,10 +504,10 @@ The run is considered successful only after the selected authority mode is confi
 
 Step semantics:
 1. `PRECHECKS`: validate signer/network/shared infra/funding.
-2. `PROVISION_TREASURY_SAFE`: create the community treasury Safe. There is no launch without the Safe: the treasury is always a Safe, and the wizard requires it.
-3. `DEPLOY_STACK`: deploy contract bytecode through Governance/Verification/Economic/Commerce/Coordination layer factories.
-4. `CONFIGURE_ACCESS_PERMISSIONS`: execute registry + ParamController + module wiring + role grants, and install the treasury guard on the Safe.
-5. `FINALIZE_AUTHORITY_MODE`: either transfer admin rights to Timelock governance (`Governance-managed`, which also hands the Safe to the Timelock) or leave the deployer as acting admin for staging (`Admin-managed`).
+2. `PROVISION_TREASURY_SAFE`: create the AccessManager and the community treasury Safe in one transaction. There is no launch without the Safe: the treasury is always a Safe, and the wizard requires it.
+3. `DEPLOY_STACK`: six transactions that deploy contract bytecode through Governance/Verification/Economic/Commerce/Coordination layer factories.
+4. `CONFIGURE_ACCESS_PERMISSIONS`: three transactions: register the community with its ParamController settings; install the treasury guard on the Safe; and set up role grants, founders, initial members and module connections.
+5. `FINALIZE_AUTHORITY_MODE`: either transfer admin rights to Timelock governance in one transaction (`Governance-managed`; the Safe already belongs to the Timelock since its guard was installed) or confirm that the setup left the deployer as acting admin for staging (`Admin-managed`, no transaction).
 6. `VERIFY_DEPLOYMENT`: parity checks against the expected staged deployment state for the selected authority mode; a check that cannot be read fails closed.
 
 **Founder Token Distribution**: To enable initial decision-making, the deployment process mints MembershipTokens to the founding members in one `batchMint` (see the [Deploy Wizard founders guide](./guides/Deploy-Wizard-Founders.md)); founders are self-delegated on first receipt. This gives them the voting power to begin governance operations, elect initial verifiers, and define the community's first ValuableActions. Over time, as more members contribute verified work, governance power naturally distributes more broadly.
