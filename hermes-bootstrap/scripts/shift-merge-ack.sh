@@ -25,6 +25,10 @@ for number in "$@"; do
     continue
   fi
   [[ "$number" =~ ^[0-9]+$ ]] || { echo "not a PR number or request key: $number" >&2; exit 1; }
+  # A PR is acknowledged only when its lesson is in Engram (SHI-375). An unreadable Engram blocks as well.
+  set +e; bash "$(dirname "${BASH_SOURCE[0]}")/shift-lesson-check.sh" "$number"; rc=$?; set -e
+  if [[ $rc -eq 1 ]]; then echo "not acknowledged: no lesson for #$number in Engram" >&2; exit 1; fi
+  if [[ $rc -ne 0 ]]; then echo "not acknowledged: Engram could not be read for #$number" >&2; exit 1; fi
   grep -qx "$number" "$SEEN" || echo "$number" >> "$SEEN"
   tmp="$(mktemp)"
   grep -v "^${number}"$'\t' "$PENDING" > "$tmp" || true

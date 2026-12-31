@@ -1,0 +1,4 @@
+name: reel-approval
+version: 1.0.0
+description: "Delivers reel approval requests to the owner on Telegram (video, caption and Aprobar, Solicitar cambios, Rechazar buttons) and passes the owner's decisions to the approval store. It never publishes and never touches Meta."
+author: Shift

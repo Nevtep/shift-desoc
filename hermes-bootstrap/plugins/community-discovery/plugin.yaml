@@ -1,0 +1,4 @@
+name: community-discovery
+version: 1.0.0
+description: "Delivers the weekly community recommendations to the owner on Telegram (name, link, affinity, collaboration potential, a suggested approach and Guardar / Descartar buttons) and records the owner's decisions and optional reasons in registry.json. It never follows, messages or comments anywhere and never touches Meta."
+author: Shift

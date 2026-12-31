@@ -43,6 +43,11 @@ check gh-persisted-login bash -c "env -u GH_TOKEN -u GITHUB_TOKEN gh auth status
 check terminal-home bash -c "grep -q 'home_mode: real' \"\$HERMES_HOME/config.yaml\""
 check monitor-scripts bash -c "test -x \"\$HERMES_HOME/scripts/shift-dev-monitor.sh\" -a -x \"\$HERMES_HOME/scripts/shift-merge-watch.sh\" -a -x \"\$HERMES_HOME/scripts/shift-skill-persist.sh\""
 check logs-writable bash -c "for f in \"\$HERMES_HOME\"/logs/*.log*; do [ ! -e \"\$f\" ] || [ -w \"\$f\" ] || exit 1; done"
+# Behaviour, not presence: the gate refuses a protected call in a fresh Hermes process and lets an ordinary one pass.
+check owner-gate /opt/hermes/.venv/bin/python -c "
+from hermes_cli.plugins import discover_plugins, get_pre_tool_call_directive as ask
+discover_plugins()
+assert ask('terminal', {'command': 'rm -rf /opt/data/x'})[0] == 'block' and ask('terminal', {'command': 'git status'})[0] is None"
 check cron-jobs bash -c "test -s \"\$HERMES_HOME/shift/jobs.env\""
 # Only required once the skill is in main (Hermes loads dev skills from there).
 if [[ -d "$REPO/hermes-bootstrap/skills/shift-post-merge-learning" ]]; then

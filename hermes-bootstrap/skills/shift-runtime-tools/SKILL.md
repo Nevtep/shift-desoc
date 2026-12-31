@@ -27,7 +27,7 @@ Synchronize main:
 git fetch origin --prune
 git switch main
 test -z "$(git status --porcelain)"
-git reset --hard origin/main
+git merge --ff-only origin/main
 ```
 
 Create a worktree:

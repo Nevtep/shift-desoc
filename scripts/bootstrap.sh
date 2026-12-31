@@ -105,12 +105,17 @@ done
 # Secrets are supplied through Compose and copied into Hermes' persistent env.
 touch "$HERMES_HOME/.env"
 chmod 600 "$HERMES_HOME/.env"
+# write_secret KEY VALUE [FILE]: FILE defaults to .env, which Hermes loads into its own process and its terminals.
 write_secret() {
-  local key="$1" value="${2:-}"
+  local key="$1" value="${2:-}" file="${3:-$HERMES_HOME/.env}"
   [[ -z "$value" ]] && return 0
-  grep -v "^${key}=" "$HERMES_HOME/.env" > "$HERMES_HOME/.env.next" || true
-  printf '%s=%s\n' "$key" "$value" >> "$HERMES_HOME/.env.next"
-  mv "$HERMES_HOME/.env.next" "$HERMES_HOME/.env"
+  # The replacement file is created 0600 under any umask; otherwise the mv would loosen the mode of every secret in .env.
+  ( umask 077
+    touch "$file"
+    grep -v "^${key}=" "$file" > "$file.next" || true
+    printf '%s=%s\n' "$key" "$value" >> "$file.next" )
+  chmod 600 "$file.next"
+  mv "$file.next" "$file"
 }
 write_secret GITHUB_TOKEN "${GITHUB_TOKEN:-}"
 write_secret GH_TOKEN "${GITHUB_TOKEN:-}"
@@ -119,11 +124,51 @@ write_secret OPENAI_API_KEY "${OPENAI_API_KEY:-}"
 write_secret LINEAR_API_KEY "${LINEAR_API_KEY:-}"
 write_secret ANTHROPIC_API_KEY "${ANTHROPIC_API_KEY:-}"
 write_secret CLAUDE_CODE_OAUTH_TOKEN "${CLAUDE_CODE_OAUTH_TOKEN:-}"
+write_secret META_ACCESS_TOKEN "${META_ACCESS_TOKEN:-}"
+# The app secret can mint tokens for the whole Meta app: it stays out of .env, only the Instagram adapter reads this file.
+write_secret META_APP_ID "${META_APP_ID:-}" "$HERMES_HOME/.meta-app.env"
+write_secret META_APP_SECRET "${META_APP_SECRET:-}" "$HERMES_HOME/.meta-app.env"
 write_secret ESCARLET_MCP_URL "${ESCARLET_MCP_URL:-}"
 write_secret ESCARLET_MCP_TOKEN "${ESCARLET_MCP_TOKEN:-}"
 write_secret TELEGRAM_BOT_TOKEN "${TELEGRAM_BOT_TOKEN:-}"
 write_secret TELEGRAM_ALLOWED_USERS "${TELEGRAM_ALLOWED_USERS:-}"
 write_secret TELEGRAM_HOME_CHANNEL "${TELEGRAM_HOME_CHANNEL:-}"
+
+# The community manager's Telegram id, copied as it is. The shared resolver (shift-community-manager.py) decides whether it is
+# valid and whether it contradicts the previous name, SHIFT_REEL_APPROVER_ID; repairing either here would hide the problem.
+write_secret SHIFT_COMMUNITY_MANAGER_ID "${SHIFT_COMMUNITY_MANAGER_ID:-}"
+
+# >>> publish-switch (docs/instagram-reels-publishing.md)
+# Always written, so .env shows the state and a deploy that does not ask for publishing leaves it off.
+case "${META_PUBLISH_ENABLED:-false}" in
+  true) write_secret META_PUBLISH_ENABLED true ;;
+  false) write_secret META_PUBLISH_ENABLED false ;;
+  *) echo "WARN: META_PUBLISH_ENABLED is not 'true' or 'false'; the reel publisher stays off" >&2
+     write_secret META_PUBLISH_ENABLED false ;;
+esac
+# <<< publish-switch
+write_secret SHIFT_REEL_MEDIA_BUCKET "${SHIFT_REEL_MEDIA_BUCKET:-}"
+
+# >>> gemini-tts (contract: docs/gemini-tts-config.md)
+# Only the speech adapter reads this file. In .env the key would reach Hermes, which can also use it as a chat provider.
+if [[ -n "${GEMINI_API_KEY:-}" ]]; then
+  write_secret GEMINI_API_KEY "$GEMINI_API_KEY" "$HERMES_HOME/.env.gemini-tts"
+  write_secret GEMINI_TTS_MODEL "${GEMINI_TTS_MODEL:-}" "$HERMES_HOME/.env.gemini-tts"
+  write_secret GEMINI_TTS_VOICE_ID "${GEMINI_TTS_VOICE_ID:-}" "$HERMES_HOME/.env.gemini-tts"
+fi
+unset GEMINI_API_KEY  # the hermes commands below must not inherit it
+# write_tts_provider KEY VALUE CURRENT: a value other than CURRENT or gemini keeps CURRENT. Voice never blocks a boot.
+write_tts_provider() {
+  local key="$1" value="${2:-$3}" current="$3"
+  if [[ "$value" != "$current" && "$value" != gemini ]]; then
+    echo "WARN: $key is not '$current' or 'gemini'; keeping '$current'" >&2
+    value="$current"
+  fi
+  write_secret "$key" "$value"
+}
+write_tts_provider MYCELIA_REELS_TTS_PROVIDER "${MYCELIA_REELS_TTS_PROVIDER:-}" qwen3
+write_tts_provider MYCELIA_TELEGRAM_TTS_PROVIDER "${MYCELIA_TELEGRAM_TTS_PROVIDER:-}" zonos3
+# <<< gemini-tts
 
 # One-time migration: terminal sessions used to run with HOME=/opt/data/home
 # (terminal.home_mode: profile), so Engram memories the agent saved there are
@@ -267,10 +312,72 @@ fi
 mkdir -p "$HERMES_HOME/scripts" "$HERMES_HOME/shift" "$HERMES_HOME/cache/shift"
 install -m 0755 "$BOOTSTRAP"/scripts/shift-*.sh "$HERMES_HOME/scripts/"
 
+# Reel approval on Telegram (SHI-373): the plugin only moves messages; it stays inactive until SHIFT_REEL_APPROVER_ID is set
+# and does nothing about publishing. Refreshed on every boot, enabled once (idempotent).
+# Every step is guarded so a failure warns and leaves the previous plugin in place; the boot never stops here.
+install_reel_approval_plugin() {
+  local dest="$HERMES_HOME/plugins/reel-approval" stage="" old=""
+  mkdir -p "$HERMES_HOME/plugins" || { echo "WARN: could not create $HERMES_HOME/plugins; the reel-approval plugin was not refreshed" >&2; return 0; }
+  stage="$(mktemp -d "$HERMES_HOME/plugins/.reel-approval.new.XXXXXX")" \
+    || { echo "WARN: could not create a staging directory for the reel-approval plugin" >&2; return 0; }
+  if ! cp -r "$BOOTSTRAP/plugins/reel-approval/." "$stage/"; then
+    echo "WARN: could not copy the reel-approval plugin; the previous one stays" >&2
+    rm -rf "$stage" || true
+    return 0
+  fi
+  old="$HERMES_HOME/plugins/.reel-approval.old.$$"
+  if [ -e "$dest" ]; then
+    mv "$dest" "$old" || { echo "WARN: could not move the previous reel-approval plugin aside; it stays" >&2; rm -rf "$stage" || true; return 0; }
+  fi
+  if mv "$stage" "$dest"; then
+    rm -rf "$old" || echo "WARN: could not remove $old" >&2
+  else
+    echo "WARN: could not put the new reel-approval plugin in place; restoring the previous one" >&2
+    if [ -e "$old" ]; then mv "$old" "$dest" || echo "WARN: could not restore the previous reel-approval plugin" >&2; fi
+    rm -rf "$stage" || true
+    return 0
+  fi
+  hermes plugins enable reel-approval </dev/null || echo "WARN: could not enable the reel-approval plugin" >&2
+}
+install_reel_approval_plugin || echo "WARN: the reel-approval plugin install step failed" >&2
+
+# Community Discovery plugin (SHI-379): delivers the weekly community recommendations to the owner on Telegram with Guardar and
+# Descartar buttons and records his decisions. It never follows or messages anyone and holds no Meta credential. Same guarded
+# install as reel-approval: every step warns and leaves the previous plugin in place; the boot never stops here.
+install_community_discovery_plugin() {
+  local dest="$HERMES_HOME/plugins/community-discovery" stage="" old=""
+  mkdir -p "$HERMES_HOME/plugins" || { echo "WARN: could not create $HERMES_HOME/plugins; the community-discovery plugin was not refreshed" >&2; return 0; }
+  stage="$(mktemp -d "$HERMES_HOME/plugins/.community-discovery.new.XXXXXX")" \
+    || { echo "WARN: could not create a staging directory for the community-discovery plugin" >&2; return 0; }
+  if ! cp -r "$BOOTSTRAP/plugins/community-discovery/." "$stage/"; then
+    echo "WARN: could not copy the community-discovery plugin; the previous one stays" >&2
+    rm -rf "$stage" || true
+    return 0
+  fi
+  old="$HERMES_HOME/plugins/.community-discovery.old.$$"
+  if [ -e "$dest" ]; then
+    mv "$dest" "$old" || { echo "WARN: could not move the previous community-discovery plugin aside; it stays" >&2; rm -rf "$stage" || true; return 0; }
+  fi
+  if mv "$stage" "$dest"; then
+    rm -rf "$old" || echo "WARN: could not remove $old" >&2
+  else
+    echo "WARN: could not put the new community-discovery plugin in place; restoring the previous one" >&2
+    if [ -e "$old" ]; then mv "$old" "$dest" || echo "WARN: could not restore the previous community-discovery plugin" >&2; fi
+    rm -rf "$stage" || true
+    return 0
+  fi
+  hermes plugins enable community-discovery </dev/null || echo "WARN: could not enable the community-discovery plugin" >&2
+}
+install_community_discovery_plugin || echo "WARN: the community-discovery plugin install step failed" >&2
+
 # Local voice stack (Piper TTS + faster-whisper STT pin). Idempotent, runs on
 # every boot so fresh volumes and image upgrades converge; it warns instead of
 # failing, since voice must never block a boot.
 bash "$BOOTSTRAP/scripts/shift-voice-setup.sh"
+
+# Mycelia voice (identity C on ZONOS3-Mini): provider scripts, profiles, identity assets restored from the backup
+# tarball when missing. Never blocks a boot; Telegram falls back to Piper when the runtime is not there.
+bash "$BOOTSTRAP/scripts/shift-mycelia-voice-setup.sh"
 
 # Initialize Hermes Kanban for durable task/handoff history.
 hermes kanban init || true
@@ -283,9 +390,15 @@ echo "Verifying Hermes workflow skills from repo-managed source..."
 # the runtime expects but main does not have yet (e.g. before a skills PR
 # merges) so a deploy never fails on a skill that lives on another branch.
 loaded="$(COLUMNS=250 hermes skills list --source local --enabled-only 2>/dev/null)"
+declare -A skill_root
 for dir in "$REPO_DIR"/hermes-bootstrap/skills/*/ "$BOOTSTRAP"/content-skills/*/; do
   [[ -f "$dir/SKILL.md" ]] || continue
   skill="$(basename "$dir")"
+  if [[ -n "${skill_root[$skill]:-}" ]]; then
+    echo "ERROR: skill $skill is present in two roots (${skill_root[$skill]} and $dir); keep one" >&2
+    exit 1
+  fi
+  skill_root[$skill]="$dir"
   grep -qw -- "$skill" <<<"$loaded" || { echo "ERROR: Hermes skill present but not loaded: $skill" >&2; exit 1; }
   echo "  ok $skill"
 done

@@ -1,0 +1,5 @@
+node_modules/
+specs/
+public/reels/
+public/music/*.mp3
+.last_intro_style

@@ -50,18 +50,25 @@ check "Engram is the only store for per-PR lessons" has "$SKILL" 'only store for
 check "never remove or shorten existing memory entries" has "$SKILL" 'never (remove|delete), (shorten|truncate)'
 check "a full memory is reported, not pruned" has "$SKILL" 'memory is full'
 
-# The dev-loop trigger does not depend on hermes being on PATH, and the PR is
-# acknowledged only after the trigger is confirmed.
-check "trigger uses the absolute hermes path" sec_has "$SKILL" "3. Hand over to the development loop" 'hermes=/opt/hermes/\.venv/bin/hermes .*"\$hermes" cron run'
-check "trigger is confirmed within a 60 s deadline" sec_has "$SKILL" "3. Hand over to the development loop" 'deadline=\$\(\(SECONDS \+ 60\)\).*while \(\( SECONDS < deadline \)\)'
-check "the ledger must be readable before triggering" sec_has "$SKILL" "3. Hand over to the development loop" 'cannot read the cron ledger'
+# The dev-loop trigger lives in shift-dev-loop-handoff.sh (SHI-375): it does not depend on hermes being on PATH,
+# the trigger counts only when a new source=direct execution appears, and the PR is acknowledged only after the
+# hand-over is triggered or skipped_paused.
+HANDOFF="$ROOT/hermes-bootstrap/scripts/shift-dev-loop-handoff.sh"
+check "the skill hands over through the handoff script" sec_has "$SKILL" "3. Hand over to the development loop" 'shift-dev-loop-handoff\.sh'
+check "trigger uses the absolute hermes path" has "$HANDOFF" 'HERMES="\$\{SHIFT_HERMES_BIN:-/opt/hermes/\.venv/bin/hermes\}"'
+check "trigger is confirmed within a 60 s deadline" has "$HANDOFF" 'WAIT="\$\{SHIFT_HANDOFF_WAIT:-60\}".*deadline=\$\(\(SECONDS \+ WAIT\)\).*while \(\( SECONDS < deadline \)\)'
+check "the ledger must be readable before triggering" has "$HANDOFF" 'cannot read the cron ledger'
 check "the relay-fronted delivery precondition is stated" sec_has "$SKILL" "3. Hand over to the development loop" 'relay-fronted'
-check "trigger output is unbuffered" sec_has "$SKILL" "3. Hand over to the development loop" 'PYTHONUNBUFFERED=1 (nohup )?"\$hermes" cron run'
-check "trigger is confirmed by a new manual execution of the dev-loop job" sec_has "$SKILL" "3. Hand over to the development loop" 'cron runs "\$DEV_LOOP_JOB_ID" --limit 1'
-check "only a source=direct execution newer than the baseline counts" sec_has "$SKILL" "3. Hand over to the development loop" '"\$eid" != "\$before" && "\$source" == "source=direct"'
-check "the completion banner is not the confirmation" sec_lacks "$SKILL" "3. Hand over to the development loop" 'grep -q "Triggered job"'
-check "acknowledge waits for the confirmed trigger" sec_has "$SKILL" "4. Acknowledge" 'only after .*trigger confirmed'
+check "trigger output is unbuffered" has "$HANDOFF" 'PYTHONUNBUFFERED=1 nohup "\$HERMES" cron run'
+check "trigger is confirmed by a new manual execution of the dev-loop job" has "$HANDOFF" 'cron runs "\$DEV_LOOP_JOB_ID" --limit 1'
+check "only a source=direct execution newer than the baseline counts" has "$HANDOFF" '"\$eid" != "\$before" && "\$source" == "source=direct"'
+check "the completion banner is not the confirmation" lacks "$HANDOFF" 'grep -q "Triggered job"'
+check "a paused loop is skipped_paused, never an error" sec_has "$SKILL" "3. Hand over to the development loop" 'skipped_paused.{0,200}(not an error|not a failure)'
+check "the paused state is read from the job file, not from an error message" has "$HANDOFF" 'select\(\.id == \$id\)'
+check "acknowledge waits for the triggered or skipped_paused hand-over" sec_has "$SKILL" "4. Acknowledge" 'triggered. or .skipped_paused'
 check "acknowledge waits for the Engram save" sec_has "$SKILL" "4. Acknowledge" 'found in Engram'
+check "the acknowledgement itself is gated on the lesson in Engram" has "$ROOT/hermes-bootstrap/scripts/shift-merge-ack.sh" 'shift-lesson-check\.sh'
+check "a lesson is saved once, by exact title" has "$ROOT/hermes-bootstrap/scripts/shift-lesson-save.sh" 'lesson already saved'
 
 # Runtime: hermes is reachable from cron (PATH has /opt/data/bin) and the
 # shared memory budget leaves room for the jobs that do use it.

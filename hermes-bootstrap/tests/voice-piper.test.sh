@@ -11,6 +11,7 @@ SETUP="$HERE/scripts/shift-voice-setup.sh"
 SAY="$HERE/scripts/shift-piper-say.sh"
 MANAGED="$HERE/managed-keys.yaml"
 WORK="$(mktemp -d)"
+export TMPDIR="$WORK/tmp"; mkdir -p "$TMPDIR"          # private: stale files elsewhere must not fail a check
 trap 'rm -rf "$WORK"' EXIT
 failures=0
 pass() { echo "ok   - $1"; }
@@ -35,8 +36,9 @@ if [[ "\\\$1 \\\$2" == "-m piper.download_voices" ]]; then
   while [[ \\\$# -gt 0 ]]; do case "\\\$1" in --download-dir) dd="\\\$2"; shift 2;; *) v="\\\$1"; shift;; esac; done
   mkdir -p "\\\$dd"; : >"\\\$dd/\\\$v.onnx"; : >"\\\$dd/\\\$v.onnx.json"
 elif [[ "\\\$1" == "-m" && "\\\$2" == "piper" ]]; then
-  out=""; while [[ \\\$# -gt 0 ]]; do [[ "\\\$1" == "-f" ]] && out="\\\$2"; shift; done
-  cat >/dev/null; printf 'RIFFstub' >"\\\$out"
+  dir=""; while [[ \\\$# -gt 0 ]]; do [[ "\\\$1" == "-d" ]] && dir="\\\$2"; shift; done
+  n=0; while IFS= read -r line; do [[ -n "\\\$line" ]] || continue
+    printf '%s' 'UklGRjgAAABXQVZFZm10IBAAAAABAAEAIlYAAESsAAACABAAZGF0YRQAAAABAAEAAQABAAEAAQABAAEAAQABAA==' | base64 -d >"\\\$dir/\\\$(printf '%04d' \\\$n).wav"; n=\\\$((n + 1)); done
 fi
 exit 0
 PY
@@ -82,7 +84,7 @@ check "failed install warns"         grep -q "WARNING" "$WORK/fail.err"
 bash "$SETUP"   # restore after the failure case
 printf 'Hola' >"$WORK/in.txt"
 bash "$SAY" "$WORK/in.txt" "$WORK/out.wav"
-check "wav is written as is"  grep -q RIFFstub "$WORK/out.wav"
+check "wav is written as is"  grep -q RIFF "$WORK/out.wav"
 : >"$LOG"
 bash "$SAY" "$WORK/in.txt" "$WORK/out.ogg"
 check "ogg goes through libopus" grep -q "libopus" "$LOG"
@@ -93,7 +95,7 @@ check "no temp wav left behind"  bash -c "! ls '${TMPDIR:-/tmp}'/shift-piper.*.w
 #     pins the shared Piper dir, and the script must honour it from there.
 PROFILE_HOME="$WORK/profile-home"; mkdir -p "$PROFILE_HOME"
 HERMES_HOME="$PROFILE_HOME" SHIFT_PIPER_DIR="$WORK/home/piper" bash "$SAY" "$WORK/in.txt" "$WORK/profile.wav"
-check "profile run uses the shared Piper dir" grep -q RIFFstub "$WORK/profile.wav"
+check "profile run uses the shared Piper dir" grep -q RIFF "$WORK/profile.wav"
 
 # 4c. A stale version marker must not survive a failed rebuild, or the next
 #     boot would consider the broken venv installed.
@@ -133,7 +135,10 @@ helper_line=$(grep -n "_ensure_target_ready" "$STT_LOG" | head -1 | cut -d: -f1)
 check "helper ran before the import check"     test "$helper_line" -lt "$(grep -n 'import av' "$STT_LOG" | head -1 | cut -d: -f1)"
 
 # 5. Repo-managed config wires Hermes to the installed script.
-check "tts provider is the command provider" grep -q "provider: piper-es" "$MANAGED"
+check "piper-es stays declared as the fallback command provider" grep -q "^    piper-es:" "$MANAGED"
+check "tts provider is the Mycelia voice (ZONOS3, identity C)" grep -q "^  provider: mycelia-voice" "$MANAGED"
+check "mycelia-voice command goes through the installed say script" grep -q "scripts/shift-mycelia-voice-say.sh {input_path} {output_path}" "$MANAGED"
+check "mycelia-voice delivers voice bubbles and has an idle timeout" bash -c "sed -n '/^    mycelia-voice:/,/^[a-z]/p' \"$MANAGED\" | grep -q 'voice_compatible: true'"
 check "command points at installed script"   grep -q 'scripts/shift-piper-say.sh {input_path} {output_path}' "$MANAGED"
 check "command pins the shared Piper dir"    grep -q 'command: SHIFT_PIPER_DIR=/opt/data/piper /opt/data/scripts/shift-piper-say.sh' "$MANAGED"
 check "stt provider is pinned to local"      grep -q "provider: local" "$MANAGED"
@@ -144,6 +149,35 @@ check "stt language is Spanish"              grep -q "language: es" "$MANAGED"
 BOOT="$HERE/../scripts/bootstrap.sh"
 check "bootstrap runs the voice setup" grep -q "shift-voice-setup.sh" "$BOOT"
 check "doctor checks the voice stack"  grep -q "voice-piper" "$HERE/../scripts/doctor.sh"
+
+# 7. Piper has its own time budget: a hung synthesis is killed, and voice + Piper always fit inside the Hermes timeout.
+HANG="$(mktemp -d "${TMPDIR:-/tmp}/piper-hang.XXXXXX")"
+printf '#!/usr/bin/env bash\nsleep 60\n' > "$HANG/python3"; chmod +x "$HANG/python3"
+printf 'hola\n' > "$HANG/in.txt"
+t0=$SECONDS
+rc=0
+PATH="$HANG:$PATH" SHIFT_PIPER_BUDGET_S=1 bash "$SAY" "$HANG/in.txt" "$HANG/out.wav" >/dev/null 2>&1 || rc=$?
+elapsed=$((SECONDS - t0))
+check "a hung Piper is stopped by its own budget (exit non-zero)" test "$rc" -ne 0
+check "and it is stopped within the budget plus the kill grace" test "$elapsed" -le 12
+rm -rf "$HANG"
+check "the default Piper budget is 60 s" grep -q 'SHIFT_PIPER_BUDGET_S:-60' "$SAY"
+SAYM="$HERE/scripts/shift-mycelia-voice-say.sh"
+voice_budget=$(grep -o 'SHIFT_MYCELIA_VOICE_BUDGET_S:-[0-9]*' "$SAYM" | grep -o '[0-9]*$')
+piper_budget=$(grep -o 'SHIFT_PIPER_BUDGET_S:-[0-9]*' "$SAY" | grep -o '[0-9]*$')
+hermes_timeout=$(sed -n '/^    mycelia-voice:/,/^[a-z]/p' "$MANAGED" | grep -o 'timeout: [0-9]*' | head -1 | grep -o '[0-9]*$')
+check "voice budget + Piper budget + both kill graces leave at least 20 s inside the Hermes timeout" \
+  test "$((voice_budget + 5 + piper_budget + 5 + 20))" -le "$hermes_timeout"
+
+# 8. Long replies are split by Hermes into chunks that each fit the voice budgets (measured on this host: ZONOS3 about
+#    64 s for 960 characters, Piper about 41 s; a 2160 character chunk made Piper hit its 60 s limit, SHI-371).
+chunk_limit() { sed -n "/^    $1:/,/^    [a-z]/p" "$MANAGED" | grep -o 'max_text_length: [0-9]*' | head -1 | grep -o '[0-9]*$' || true; }
+for prov in mycelia-voice piper-es; do
+  limit="$(chunk_limit "$prov")"
+  check "$prov declares max_text_length" test -n "$limit"
+  case "$prov" in mycelia-voice) ceiling=600 ;; *) ceiling=900 ;; esac
+  check "$prov chunks are at most $ceiling characters" test "${limit:-99999}" -le "$ceiling"
+done
 
 echo
 if [[ "$failures" -ne 0 ]]; then echo "$failures failure(s)" >&2; exit 1; fi

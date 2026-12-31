@@ -2,7 +2,8 @@
 # Upload .env.hermes keys to SSM Parameter Store as SecureString.
 # Only keys that are new or whose value changed are written; the rest are
 # reported as unchanged. Values are never printed, except the old and new
-# value of non-secret settings (SHIFT_*, versions, TZ).
+# value of non-secret settings (SHIFT_*, versions, TZ, the
+# publisher switch, the TTS model and provider selectors).
 # Usage: infra/aws/hermes/put-secrets.sh [--dry-run] [path/to/.env.hermes]
 source "$(dirname "$0")/common.sh"
 
@@ -18,9 +19,9 @@ ENV_FILE="${ENV_FILE:-$REPO_ROOT/.env.hermes}"
 [[ -f "$ENV_FILE" ]] || { echo "Missing $ENV_FILE" >&2; exit 1; }
 
 # Only keys consumed by docker-compose.hermes.yml are uploaded.
-ALLOWED='^(SHIFT_[A-Z_]+|GITHUB_TOKEN|LINEAR_API_KEY|OPENROUTER_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|ESCARLET_[A-Z_]+|TELEGRAM_[A-Z_]+|CLAUDE_CODE_OAUTH_TOKEN|HERMES_DASHBOARD_[A-Z_]+|HERMES_IMAGE_TAG|CLAUDE_CODE_VERSION|PNPM_VERSION|ENGRAM_VERSION|GENTLE_AI_VERSION|TZ)$'
+ALLOWED='^(SHIFT_[A-Z_]+|GITHUB_TOKEN|LINEAR_API_KEY|OPENROUTER_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|ESCARLET_[A-Z_]+|TELEGRAM_[A-Z_]+|CLAUDE_CODE_OAUTH_TOKEN|META_ACCESS_TOKEN|META_APP_ID|META_APP_SECRET|META_PUBLISH_ENABLED|GEMINI_API_KEY|GEMINI_TTS_MODEL|GEMINI_TTS_VOICE_ID|MYCELIA_REELS_TTS_PROVIDER|MYCELIA_TELEGRAM_TTS_PROVIDER|HERMES_DASHBOARD_[A-Z_]+|HERMES_IMAGE_TAG|CLAUDE_CODE_VERSION|PNPM_VERSION|ENGRAM_VERSION|GENTLE_AI_VERSION|TZ)$'
 # Settings whose old/new value is safe to show.
-NONSECRET='^(SHIFT_[A-Z_]+|HERMES_IMAGE_TAG|[A-Z_]+_VERSION|TZ)$'
+NONSECRET='^(SHIFT_[A-Z_]+|META_PUBLISH_ENABLED|GEMINI_TTS_MODEL|MYCELIA_(REELS|TELEGRAM)_TTS_PROVIDER|HERMES_IMAGE_TAG|[A-Z_]+_VERSION|TZ)$'
 SECRETISH='(TOKEN|KEY|SECRET|PASSWORD)'
 
 umask 077
@@ -73,6 +74,10 @@ echo "SSM path: $PARAM_PATH ($AWS_REGION)$( (( DRY_RUN )) && echo ' [dry run, no
 while IFS= read -r line || [[ -n "$line" ]]; do
   [[ "$line" =~ ^[[:space:]]*# || "$line" != *=* ]] && continue
   key="${line%%=*}"; value="${line#*=}"
+  # Previous name of SHIFT_COMMUNITY_MANAGER_ID; nothing reads it from SSM, which holds one value only.
+  if [[ "$key" == SHIFT_REEL_APPROVER_ID ]]; then
+    echo "  skipped    $key (set SHIFT_COMMUNITY_MANAGER_ID instead)"; continue
+  fi
   [[ "$key" =~ $ALLOWED && -n "$value" ]] || continue
   sync_param "$key" "$value"
   seen="$seen$key "

@@ -1,0 +1,8 @@
+name: shift-owner-gate
+version: "1.0.0"
+description: "Fixed rules that ask the owner before destructive, secret, infrastructure and privilege actions. No model decides, nothing waits."
+author: "Shift"
+# `backend` plugins shipped in the image load without `plugins.enabled`, so the gate does not depend on a file the agent writes.
+kind: backend
+provides_hooks:
+  - pre_tool_call

@@ -8,7 +8,7 @@ USER root
 
 ARG CLAUDE_CODE_VERSION=2.1.294
 ARG PNPM_VERSION=9.15.9
-ARG ENGRAM_VERSION=3.4.0
+ARG ENGRAM_VERSION=3.8.0
 ARG GENTLE_AI_VERSION=4.2.0
 # Same stable line the CI Foundry toolchain resolves; forge fetches solc 0.8.24
 # (foundry.toml) on first use into the agent's home.
@@ -89,6 +89,10 @@ RUN set -eux; \
     forge --version
 
 COPY hermes-bootstrap /opt/shift-hermes/bootstrap
+# The owner gate (docs/hermes-owner-gate.md) lives with the plugins of the image, which belong to root: the agent cannot edit it,
+# and a bundled `backend` plugin loads in every profile without a line in config.yaml.
+COPY --chown=root:root hermes-bootstrap/plugins/shift-owner-gate /opt/hermes/plugins/shift-owner-gate
+RUN chmod -R u=rwX,go=rX /opt/hermes/plugins/shift-owner-gate
 COPY scripts/bootstrap.sh /opt/shift-hermes/scripts/bootstrap.sh
 COPY scripts/install-loop.sh /opt/shift-hermes/scripts/install-loop.sh
 COPY scripts/doctor.sh /opt/shift-hermes/scripts/doctor.sh
