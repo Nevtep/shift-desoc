@@ -27,13 +27,14 @@ contract SafeHandoffHelper {
             safe.addOwnerWithThreshold(timelock, safe.getThreshold());
         }
 
-        while (true) {
-            address[] memory owners = safe.getOwners();
-            if (owners.length == 1) break;
+        address[] memory owners = safe.getOwners();
+        while (owners.length > 1) {
             (address prev, address other) = _firstOtherOwner(owners, timelock);
             uint256 remaining = owners.length - 1;
             uint256 threshold = safe.getThreshold();
             safe.removeOwner(prev, other, threshold > remaining ? remaining : threshold);
+            // the removal changes the list and its order
+            owners = safe.getOwners();
         }
         if (safe.getThreshold() != 1) safe.changeThreshold(1);
     }

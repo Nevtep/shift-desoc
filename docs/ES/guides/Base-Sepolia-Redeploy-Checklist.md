@@ -9,7 +9,7 @@ Todas las cifras salen de un ensayo local con las mismas funciones de la librer�
 | Capa | Antes | Después |
 | --- | --- | --- |
 | Infra compartida (ParamController, CommunityRegistry, BootstrapCoordinator, cinco fábricas de capas) | Despliegue anterior en `deployments/base_sepolia.json` | Direcciones nuevas; las viejas se abandonan, no se actualizan. Hay que redesplegarlas: `CoordinationLayerFactory.deployLayer` tiene una firma nueva (también crea WorkOffers y [JuryRandomness](../contracts/JuryRandomness.md)), y ParamController tiene el nuevo período de revisión |
-| Stack de la comunidad (30 contratos más el helper de traspaso del Safe: el catálogo de la tienda, los permisos SBT, las sanciones de posición, InvestorApproval, WorkOffers y JuryRandomness forman parte) | Comunidad anterior | Comunidad nueva; el `communityId` sale del registro nuevo |
+| Stack de la comunidad (30 contratos: el catálogo de la tienda, los permisos SBT, las sanciones de posición, InvestorApproval, WorkOffers y JuryRandomness forman parte) | Comunidad anterior | Comunidad nueva; el `communityId` sale del registro nuevo |
 | Tesorería | EOA del deployer o un Safe anterior | Safe v1.5.0 (SafeL2) aprovisionado por el script, protegido por `TreasuryPolicyGuard` y con el Timelock de la comunidad como dueño tras el traspaso |
 | Indexador | Indexa el registro viejo | Debe apuntar al nuevo `CommunityRegistry` y reprocesar desde el nuevo bloque inicial |
 | Manager | Lee las direcciones compartidas viejas | Debe configurarse con las direcciones compartidas nuevas |
@@ -109,24 +109,26 @@ rm deployments/base_sepolia.json deployments/latest.json
 
 (Alternativa: conserva los archivos y exporta `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1` para el paso 3.1. Entonces `startBlock` conserva el valor viejo, más bajo: usa como `START_BLOCK` y como `COMMUNITY_REGISTRY_START_BLOCK` del indexador el bloque del registro nuevo (el de su transacción de despliegue). El valor viejo no rompe nada, pero el indexador reprocesa más bloques de los necesarios.)
 
-**3.1 Infra compartida** (9 transacciones, unos 13,6 M de gas)
+**3.1 Infra compartida** (9 transacciones, unos 15,2 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-shared-infra.ts --network base_sepolia
 START_BLOCK=$(jq -r .startBlock deployments/base_sepolia.json); echo "$START_BLOCK"
 ```
 
-Escribe `deployments/base_sepolia.json` y `deployments/latest.json` (`addresses`: `paramController`, `communityRegistry`, `bootstrapCoordinator` y las cinco `*LayerFactory`; `startBlock`). Imprime las líneas `NEXT_PUBLIC_*` para el Manager (sección 5).
+Escribe `deployments/base_sepolia.json` y `deployments/latest.json` (`addresses`: `paramController`, `communityRegistry`, `bootstrapCoordinator` y las cinco `*LayerFactory`; `startBlock`). Imprime las líneas `NEXT_PUBLIC_*` para el Manager (sección 5) y la dirección del `SafeHandoffHelper`, que el BootstrapCoordinator crea en su constructor. Los scripts y el wizard la leen del coordinador, por lo que no necesita variable.
+
+Si el registro ya tiene una infra compartida que funciona, este comando vuelve a desplegar solo el BootstrapCoordinator o las fábricas de capas cuyo código cambió, e imprime las variables que hay que actualizar. El CommunityRegistry, y con él las comunidades y `START_BLOCK`, no cambian.
 
 Anota ahora el valor de `START_BLOCK`. El paso 3.2 reemplaza `startBlock` en el registro con el bloque donde **empezó** el despliegue de esa comunidad. El indexador necesita el anterior, para ver todas las comunidades del registro.
 
-**3.2 Stack de la comunidad con Safe, guard y helper** (66 transacciones, unos 73,4 M de gas)
+**3.2 Stack de la comunidad con Safe y guard** (64 transacciones, unos 72,9 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/deploy-community-stack.ts --network base_sepolia
 ```
 
-En orden: `AccessManager`, el Safe (`SafeProxyFactory.createProxyWithNonce`, determinista por id de comunidad, y otro si ese Safe ya tiene un guard, como cuando este deployer creó la comunidad 1 de un registro anterior; dueño = deployer, umbral 1, singleton y fallback handler canónicos), los contratos de la comunidad, `SafeHandoffHelper`, `TreasuryPolicyGuard` (fija el code hash del helper), el guard instalado en el Safe (primero el module guard, luego el transaction guard, mediante `execTransaction`), `TreasuryAdapter.setGuard`, el resto de los módulos, `registerCommunity` y las 27 llamadas `setModuleAddress`. Imprime `✅ Community stack deployed (communityId=N)` y el modo de autoridad al que llegará.
+En orden: `AccessManager`, el Safe (`SafeProxyFactory.createProxyWithNonce`, determinista por id de comunidad, y otro si ese Safe ya tiene un guard, como cuando este deployer creó la comunidad 1 de un registro anterior; dueño = deployer, umbral 1, singleton y fallback handler canónicos), los contratos de la comunidad, `TreasuryPolicyGuard` (fija el `SafeHandoffHelper` del BootstrapCoordinator y su code hash), el guard instalado en el Safe (primero el module guard, luego el transaction guard, mediante `execTransaction`), `TreasuryAdapter.setGuard`, el resto de los módulos, `registerCommunity` y las 27 llamadas `setModuleAddress`. Imprime `✅ Community stack deployed (communityId=N)` y el modo de autoridad al que llegará.
 
 Escribe el registro completo (`communityId`, todas las direcciones de módulos, más `treasurySafe`, `treasuryGuard`, `safeHandoffHelper`, `safeSingleton`, `safeFallbackHandler`, `safeProxyFactory`, `safeCodeHashes`, `configuration`).
 
@@ -138,13 +140,13 @@ cast call "$(jq -r .addresses.marketplace deployments/base_sepolia.json)" "usdc(
 
 Tiene que imprimir la dirección de USDC en Base Sepolia.
 
-**3.3 Cableado de roles y traspaso a gobernanza** (111 transacciones, unos 8,4 M de gas)
+**3.3 Cableado de roles y traspaso a gobernanza** (107 transacciones, unos 8,1 M de gas)
 
 ```bash
 npx hardhat run scripts/hardhat/post-deploy-role-wiring.ts --network base_sepolia
 ```
 
-Aplica cada fila de la matriz de acceso (`apps/web/lib/deploy/access-matrix.json`, 143 filas de selectores), otorga el rol de guardián y `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) al Marketplace, cablea los contratos de inversores (InvestorApproval fijado una vez en el CohortRegistry y en el Marketplace, el router y el cohort manager del CohortRegistry, el router del Marketplace y el árbitro de inversión cuando `INVESTMENT_ARBITRATOR` está definido), permite `RevenueRouter.withdrawTreasury` como llamada de la tesorería para que el Safe pueda cobrar su parte de las ventas, cablea las ofertas de trabajo (registra WorkOffers como módulo de extensión `workOffers`, permite `WorkOffers.publish` como llamada de la tesorería y fija su árbitro cuando `WORK_OFFERS_ARBITRATOR` está definido), cablea los sorteos de jurados (rol 23 a Engagements, rol 24 a JuryRandomness y `Engagements.setJuryRandomness`; hasta entonces nadie puede enviar trabajo), acuña los tokens del fundador, vincula el guard al Timelock y, en modo gobernanza, traspasa el Safe al Timelock (`SafeHandoffHelper.completeHandoff`), transfiere el admin del registro, rota el verificador del curso de miembro de la comunidad y revoca el ADMIN del deployer. Imprime `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
+Aplica cada fila de la matriz de acceso (`apps/web/lib/deploy/access-matrix.json`, 141 filas de selectores), otorga el rol de guardián y `INVESTOR_APPROVAL_OBJECTION_ROLE` (22) al Marketplace, cablea los contratos de inversores (InvestorApproval fijado una vez en el CohortRegistry y en el Marketplace, el router y el cohort manager del CohortRegistry, el router del Marketplace y el árbitro de inversión cuando `INVESTMENT_ARBITRATOR` está definido), permite `RevenueRouter.withdrawTreasury` como llamada de la tesorería para que el Safe pueda cobrar su parte de las ventas, cablea las ofertas de trabajo (registra WorkOffers como módulo de extensión `workOffers`, permite `WorkOffers.publish` como llamada de la tesorería y fija su árbitro cuando `WORK_OFFERS_ARBITRATOR` está definido), cablea los sorteos de jurados (rol 23 a Engagements, rol 24 a JuryRandomness y `Engagements.setJuryRandomness`; hasta entonces nadie puede enviar trabajo), acuña los tokens del fundador, vincula el guard al Timelock y, en modo gobernanza, traspasa el Safe al Timelock (`SafeHandoffHelper.completeHandoff`), rota el verificador del curso de miembro de la comunidad y revoca el ADMIN del deployer. Imprime `✅ Role wiring complete (communityId=N, authority=governance-managed)`.
 
 **3.4 VERIFY** (solo lectura)
 
@@ -154,12 +156,10 @@ npx hardhat run scripts/hardhat/verify-community-deployment.ts --network base_se
 
 Imprime `✅ Verification checks passed for communityId=N (governance-managed)`. Cualquier error indica el invariante que falló; no sigas con el indexador hasta que pase.
 
-**3.5 Registrar el helper de traspaso (opcional, ahorra gas en la próxima comunidad).** El paso 3.2 desplegó un `SafeHandoffHelper` porque `config/safe-deployments.json` tiene `"safeHandoffHelper": null` para la cadena `84532`. Para reutilizarlo en comunidades posteriores (scripts y asistente), asigna a ese campo la dirección desplegada (`jq -r .addresses.safeHandoffHelper deployments/base_sepolia.json`) y haz commit. El despliegue compara su code hash con el artefacto compilado antes de instalar un guard que lo fija.
-
 ## 4. Commit del registro de despliegue
 
 ```bash
-git add deployments/base_sepolia.json deployments/latest.json config/safe-deployments.json
+git add deployments/base_sepolia.json deployments/latest.json
 git commit -m "chore(deployments): record the Base Sepolia redeploy"
 ```
 
@@ -203,7 +203,7 @@ VM=$(jq -r .addresses.verifierManager $D)
 | El deployer perdió ADMIN | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 0 $DEPLOYER --rpc-url $RPC` | `false, 0` |
 | Guardianes otorgados | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $GUARDIAN --rpc-url $RPC`, una vez por cada dirección de `TREASURY_GUARDIANS` (sin definir: `$GUARDIAN` como está arriba) | `true, 0` |
 | Rol de guardián del deployer | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 18 $DEPLOYER --rpc-url $RPC` | `true, 0` si el deployer es uno de esos guardianes (el caso por defecto cuando el fundador es el deployer); si no, `false, 0` |
-| Admin del registro = solo el Timelock | `cast call $REG "communityAdmins(uint256,address)(bool)" $CID $DEPLOYER --rpc-url $RPC` (y con `$TL`); `communityAdminCount(uint256)(uint256)` | `false`; `true`; `1` |
+| ADMIN_ROLE de la comunidad = solo el Timelock | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 0 $DEPLOYER --rpc-url $RPC` (y con `$TL`) | `false 0`; `true 0` |
 | Consumidores de la tesorería | `RevenueRouter.communityTreasuries()`, `HousingManager.communityTreasury()`, `getCommunityModules(cid).treasuryVault` | todos `<Safe>` |
 | Cableado de inversores (SHI-333) | `CohortRegistry.revenueRouter()`, `cohortManager()`, `investorApproval()`; `Marketplace.revenueRouter()`, `investorApproval()` | el RevenueRouter, el InvestmentCohortManager y el InvestorApproval de la comunidad; el router del Marketplace igual al del registro |
 | Rol de objeción del Marketplace | `cast call $AM "hasRole(uint64,address)(bool,uint32)" 22 <marketplace> --rpc-url $RPC` | `true, 0` |
@@ -229,7 +229,7 @@ La tabla corresponde a una comunidad gobernada por el Timelock. En una administr
 | Dueños del Safe | `[<deployer>]` |
 | El Timelock es ADMIN | `false, 0` |
 | El deployer perdió ADMIN | `true, 0` |
-| Admin del registro | `true` para el deployer, `false` para el Timelock, `1` |
+| ADMIN_ROLE de la comunidad | `true 0` para el deployer, `false 0` para el Timelock |
 
 `verify-community-deployment.ts` se detiene en el primer problema y lo nombra. Comprueba:
 
@@ -283,21 +283,21 @@ Para probar las ofertas de trabajo, seguir la sección 2.6 del [runbook de valid
 
 ## 7. Gas y costo esperados
 
-Unidades de gas del ensayo local (gas de ejecución; los contratos de Safe son canónicos y no se redespliegan). Medidas el 2026-12-20 con los contratos finales:
+Unidades de gas del ensayo local (gas de ejecución; los contratos de Safe son canónicos y no se redespliegan). Medidas el 2026-12-30 con los contratos finales:
 
 | Fase | Script | Transacciones | Gas |
 | --- | --- | ---: | ---: |
-| Infra compartida | `deploy-shared-infra.ts` | 9 | 13.618.241 |
-| Stack de la comunidad, Safe, guard, helper | `deploy-community-stack.ts` | 66 | 73.389.895 |
-| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 111 | 8.406.391 |
+| Infra compartida | `deploy-shared-infra.ts` | 9 | 15.209.288 |
+| Stack de la comunidad, Safe, guard | `deploy-community-stack.ts` | 64 | 72.926.352 |
+| Cableado de roles y traspaso a gobernanza | `post-deploy-role-wiring.ts` | 107 | 8.145.913 |
 | VERIFY | `verify-community-deployment.ts` | 0 | 0 |
-| **Total** | | **186** | **95.414.527** |
+| **Total** | | **180** | **96.281.553** |
 
-Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 81,8 M de gas (unos 81,4 M si se reutiliza el helper).
+Una segunda comunidad sobre la misma infra compartida cuesta solo los pasos 3.2 y 3.3: unos 81,1 M de gas.
 
-Despliegues más grandes: CommunityRegistry 5,79 M, ShiftGovernor 4,82 M, Engagements 4,20 M, InvestmentCohortManager 3,95 M, DraftsManager 3,56 M, ValuableActionRegistry 3,52 M, VerifierElection 3,47 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,21 M, WorkOffers 3,17 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
+Despliegues más grandes: CommunityRegistry 5,44 M, ShiftGovernor 4,82 M, Engagements 4,20 M, InvestmentCohortManager 3,95 M, DraftsManager 3,57 M, VerifierElection 3,47 M, ValuableActionRegistry 3,31 M, TreasuryPolicyGuard 3,31 M, HousingManager 3,21 M, WorkOffers 3,17 M. El aprovisionamiento del Safe es barato: creación del proxy 0,25 M, instalación del guard 0,18 M, traspaso 0,27 M.
 
-El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 95,4 M de gas son unos 0,0095 ETH; a 0,01 gwei, unos 0,001 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
+El costo es un **supuesto**, no una medición: el gas de ejecución en Base Sepolia ha costado recientemente mucho menos de 0,1 gwei, que además es el máximo que aceptan los scripts. En ese tope, 96,3 M de gas son unos 0,0096 ETH; a 0,01 gwei, unos 0,001 ETH. La tarifa de datos de L1 por el bytecode de creación no está incluida y es la mayor incógnita. Fondea el deployer con al menos **0,05 ETH** (de 5 a 50 veces la estimación de ejecución) y mide el consumo real en la primera ejecución.
 
 Estos límites se aplican a los scripts. En el asistente de despliegue y en la página "Mover a gobernanza" la billetera elige las comisiones: antes de confirmar, comprueba que la comisión de prioridad no esté muy por encima de 0,02 gwei y, si lo está, bájala en la billetera.
 
@@ -310,9 +310,9 @@ Los cuatro scripts pueden detenerse tras cualquier transacción; ninguno reviert
 | 3.1 infra compartida | Algunos contratos compartidos desplegados, registro incompleto | Repite 3.1 con `SHIFT_FORCE_REDEPLOY_SHARED_INFRA=1`. Los contratos huérfanos son inofensivos. |
 | 3.2 antes de registrar la comunidad | Contratos nuevos sin comunidad registrada | Repite 3.2 con el mismo entorno. Despliega un stack nuevo para el mismo id de comunidad. Un Safe sin guard se vuelve a usar. Un Safe con guard no se toca, y el stack nuevo recibe otro Safe. |
 | 3.2 después de registrar la comunidad | Una comunidad incompleta en el registro, que el indexador y el Manager también muestran, y sin archivo de despliegue | Repite 3.2 con el mismo entorno. Despliega una comunidad completa con el id siguiente. Usa el `communityId` del archivo nuevo y deja la incompleta sin uso. |
-| 3.3 antes de revocar el ADMIN del deployer | Comunidad registrada, faltan roles o pasos del traspaso | Repite 3.3 con el mismo entorno. Las asignaciones de rol omiten los roles ya otorgados y cada paso del traspaso (Safe, verificador del curso de miembro, admin del registro, ADMIN) comprueba su propio estado primero. |
+| 3.3 antes de revocar el ADMIN del deployer | Comunidad registrada, faltan roles o pasos del traspaso | Repite 3.3 con el mismo entorno. Las asignaciones de rol omiten los roles ya otorgados y cada paso del traspaso (Safe, verificador del curso de miembro, ADMIN) comprueba su propio estado primero. |
 | 3.3 después de que el timelock recibió el ADMIN | VERIFY informa un estado de autoridad ambiguo, que el deployer tiene un rol en el timelock o que sigue siendo dueño del Safe de la tesorería | Repite 3.3 con el mismo entorno, o ejecuta `handoff-community-governance.ts`. Cualquiera de los dos termina lo que falta, también cuando el deployer ya entregó su ADMIN. Si el Safe quedó atrás porque el registro de despliegue no lo nombraba, agrega antes `treasurySafe` y `treasuryGuard` al registro. Si un paso que falta solo lo puede hacer la gobernanza, el mensaje nombra el contrato y la llamada para la propuesta. Después vuelve a ejecutar VERIFY. |
-| 3.4 VERIFY falla | El mensaje nombra el invariante | Corrige la brecha indicada y vuelve a ejecutar VERIFY. `handoff-community-governance.ts` termina el traspaso de una comunidad administrada que debe pasar a gobernanza; `fix-admin-handoff.ts` solo mueve el ADMIN del AccessManager (no mueve el Safe ni el admin del registro), así que conviene repetir 3.3. Nunca edites a mano el registro de despliegue para que VERIFY pase. |
+| 3.4 VERIFY falla | El mensaje nombra el invariante | Corrige la brecha indicada y vuelve a ejecutar VERIFY. `handoff-community-governance.ts` termina el traspaso de una comunidad administrada que debe pasar a gobernanza; `fix-admin-handoff.ts` solo mueve el ADMIN del AccessManager (no mueve el Safe), así que conviene repetir 3.3. Nunca edites a mano el registro de despliegue para que VERIFY pase. |
 | Transacción sin minar | El script nombra la transacción cada minuto, con lo máximo que paga y la tarifa base. Las siguientes quedan en cola | Lo normal es esperar: se mina cuando baja la tarifa base. Para reemplazarla, detén el script, ejecuta `npx hardhat run scripts/hardhat/bump-nonce.ts --network base_sepolia`, que envía una autotransferencia de valor cero con el mismo nonce, y repite el mismo paso. Ofrece los límites de la red (0,1 / 0,02 gwei), o menos con `MAX_FEE_PER_GAS_GWEI` y `MAX_PRIORITY_FEE_PER_GAS_GWEI`. El nodo solo la acepta si ambas tarifas superan al menos en un 10 % las de la transacción atascada; si la rechaza, solo queda esperar. |
 | Tarifa base por encima del límite | Antes de la primera transacción, el script se detiene y no envía nada. Después, espera hasta 15 minutos y luego se detiene y dice cuántas transacciones envió | Repite el mismo paso cuando la tarifa base sea menor. |
 

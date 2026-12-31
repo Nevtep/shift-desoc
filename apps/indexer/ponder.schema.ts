@@ -15,18 +15,6 @@ export const communities = schema.table("communities", (t) => ({
   createdAt: t.timestamp({ withTimezone: true }).notNull(),
 }));
 
-/** Per-community registry admins (SHI-286 grant/revoke/handoff); one row per (community, account). */
-export const communityAdmins = schema.table("community_admins", (t) => ({
-  id: t.text().primaryKey(), // communityId:account
-  communityId: t.integer().notNull(),
-  account: t.text().notNull(),
-  active: t.boolean().notNull(),
-  grantedBy: t.text(),
-  revokedBy: t.text(),
-  updatedAtBlock: t.bigint().notNull(),
-  updatedAt: t.timestamp({ withTimezone: true }).notNull(),
-}));
-
 /**
  * Pause state of every pausable fund module (SHI-284), by the contract that emitted it: a replacement starts with its
  * own. Which contracts a community uses now is in `emitter_mapping_active`.
@@ -1112,7 +1100,6 @@ export const membershipInvites = schema.table("membership_invites", (t) => ({
 export const communityRoles = schema.table("community_roles", (t) => ({
   id: t.text().primaryKey(),
   communityId: t.integer().notNull(),
-  source: t.text().notNull(), // access | community
   roleKey: t.text().notNull(),
   account: t.text().notNull(),
   active: t.boolean().notNull(),

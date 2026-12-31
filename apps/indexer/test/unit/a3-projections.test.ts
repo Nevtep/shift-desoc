@@ -1,37 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { buildAdminId, reduceAdmin, summarizeAdmins } from "../../src/communities/admins";
 import { projectStatusLabel, summarizeProjects } from "../../src/commerce/projects";
 import { reducePause } from "../../src/economy/module-pause";
 import { nextApplicationStatus } from "../../src/lifecycle/applications";
-
-describe("community admins (SHI-286)", () => {
-  it("builds a stable lowercase id", () => {
-    expect(buildAdminId(3, "0xAB")).toBe("3:0xab");
-  });
-
-  it("grants then revokes, keeping who did it", () => {
-    let a = reduceAdmin(null, { kind: "granted", communityId: 3, account: "0xAB", by: "0xCD", blockNumber: 10n });
-    expect(a).toMatchObject({ account: "0xab", active: true, grantedBy: "0xcd", revokedBy: null });
-    a = reduceAdmin(a, { kind: "revoked", communityId: 3, account: "0xab", by: "0xEF", blockNumber: 12n });
-    expect(a).toMatchObject({ active: false, grantedBy: "0xcd", revokedBy: "0xef", updatedAtBlock: 12n });
-  });
-
-  it("re-granting an account that was revoked makes it active again and clears the revoker", () => {
-    let a = reduceAdmin(null, { kind: "granted", communityId: 3, account: "0xab", by: "0xcd", blockNumber: 1n });
-    a = reduceAdmin(a, { kind: "revoked", communityId: 3, account: "0xab", by: "0xef", blockNumber: 2n });
-    a = reduceAdmin(a, { kind: "granted", communityId: 3, account: "0xab", by: "0x11", blockNumber: 3n });
-    expect(a).toMatchObject({ active: true, grantedBy: "0x11", revokedBy: null });
-  });
-
-  it("lists the active admins only (the handoff leaves the timelock as the sole admin)", () => {
-    const rows = [
-      { account: "0xdeployer", active: false },
-      { account: "0xtimelock", active: true },
-    ];
-    expect(summarizeAdmins(rows)).toEqual({ active: ["0xtimelock"], count: 1 });
-  });
-});
 
 describe("projects (SHI-287)", () => {
   it("labels the ProjectFactory status enum", () => {

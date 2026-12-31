@@ -8,7 +8,6 @@ const base: WriteSurfaceInput = {
   walletCanCall: "unauthorized",
   executorCanCall: "unauthorized",
   governorPresent: false,
-  registryTimelockGate: "none",
 };
 const decide = (patch: Partial<WriteSurfaceInput>) => decideWriteSurface({ ...base, ...patch });
 
@@ -46,17 +45,6 @@ describe("decideWriteSurface (S2 table)", () => {
     expect(decide({ moduleResolved: false, walletCanCall: "verified" })).toEqual({ kind: "disabled", reason: "module_unresolved" });
   });
 
-  it("row 3: a registered timelock sends registry/param writes to a proposal, never direct", () => {
-    expect(decide({ registryTimelockGate: "timelock-required", walletCanCall: "verified", governorPresent: true })).toEqual({ kind: "proposal" });
-  });
-
-  it("row 3: a registered timelock without a governor is disabled", () => {
-    expect(decide({ registryTimelockGate: "timelock-required", walletCanCall: "verified", governorPresent: false })).toEqual({
-      kind: "disabled",
-      reason: "timelock_without_governor",
-    });
-  });
-
   it("row 4: an immediate grant writes directly", () => {
     expect(decide({ walletCanCall: "verified" })).toEqual({ kind: "direct" });
     expect(decide({ walletCanCall: "verified", governorPresent: true, executorCanCall: "verified" })).toEqual({ kind: "direct" });
@@ -92,8 +80,6 @@ describe("decideWriteSurface (S2 table)", () => {
     expect(decide({ walletCanCall: "unavailable" })).toEqual({ kind: "disabled", reason: "unverifiable" });
     expect(decide({ governorPresent: true, executorCanCall: "unknown" })).toEqual({ kind: "disabled", reason: "checking" });
     expect(decide({ governorPresent: true, executorCanCall: "unavailable" })).toEqual({ kind: "disabled", reason: "unverifiable" });
-    expect(decide({ registryTimelockGate: "unknown", walletCanCall: "verified" })).toEqual({ kind: "disabled", reason: "checking" });
-    expect(decide({ registryTimelockGate: "unavailable", walletCanCall: "verified" })).toEqual({ kind: "disabled", reason: "unverifiable" });
   });
 
   it("does not consult the executor when no governor is present", () => {

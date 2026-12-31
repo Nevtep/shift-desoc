@@ -46,6 +46,8 @@ export async function readPowersOfOthers(
     /** With `nothing`, the grants are asked only once and other holders are not looked for. */
     handover: Handover;
     wallet: string;
+    /** What the wallet loses at the end. Everything when it is not given. */
+    walletPowers?: readonly AuthorityPower[];
     apart: ReadonlyArray<{ account?: string; powers?: readonly AuthorityPower[] }>;
     known: readonly string[];
     createdAt?: () => Promise<bigint | undefined>;
@@ -61,7 +63,7 @@ export async function readPowersOfOthers(
       : await readOtherAuthorityHolders(client, {
           accessManager, timelock, governor, grants, known, wallet,
           ...(handover === "timelock" ? { powers: TIMELOCK_POWERS } : {}),
-          apart: [{ account: wallet }, ...o.apart],
+          apart: [{ account: wallet, ...(o.walletPowers ? { powers: o.walletPowers } : {}) }, ...o.apart],
         });
   return { grants, ...(jury ? { jury } : {}), others: splitUnread(problems) };
 }

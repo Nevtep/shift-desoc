@@ -27,9 +27,11 @@ function sortUnique(values: string[]): string[] {
 }
 
 export function deriveStaticHandoffEvidence(source: string): HandoffEvidence {
-  const timelockGrantFound = source.includes("functionName: \"grantRole\"") && source.includes("args: [adminRole, timelock, 0]");
-  const bootstrapRevokeFound = source.includes("resolveBootstrapCoordinatorAddress") && source.includes("args: [adminRole, bootstrapCoordinator]");
-  const deployerRevokeFound = source.includes("args: [adminRole, handoffFrom]");
+  // SHI-443: one call of the coordinator gives ADMIN_ROLE to the timelock and takes it from the wallet and from itself
+  const closed = source.includes('functionName: "finishGovernanceManaged"') && source.includes("args: [accessManager, timelock, runAddresses.governor]");
+  const timelockGrantFound = closed;
+  const bootstrapRevokeFound = closed;
+  const deployerRevokeFound = closed;
   const timelockPostCheckFound = source.includes("Admin handoff failed: timelock missing admin role after handoff.");
   const deployerPostCheckFound = source.includes("Admin handoff failed: deployer wallet still has admin role.");
 

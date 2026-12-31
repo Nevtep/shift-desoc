@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import "forge-std/Test.sol";
 import {CommunityRegistry} from "contracts/modules/CommunityRegistry.sol";
 import {ParamController} from "contracts/modules/ParamController.sol";
+import {ShiftAccessManager} from "contracts/core/ShiftAccessManager.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 
 contract ParameterIntegrationTest is Test {
@@ -12,6 +13,9 @@ contract ParameterIntegrationTest is Test {
     
     address public admin = address(0xAD01);
     address public user1 = address(0x101);
+
+    /// @dev AccessManager administered by each user
+    mapping(address => address) internal manager;
     
     function setUp() public {
         // SHI-286: module addresses must be contracts; give the placeholders code
@@ -26,6 +30,16 @@ contract ParameterIntegrationTest is Test {
         registry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(registry));
         vm.stopPrank();
+        manager[user1] = address(new ShiftAccessManager(user1));
+    }
+
+    /// @dev What the governance handoff does: the role moves, nothing changes in the registry
+    function _handOff(address from, address to) internal {
+        ShiftAccessManager am = ShiftAccessManager(manager[from]);
+        vm.startPrank(from);
+        am.grantRole(am.ADMIN_ROLE(), to, 0);
+        am.revokeRole(am.ADMIN_ROLE(), from);
+        vm.stopPrank();
     }
     
     function testUnifiedParameterManagement() public {
@@ -35,12 +49,11 @@ contract ParameterIntegrationTest is Test {
             "Test Community", 
             "Description", 
             "ipfs://metadata", 
-            0
+            0, manager[user1]
         );
 
-        // bootstrap timelock to admin so governance writes can proceed
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), admin);
+        // the role moves to `admin`, which now governs
+        _handOff(user1, admin);
         
         // Set governance parameters via ParamController
         vm.prank(admin);
@@ -84,11 +97,10 @@ contract ParameterIntegrationTest is Test {
             "Test Community", 
             "Description", 
             "ipfs://metadata", 
-            0
+            0, manager[user1]
         );
 
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), admin);
+        _handOff(user1, admin);
         
         // The investor cap cannot exceed 100%
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Bps > 100%"));
@@ -121,15 +133,13 @@ contract ParameterIntegrationTest is Test {
     function testCrossParameterConsistency() public {
         // Register multiple communities and verify parameter isolation
         vm.prank(user1);
-        uint256 communityId1 = registry.registerCommunity("Community 1", "Desc1", "ipfs://1", 0);
+        uint256 communityId1 = registry.registerCommunity("Community 1", "Desc1", "ipfs://1", 0, manager[user1]);
         
-        vm.prank(user1);
-        uint256 communityId2 = registry.registerCommunity("Community 2", "Desc2", "ipfs://2", 0);
+        address manager2 = address(new ShiftAccessManager(admin));
+        vm.prank(admin);
+        uint256 communityId2 = registry.registerCommunity("Community 2", "Desc2", "ipfs://2", 0, manager2);
 
-        vm.startPrank(user1);
-        registry.setModuleAddress(communityId1, keccak256("timelock"), admin);
-        registry.setModuleAddress(communityId2, keccak256("timelock"), admin);
-        vm.stopPrank();
+        _handOff(user1, admin); // admin administers both, each through its own AccessManager
         
         // Set different parameters for each community
         vm.startPrank(admin);
@@ -154,10 +164,9 @@ contract ParameterIntegrationTest is Test {
     
     function testParameterManagementViaParamController() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Test Community", "Desc", "ipfs://metadata", 0);
+        uint256 communityId = registry.registerCommunity("Test Community", "Desc", "ipfs://metadata", 0, manager[user1]);
 
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), admin);
+        _handOff(user1, admin);
         
         // Verify that parameter management now happens through ParamController
         vm.prank(admin);
@@ -170,19 +179,17 @@ contract ParameterIntegrationTest is Test {
         assertEq(executionDelay, 2 days);
     }
 
-    function testPreTimelockBootstrapAuthorityIsRestrictedToSystemAdmin() public {
-        vm.prank(admin);
-        uint256 communityId = registry.registerCommunity("Bootstrapped Community", "Desc", "ipfs://metadata", 0);
+    /// @dev `admin` deployed the shared contracts: that gives it nothing in the community of user1
+    function testTheInfrastructureDeployerHasNoAuthorityOverACommunity() public {
+        vm.prank(user1);
+        uint256 communityId = registry.registerCommunity("Community", "Desc", "ipfs://metadata", 0, manager[user1]);
 
-        // user1 is not bootstrap authority and cannot mutate pre-timelock params.
-        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, user1));
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, admin));
+        vm.prank(admin);
+        paramController.setGovernanceParams(communityId, 1 days, 1 days, 1 days);
+
         vm.prank(user1);
         paramController.setGovernanceParams(communityId, 1 days, 1 days, 1 days);
-
-        // bootstrap authority can write before timelock is configured.
-        vm.prank(admin);
-        paramController.setGovernanceParams(communityId, 1 days, 1 days, 1 days);
-
         (uint256 debateWindow, uint256 voteWindow, uint256 executionDelay) = registry.getGovernanceParameters(communityId);
         assertEq(debateWindow, 1 days);
         assertEq(voteWindow, 1 days);
@@ -193,16 +200,15 @@ contract ParameterIntegrationTest is Test {
                   SHI-285: holding cap parameters
     //////////////////////////////////////////////////////////////*/
 
-    function _communityWithTimelock() internal returns (uint256 communityId) {
+    function _governedCommunity() internal returns (uint256 communityId) {
         vm.prank(user1);
-        communityId = registry.registerCommunity("Cap Community", "Desc", "ipfs://cap", 0);
-        vm.prank(user1);
-        registry.setModuleAddress(communityId, keccak256("timelock"), admin);
+        communityId = registry.registerCommunity("Cap Community", "Desc", "ipfs://cap", 0, manager[user1]);
+        _handOff(user1, admin);
     }
 
     function testHoldingCapDefaultsAfterInitialize() public {
         vm.prank(user1);
-        uint256 communityId = registry.registerCommunity("Cap Community", "Desc", "ipfs://cap", 0);
+        uint256 communityId = registry.registerCommunity("Cap Community", "Desc", "ipfs://cap", 0, manager[user1]);
         vm.prank(user1);
         registry.initializeDefaultParameters(communityId);
         (uint16 maxShareBps, uint32 minMembers) = paramController.getHoldingCapParams(communityId);
@@ -211,7 +217,7 @@ contract ParameterIntegrationTest is Test {
     }
 
     function testSetHoldingCapParamsValidatesRange() public {
-        uint256 communityId = _communityWithTimelock();
+        uint256 communityId = _governedCommunity();
         vm.startPrank(admin);
         paramController.setHoldingCapParams(communityId, 2500, 4);
         paramController.setHoldingCapParams(communityId, 4999, 10);
@@ -234,7 +240,7 @@ contract ParameterIntegrationTest is Test {
     }
 
     function testGenericSetUint256KeepsTheHoldingCapBounds() public {
-        uint256 communityId = _communityWithTimelock();
+        uint256 communityId = _governedCommunity();
         vm.startPrank(admin);
         vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cap share out of range"));
         paramController.setUint256(communityId, keccak256("MAX_VOTING_SHARE_BPS"), 10_000);
@@ -255,7 +261,7 @@ contract ParameterIntegrationTest is Test {
     }
 
     function testSetHoldingCapParamsUnauthorizedReverts() public {
-        uint256 communityId = _communityWithTimelock();
+        uint256 communityId = _governedCommunity();
         vm.prank(address(0xBAD));
         vm.expectRevert();
         paramController.setHoldingCapParams(communityId, 3333, 4);

@@ -23,7 +23,7 @@ Todas las rutas de comunidad se delimitan con `:communityId` (el identificador d
 
 | Área | Rutas |
 |---|---|
-| Comunidades | `GET /communities`, `GET /communities/:communityId`, `GET /communities/:communityId/admins` |
+| Comunidades | `GET /communities`, `GET /communities/:communityId`, `GET /communities/:communityId/roles` |
 | Gobernanza | `GET /requests`, `GET /requests/:id`, `GET /drafts`, `GET /drafts/:id`, `GET /proposals`, `GET /proposals/:id`, `GET /communities/:communityId/delegations`, `GET /communities/:communityId/params/history` |
 | Membresía y credenciales | `GET /communities/:communityId/members`, `.../members/:account`, `.../invites`, `.../credentials`, `.../credential-applications`, `.../credential-courses`, `.../credentials/readiness` |
 | Roles y posiciones | `GET /communities/:communityId/roles`, `.../positions`, `.../position-types`, `.../position-applications`, `.../positions/readiness` |

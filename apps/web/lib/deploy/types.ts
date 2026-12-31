@@ -24,7 +24,6 @@ export type VerificationCheckKey =
   | "TREASURY_GUARD_TIMELOCK"
   | "TREASURY_GUARD_HELPER_PINNED"
   | "TREASURY_GUARDIANS"
-  | "REGISTRY_ADMIN_TIMELOCK"
   | "ROLE_VA_ISSUER_ENGAGEMENTS"
   | "MEMBER_CREDENTIAL_TYPE_DEFINED"
   | "MEMBER_DEPLOYER_IS_MEMBER"
@@ -147,6 +146,8 @@ export type DeploymentWizardSession = {
   deploymentConfig?: CommunityDeploymentConfig;
   /** BootstrapCoordinator that received ADMIN for this run; finalization and verification use it, not the current env. */
   bootstrapCoordinator?: `0x${string}`;
+  /** The last transaction that the wallet sent, saved before its confirmation. */
+  lastSentTx?: `0x${string}`;
   targetType: "pre-registration" | "registered";
   status: WizardStatus;
   createdAt: string;
@@ -337,9 +338,7 @@ export type VerificationSnapshot = {
   /** True for runs that must carry Safe facts (everything but the explicit EOA-treasury opt-in): missing facts then fail. */
   treasuryExpected?: boolean;
   /** Facts the reader tried to read and could not (RPC error); each one fails its check instead of being skipped. */
-  unreadable?: Array<"vaIssuerEngagements" | "registryAdmin" | "treasury">;
-  /** SHI-286: CommunityRegistry admin set, read with the authority probe. */
-  registryAdmin?: { timelockIsAdmin: boolean; deployerIsAdmin: boolean; adminCount: number };
+  unreadable?: Array<"vaIssuerEngagements" | "treasury">;
   /** Present only when the reader was given the wallets to probe (mode-aware verification). */
   authority?: AuthorityAdminHolders;
 };

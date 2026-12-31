@@ -169,9 +169,9 @@ modifier onlyAuthorOrContributor(uint256 draftId) {
 - **Restricciones de revisión**: Los contribuyentes no pueden revisar sus propios borradores
 - **Compuertas de estado**: Las operaciones están restringidas por la etapa actual del flujo de trabajo
 
-**Control de gobernanza por timelock**:
+**Control mediante el AccessManager**:
 
-- **Actualizaciones de resultado**: `updateProposalOutcome()` permite al autor, a los contribuyentes o al timelock de la comunidad obtenido de `CommunityRegistry`; revierte si el timelock no está definido o quien llama no está autorizado.
+- **Actualizaciones de resultado**: `updateProposalOutcome()` permite al autor, a los contribuyentes o a quien permita el AccessManager de la comunidad.
 - **Mutadores de administración**: `updateGovernor()` y `updateConfiguration()` son `restricted` mediante el AccessManager de la comunidad (no existe una dirección `timelock` a nivel de contrato). El flujo de despliegue no asigna los selectores de DraftsManager a un rol dedicado (`unwired` en `access-matrix.json`), por lo que recurren al `ADMIN_ROLE` del AccessManager: el deployer durante el bootstrap administrado por admin y el timelock de la comunidad una vez que la gobernanza es la administradora.
 
 ### Validación de consenso

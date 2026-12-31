@@ -135,10 +135,10 @@ The canonical product is the contract system itself. The web admin and indexer s
 
 | Layer | Contracts |
 |-------|-----------|
-| **Core infrastructure** | CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions |
+| **Core infrastructure** | CommunityRegistry, ParamController, BootstrapCoordinator, SafeHandoffHelper, ShiftAccessManager, SBTPermissions |
 | **Governance** | ShiftGovernor (native multi-choice), MembershipTokenERC20Votes, TimelockController |
 | **Verification & reputation** | ValuableActionRegistry, Engagements, VerifierPowerToken1155, VerifierElection, VerifierManager, JuryRandomness, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager |
-| **Economic** | PositionSanctions, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper |
+| **Economic** | PositionSanctions, CohortRegistry, InvestmentCohortManager, InvestorApproval, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard |
 | **Commerce & coordination** | RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers |
 
 ### SBT Types (via ValuableActionSBT)

@@ -49,7 +49,7 @@ export type SafeInfra = {
 
 export type SafeCodeHashes = { safeL2: `0x${string}`; safeProxyFactory: `0x${string}`; fallbackHandler: `0x${string}` };
 
-export type SafeChainConstants = SafeInfra & { codeHashes: SafeCodeHashes; safeHandoffHelper: `0x${string}` | null };
+export type SafeChainConstants = SafeInfra & { codeHashes: SafeCodeHashes };
 
 type RawChain = Record<string, { address: string; codeHash: string } | string | null>;
 
@@ -62,7 +62,6 @@ export function loadSafeConstants(chainId: number): SafeChainConstants {
     if (!entry || typeof entry === "string") throw new Error(`Safe constants for chain ${chainId} miss ${key}`);
     return entry;
   };
-  const helper = chain.safeHandoffHelper as string | null | undefined;
   return {
     safeL2: getAddress(pick("safeL2").address),
     safeProxyFactory: getAddress(pick("safeProxyFactory").address),
@@ -72,7 +71,6 @@ export function loadSafeConstants(chainId: number): SafeChainConstants {
       safeProxyFactory: pick("safeProxyFactory").codeHash as `0x${string}`,
       fallbackHandler: pick("tokenCallbackHandler").codeHash as `0x${string}`,
     },
-    safeHandoffHelper: helper ? getAddress(helper) : null,
   };
 }
 

@@ -43,7 +43,7 @@ abstract contract GovernorTimelockFixture is Test {
 
         communityRegistry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(communityRegistry));
-        communityId = communityRegistry.registerCommunity("Comm", "Desc", "ipfs://meta", 0);
+        communityId = communityRegistry.registerCommunity("Comm", "Desc", "ipfs://meta", 0, address(accessManager));
     }
 }
 

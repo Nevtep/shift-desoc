@@ -5,6 +5,9 @@ pragma solidity ^0.8.24;
 /// @notice Canonical role identifiers for AccessManager-gated functions across Shift
 /// @dev Keep role ids unique and stable once deployed; update this file when introducing new roles.
 library Roles {
+    /// @dev OpenZeppelin AccessManager ADMIN_ROLE. Its holder administers the community, whether a wallet or the timelock
+    uint64 public constant ADMIN_ROLE = 0;
+
     // AccessManager roles (uint64) — unique across the system
     uint64 public constant COHORT_REVENUE_ROUTER_ROLE = 1;
     uint64 public constant COHORT_INVESTMENT_RECORDER_ROLE = 2;
@@ -21,7 +24,7 @@ library Roles {
     uint64 public constant HOUSING_MARKETPLACE_CALLER_ROLE = 14;
     uint64 public constant VERIFIER_MANAGER_CALLER_ROLE = 15;
     uint64 public constant CREDENTIAL_MANAGER_APPROVER_ROLE = 16;
-    uint64 public constant VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE = 17;
+    // 17 belonged to the removed moderator list of ValuableActionRegistry: retired, do not reuse
     /// @dev Pauses community treasury outflows only (TreasuryPolicyGuard.pause); never unpauses or moves funds
     uint64 public constant TREASURY_GUARDIAN_ROLE = 18;
 
@@ -43,8 +46,6 @@ library Roles {
     /// @dev Assigns a jury with its random number (Engagements.assignJury): JuryRandomness. A replaced one keeps it to finish
     uint64 public constant ENGAGEMENTS_JURY_ASSIGNER_ROLE = 24;
 
-    // CommunityRegistry roles (bytes32) kept here for single-source-of-truth
-    bytes32 public constant COMMUNITY_GOVERNANCE_ROLE = keccak256("GOVERNANCE_ROLE");
-    bytes32 public constant COMMUNITY_MODERATOR_ROLE = keccak256("MODERATOR_ROLE");
-    bytes32 public constant COMMUNITY_CURATOR_ROLE = keccak256("CURATOR_ROLE");
+    /// @dev Moderates the requests of its community (RequestHub.setRequestStatus / moderateComment)
+    uint64 public constant COMMUNITY_MODERATOR_ROLE = 25;
 }

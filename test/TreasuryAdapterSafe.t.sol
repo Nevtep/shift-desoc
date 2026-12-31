@@ -52,7 +52,7 @@ contract TreasuryAdapterSafeTest is Test {
         manager = new AccessManager(address(this));
         pc = new ParamController(address(this));
         registry = new CommunityRegistry(address(pc));
-        communityId = registry.registerCommunity("c", "d", "ipfs://x", 0);
+        communityId = registry.registerCommunity("c", "d", "ipfs://x", 0, address(manager));
         registry.setModuleAddress(communityId, keccak256("treasuryVault"), safe);
         vm.etch(timelock, hex"00");
         registry.setModuleAddress(communityId, keccak256("timelock"), timelock);
@@ -196,7 +196,7 @@ contract TreasuryAdapterSafeTest is Test {
     }
 
     function testRejectsWhenTreasuryNotSet() public {
-        uint256 id2 = registry.registerCommunity("c2", "d", "ipfs://y", 0);
+        uint256 id2 = registry.registerCommunity("c2", "d", "ipfs://y", 0, address(new AccessManager(address(this))));
         TreasuryAdapter a2 = new TreasuryAdapter(address(manager), address(registry), id2);
         (bool ok, bytes32 reason) = a2.isSafeTxAllowed(address(token), 0, _transfer(dest, 1), SafeOperation.Call);
         assertFalse(ok);
@@ -346,7 +346,7 @@ contract TreasuryAdapterSafeTest is Test {
 
     function testBuildSafeExecTxRevertsWhenTimelockNotBound() public {
         // the registry no longer accepts clearing a module: use a community that never registered a timelock
-        uint256 id2 = registry.registerCommunity("c2", "d", "ipfs://y", 0);
+        uint256 id2 = registry.registerCommunity("c2", "d", "ipfs://y", 0, address(new AccessManager(address(this))));
         registry.setModuleAddress(id2, keccak256("treasuryVault"), safe);
         TreasuryAdapter a = new TreasuryAdapter(address(manager), address(registry), id2);
         a.setTokenAllowed(address(token), true);

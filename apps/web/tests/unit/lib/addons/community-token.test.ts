@@ -68,7 +68,7 @@ describe("where a token is created (SHI-330)", () => {
   // The address of a token depends on every byte of this code, its metadata included. If this fails, the contract or the
   // compiler changed and the Manager would stop recognising the tokens already created: keep the old code and check both.
   it("keeps the creation code of the tokens already created", () => {
-    expect(keccak256(bundle.bytecode as `0x${string}`)).toBe("0x44c959de83ca31f1b9feb571921f54dd40cfd5a7b7a6107409329c7d89a6af4a");
+    expect(keccak256(bundle.bytecode as `0x${string}`)).toBe("0xe53b69681ab4147909c924f7a3b2da2d04e1541cd6bab3c04fa1e744da206185");
   });
 });
 

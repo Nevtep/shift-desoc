@@ -76,7 +76,7 @@ const REQUIRED: Record<string, string[]> = {
   ],
   InvestorApproval: ["Approved", "ObjectionOpened", "Objected"],
   // A3: registry, projects, verifiers, credentials, engagements
-  CommunityRegistry: ["CommunityAdminGranted", "CommunityAdminRevoked", "CommunityStatusChanged"],
+  CommunityRegistry: ["CommunityStatusChanged"],
   ProjectFactory: ["ProjectCreated", "ProjectDetailsSet", "ProjectStatusChanged"],
   VerifierElection: ["VerifierAdded", "VerifierRemoved"],
   CredentialManager: ["CourseVerifierUpdated", "CredentialRejected", "CredentialWithdrawn"],

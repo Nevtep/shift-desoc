@@ -4,7 +4,6 @@ import type { CommunityModules } from "../../hooks/useCommunityModules";
 import { getContractAddress } from "../contracts";
 import {
   COMMERCE_DISPUTES_ABI,
-  COMMUNITY_REGISTRY_ABI,
   INVESTMENT_COHORT_MANAGER_ABI,
   MEMBERSHIP_TOKEN_ABI,
   SHIFT_ACCESS_MANAGER_ABI,
@@ -275,13 +274,6 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
     const info = await read<{ exists: boolean; verifier: Address }>(addresses.credentialManager, CREDENTIAL_MANAGER_ABI, "getCourse", [course]);
     memberCourse = { exists: Boolean(info.exists), verifierIsTimelock: lower(info.verifier) === lower(timelock) };
   }
-  const registryAdmin = (who: Address) =>
-    read<boolean>(addresses.communityRegistry, COMMUNITY_REGISTRY_ABI, "communityAdmins", [BigInt(ctx.communityId), who]);
-  const [timelockIsRegistryAdmin, walletIsRegistryAdmin, registryAdminCount] = await Promise.all([
-    registryAdmin(timelock).then(Boolean),
-    registryAdmin(ctx.wallet).then(Boolean),
-    read<bigint>(addresses.communityRegistry, COMMUNITY_REGISTRY_ABI, "communityAdminCount", [BigInt(ctx.communityId)]).then(BigInt),
-  ]);
 
   // The original creator (former admin): every grant it keeps (pending included) is read; unreadable access fails the read.
   let formerAdmin: Address | undefined;
@@ -331,9 +323,6 @@ export async function readHandoffState(publicClient: PublicClient, ctx: HandoffR
     governorTimelockRoles: { proposer, executor, canceller },
     walletTimelockAdmin,
     ...(memberCourse ? { memberCourse } : {}),
-    timelockIsRegistryAdmin,
-    walletIsRegistryAdmin,
-    registryAdminCount,
     timelockAdminExecutionDelay,
     ...(formerAdmin ? { formerAdmin } : {}),
     ...(formerAdminAccess ? { formerAdminAccess } : {}),
@@ -445,9 +434,6 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
       publicClient: deps.publicClient,
       connected: deps.wallet,
       write: async (action) => void hashes.push(await sendSimulatedCall(action as never, deps)),
-      deploy: async () => {
-        throw new Error("The Safe handoff never deploys contracts");
-      },
     },
     step.safe,
   );

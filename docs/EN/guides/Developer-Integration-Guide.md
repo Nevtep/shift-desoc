@@ -23,7 +23,7 @@ All community routes are scoped by `:communityId` (the on-chain community id).
 
 | Area | Routes |
 |---|---|
-| Communities | `GET /communities`, `GET /communities/:communityId`, `GET /communities/:communityId/admins` |
+| Communities | `GET /communities`, `GET /communities/:communityId`, `GET /communities/:communityId/roles` |
 | Governance | `GET /requests`, `GET /requests/:id`, `GET /drafts`, `GET /drafts/:id`, `GET /proposals`, `GET /proposals/:id`, `GET /communities/:communityId/delegations`, `GET /communities/:communityId/params/history` |
 | Membership and credentials | `GET /communities/:communityId/members`, `.../members/:account`, `.../invites`, `.../credentials`, `.../credential-applications`, `.../credential-courses`, `.../credentials/readiness` |
 | Roles and positions | `GET /communities/:communityId/roles`, `.../positions`, `.../position-types`, `.../position-applications`, `.../positions/readiness` |

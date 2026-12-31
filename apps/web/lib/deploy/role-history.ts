@@ -1,6 +1,6 @@
-import { isAddressEqual, type Abi, type Address, type Hash, type PublicClient } from "viem";
+import { getContractAddress, isAddressEqual, parseEventLogs, type Abi, type Address, type Hash, type PublicClient } from "viem";
 
-import { SHIFT_ACCESS_MANAGER_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
+import { BOOTSTRAP_COORDINATOR_ABI, SHIFT_ACCESS_MANAGER_ABI, SHIFT_TIMELOCK_ABI } from "./compiled-abis";
 import { eventsFailure, sourceOf, steadyClient, steadyRead } from "./steady-client";
 
 /** Blocks per query, from the limits that public nodes use. A refused size goes down to the next one. */
@@ -269,12 +269,23 @@ export async function readRoleGrants(
 
   const accounts = (role: bigint | string) => [...progress.grants.values()].filter((grant) => grant.role === String(role)).map(({ account }) => account);
 
+  /** Any contract can send the event, but only the one that created the AccessManager gives its address with a nonce. */
+  const createdBy = async (creator: Address) => {
+    const next = await steadyRead(client, (node) => node.getTransactionCount({ address: creator }), isBusy).catch(() => {
+      throw new Gap(NO_ANSWER);
+    });
+    for (let nonce = 1; nonce < next; nonce++) {
+      if (isAddressEqual(getContractAddress({ from: creator, nonce: BigInt(nonce) }), o.accessManager)) return true;
+    }
+    return false;
+  };
+
   /**
    * The constructors make the first grants: ADMIN_ROLE to the first admin, and the admin role of the timelock to itself.
    * Any later grant of the same roles proves nothing, so the one of the AccessManager must be in the transaction that
    * created it.
    */
-  const proveTheStart = async () => {
+  const proveTheStart = async (): Promise<void> => {
     if (progress.proved) return;
     const { firstAdmin } = progress;
     const timelockStarted = !o.timelock || accounts(TIMELOCK_ADMIN_ROLE).some((account) => isAddressEqual(account as Address, o.timelock!));
@@ -282,7 +293,13 @@ export async function readRoleGrants(
       const receipt = await steadyRead(client, (node) => node.getTransactionReceipt({ hash: firstAdmin.transactionHash }), isBusy).catch((error) => {
         throw new Gap(eventsFailure(error) === "refused" ? `the node does not have the ${CREATION_RECEIPT}` : `the node did not answer about the ${CREATION_RECEIPT}`);
       });
-      if (receipt.contractAddress && isAddressEqual(receipt.contractAddress, o.accessManager)) {
+      // Created by a wallet, or by the coordinator in a call of the wallet (SHI-443): it is the first admin and says so
+      const announced = parseEventLogs({ abi: BOOTSTRAP_COORDINATOR_ABI, eventName: "CommunityPrepared", logs: receipt.logs ?? [] }).some(
+        ({ address, args }) =>
+          isAddressEqual((args as unknown as { accessManager: Address }).accessManager, o.accessManager) &&
+          isAddressEqual(address, firstAdmin.args.account as Address),
+      );
+      if ((announced && (await createdBy(firstAdmin.args.account as Address))) || (receipt.contractAddress && isAddressEqual(receipt.contractAddress, o.accessManager))) {
         progress.proved = true;
         return;
       }

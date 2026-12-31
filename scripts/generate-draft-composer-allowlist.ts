@@ -228,17 +228,14 @@ function sortUnique(values: string[]): string[] {
 
 /**
  * Setters the Timelock may call on shared policy contracts even though the deploy wiring never assigns them
- * to ADMIN_ROLE (ParamController authorizes the community timelock through `onlyAuthorized`, SHI-102).
+ * to ADMIN_ROLE (both check that the caller holds ADMIN_ROLE in the AccessManager of the community, SHI-441).
  * Only validated group setters are listed; the raw key/value setters would bypass their invariants.
  */
 const SUPPLEMENTAL_TIMELOCK_SIGNATURES: Record<string, { contractName: string; signatures: string[] }> = {
-  // Post-creation registry changes: metadata/parent are timelock-only, status and community roles are
-  // community-admin calls that the timelock can make once it is an admin (SHI-215, SHI-212 fallback).
+  // Post-creation registry changes (SHI-215). Moderators are a role of the AccessManager.
   communityRegistry: {
     contractName: "CommunityRegistry",
     signatures: [
-      "grantCommunityRole(uint256,address,bytes32)",
-      "revokeCommunityRole(uint256,address,bytes32)",
       "setCommunityStatus(uint256,bool)",
       "updateCommunityMetadataURI(uint256,string)",
       "updateParentCommunity(uint256,uint256)"

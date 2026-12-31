@@ -2,10 +2,10 @@
 
 ## Purpose & Role
 
-`BootstrapCoordinator` is shared infrastructure that batches AccessManager selector-role wiring and role grants into a single transaction.
+`BootstrapCoordinator` is shared infrastructure that creates and configures a community with as few signatures as possible.
 
 It is intended for bootstrap/setup workflows where many `setTargetFunctionRole` and `grantRole` calls would otherwise require multiple wallet confirmations.
-It also provides an end-to-end runtime bootstrap path, a membership bootstrap and an initial-state bootstrap, so fresh community deploys do not require post-deploy reconciliation writes.
+It also creates the community's AccessManager and treasury Safe, installs the treasury guard, connects the modules and hands over the final authority (SHI-443), and provides an end-to-end runtime bootstrap path, a membership bootstrap and an initial-state bootstrap, so fresh community deploys do not require post-deploy reconciliation writes.
 
 ## Core Model
 
@@ -34,7 +34,6 @@ struct RuntimeBootstrapConfig {
   uint256 communityId;
   address valuableActionRegistry;
   address verifierPowerToken;
-  address founder;
   address valuableActionSBT;
   address revenueRouter;
   address treasuryAdapter;
@@ -67,7 +66,67 @@ struct InitializationConfig {
 }
 ```
 
+```solidity
+struct ConnectionsConfig {
+    address communityRegistry;
+    uint256 communityId;
+    address orderToken;
+    address treasuryGuard;        // zero with an EOA treasury
+    address investorApproval;
+    address juryRandomness;
+    address membershipInvites;
+    address workOffers;
+    address commerceArbitrator;   // a zero arbitrator is skipped
+    address investmentArbitrator;
+    address workOffersArbitrator;
+}
+```
+
+### SafeHandoffHelper
+
+The constructor of the coordinator deploys the `SafeHandoffHelper` of the network, and `handoffHelper()` returns its address. It is a separate contract with no storage and no permissions, shared by every community. The scripts and the wizard read its address from the coordinator: no variable holds it. A guard pins the helper that existed when its community was created, so a new coordinator changes nothing in the communities that already exist.
+
+## Signatures of the Deploy Wizard
+
+| Signature | Call | Admin-managed | Governance-managed |
+| --- | --- | --- | --- |
+| Create the AccessManager and the Safe | `prepareCommunity` | 1 | 1 |
+| Deploy the modules | one call per layer factory (each one is near the gas limit of a transaction) | 6 | 6 |
+| Register the community | `CommunityRegistry.bootstrapCommunity` | 1 | 1 |
+| Create and install the guard | `Safe.execTransaction` -> `installTreasuryGuard` | 1 | 1 |
+| Roles, members, initial state and connections | `multicall` | 1 | 1 |
+| Give the community to its governance | `finishGovernanceManaged` | 0 | 1 |
+| **Total** | | **10** | **11** |
+
+The number does not depend on the founders, the initial members or the arbitrators. With an EOA treasury there is no guard signature: 9 and 10.
+
 ## API
+
+### `multicall(bytes[] data)`
+
+Runs several of the calls below in one transaction. Each one keeps the caller of the transaction, so each one checks the same permissions as on its own. If one fails, nothing is written.
+
+### `prepareCommunity(bytes accessManagerCreationCode, address safeProxyFactory, address safeSingleton, bytes safeSetup, uint256 safeSaltNonce)`
+
+Creates the community's AccessManager, with the caller and the coordinator as admins, and its treasury Safe. `safeSetup` names the owners of the Safe; the coordinator is none of them. A zero `safeProxyFactory` skips the Safe. Emits `CommunityPrepared(operator, accessManager, treasurySafe)`.
+
+### `installTreasuryGuard(bytes guardInitCode, address newOwner)`
+
+Only works as a `delegatecall` from a Safe, signed by its owners. It deploys the TreasuryPolicyGuard, installs it as module guard and as transaction guard, and, when `newOwner` is not zero, leaves that address as the only owner. In a governance-managed community `newOwner` is the Timelock. It rejects the guard of another Safe.
+
+### `connectModules(address accessManager, ConnectionsConfig cfg)`
+
+Writes every address that a module keeps of another one: treasury guard and Timelock, allowed treasury calls, sales token, housing, stock provider, dispute receiver, investor approval, revenue router, cohort manager, jury randomness, arbitrators, and the `membershipInvites` and `workOffers` extension modules. It reads the other modules from the CommunityRegistry. Idempotent. Emits `ModulesConnected(operator, communityId)`.
+
+### `finishAdminManaged(address accessManager, address timelock)`
+
+Leaves the caller as the admin: it also approves credentials and administers the Timelock, which gets its powers in a later handoff. The coordinator loses `ADMIN_ROLE`. Emits `AuthorityFinalized(accessManager, caller)`.
+
+### `finishGovernanceManaged(address accessManager, address timelock, address governor)`
+
+Gives the Governor the proposer, executor and canceller roles of the Timelock, leaves the Timelock as the only `ADMIN_ROLE` holder, and takes that role from the caller and the coordinator. **It cannot be undone.** Emits `AuthorityFinalized(accessManager, timelock)`.
+
+Both need a Timelock deployed with the community's AccessManager as its admin.
 
 ### `configureAccessManager(address accessManager, TargetRoleConfig[] selectorConfigs, RoleGrant[] roleGrants)`
 
@@ -77,7 +136,7 @@ Flow:
 
 1. Validates non-zero AccessManager.
 2. Reads `ADMIN_ROLE` from the target AccessManager.
-3. Verifies caller currently has `ADMIN_ROLE`.
+3. Verifies caller currently has `ADMIN_ROLE` without an execution delay (the coordinator would skip it).
 4. Verifies coordinator contract currently has `ADMIN_ROLE`.
 5. Applies all selector mappings via `setTargetFunctionRole`.
 6. Applies grants only when `hasRole` returns false.
@@ -90,7 +149,7 @@ Performs a full bootstrap in one coordinator call:
 
 1. Applies all access selector-role assignments and role grants.
 2. Initializes verifier power token community metadata (if not initialized).
-3. Links ValuableActionRegistry runtime references (`valuableActionSBT`, founder allowlist).
+3. Links ValuableActionRegistry runtime references (`valuableActionSBT`).
 4. Sets RevenueRouter treasury and supported tokens.
 5. Sets TreasuryAdapter token allowlist and cap bps. The `treasuryVault` is the community treasury Safe address.
 6. Activates the community in StoreCatalog, so its offers can sell.
@@ -120,14 +179,17 @@ For each restricted call the coordinator temporarily borrows the role the select
 
 ## Security Notes
 
+- The caller chooses the AccessManager, so every module the coordinator writes to must answer that same address in `authority()`; otherwise the call reverts with `InvalidInput("Module of another AccessManager")`. Without this check, a stranger with a fake AccessManager could write to the modules of any community where the coordinator is still admin (SHI-441).
 - The contract does not introduce a new authority domain: it only executes when the caller is already AccessManager admin.
 - The coordinator must also hold AccessManager admin to execute writes; this is an explicit deployment/wiring decision.
 - If coordinator admin membership is revoked, batching is naturally disabled.
 - Input validation rejects zero addresses and empty selector lists.
+- `connectModules` only accepts the community whose registered AccessManager is the one of the call (SHI-443).
+- The SafeHandoffHelper acts only on the Safe that delegates to it, with the signatures that Safe requires. A direct call reverts with `NotInSafeContext`. Once the guard is installed, the only accepted target is the Timelock recorded in the registry (`HandoffInvalid` otherwise).
 
 ## Integration Points
 
-- Intended consumer: deploy wizard `CONFIGURE_ACCESS_PERMISSIONS` step.
+- Intended consumer: the deploy wizard, in `PROVISION_TREASURY_SAFE`, `CONFIGURE_ACCESS_PERMISSIONS` and `FINALIZE_AUTHORITY_MODE`.
 - Wizard uses strict coordinator mode:
   - Coordinator address must exist,
   - Coordinator must have bytecode,

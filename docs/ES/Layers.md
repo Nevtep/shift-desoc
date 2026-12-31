@@ -40,9 +40,11 @@ Titulares esperados de ADMIN_ROLE tras `FINALIZE_AUTHORITY_MODE` (verificados po
 
 La semántica de los pasos es estricta en staging:
 - `DEPLOY_STACK` despliega solo el bytecode por comunidad (gobernanza, verificación, economía, comercio, coordinación) mediante factories de capa compartidas.
-- `PROVISION_TREASURY_SAFE` crea el Safe de tesorería de la comunidad antes de desplegar el stack (una tesorería EOA requiere la bandera explícita de tesorería EOA).
-- `CONFIGURE_ACCESS_PERMISSIONS` llama a `CommunityRegistry.bootstrapCommunity` (registra la comunidad, inicializa la política de ParamController y conecta las direcciones de módulos en una sola transacción) y luego a `BootstrapCoordinator.bootstrapAccessAndRuntime` (roles de acceso e inicialización de runtime en una transacción del coordinador).
-- `FINALIZE_AUTHORITY_MODE` realiza el traspaso al Timelock (`Governance-managed`) o deja al deployer como administrador activo (`Admin-managed`).
+- `PROVISION_TREASURY_SAFE` crea el AccessManager y el Safe de tesorería de la comunidad en una sola transacción, antes de desplegar el stack (una tesorería EOA requiere la bandera explícita de tesorería EOA).
+- `CONFIGURE_ACCESS_PERMISSIONS` llama a `CommunityRegistry.bootstrapCommunity` (registra la comunidad, inicializa la política de ParamController y conecta las direcciones de módulos en una sola transacción), luego instala el guard de la tesorería con una firma del Safe y después envía un solo `BootstrapCoordinator.multicall` con los roles de acceso, el runtime, los miembros, el estado inicial y las conexiones entre módulos. En modo `Admin-managed`, esa misma transacción también cierra la autoridad.
+- `FINALIZE_AUTHORITY_MODE` realiza el traspaso al Timelock con una transacción (`Governance-managed`) o solo comprueba que el deployer sea el administrador activo (`Admin-managed`).
+
+En total, 10 firmas en modo `Admin-managed` y 11 en modo `Governance-managed`; ver [BootstrapCoordinator](contracts/BootstrapCoordinator.md).
 
 ---
 
@@ -68,7 +70,7 @@ Registro central que gestiona el ciclo de vida, metadatos y conexión de módulo
 - `registerCommunity(...)` / `bootstrapCommunity(...)` → communityId
 - `updateCommunityMetadataURI(communityId, newMetadataURI)`
 - `setModuleAddress(communityId, moduleKey, address)` / `setModuleAddresses(communityId, ModuleAddresses)` — Configurar conexión de módulos (el registro no tiene un `execute` genérico ni `setModules`)
-- `grantCommunityRole(communityId, user, role)` / `revokeCommunityRole(...)` — Asignar roles comunitarios
+- `hasCommunityRole(communityId, roleId, account)` → si la cuenta tiene el rol en el AccessManager de la comunidad
 - `getCommunityModules(communityId)` → el inventario completo de módulos de la comunidad
 
 **Estado**:

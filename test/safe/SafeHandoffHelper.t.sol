@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Vm} from "forge-std/Vm.sol";
 import {GuardBase, GToken} from "./GuardBase.sol";
 import {TreasuryPolicyGuard} from "contracts/modules/TreasuryPolicyGuard.sol";
-import {SafeHandoffHelper} from "contracts/modules/SafeHandoffHelper.sol";
+import {SafeHandoffHelper} from "contracts/core/SafeHandoffHelper.sol";
 import {ISafe, SafeSlots} from "contracts/interfaces/ISafe.sol";
 import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
 

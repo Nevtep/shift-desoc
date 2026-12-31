@@ -125,10 +125,6 @@ export function verificationExpectations(
   };
 }
 
-export function countFounderAdmissions(config: Partial<CommunityDeploymentConfig> | undefined, deployer?: Address): number {
-  return config ? founderAdmissionAddresses(config, deployer).length : 0;
-}
-
 export function parseInitialVerifiers(csv: string | undefined): { addresses: Address[]; errors: string[] } {
   const addresses: Address[] = [];
   const errors: string[] = [];

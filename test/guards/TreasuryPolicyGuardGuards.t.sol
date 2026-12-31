@@ -5,7 +5,7 @@ import {GuardBase, GToken} from "test/safe/GuardBase.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {TreasuryAdapter} from "contracts/modules/TreasuryAdapter.sol";
 import {TreasuryPolicyGuard} from "contracts/modules/TreasuryPolicyGuard.sol";
-import {SafeHandoffHelper} from "contracts/modules/SafeHandoffHelper.sol";
+import {SafeHandoffHelper} from "contracts/core/SafeHandoffHelper.sol";
 import {ISafe} from "contracts/interfaces/ISafe.sol";
 import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
 import {Errors} from "contracts/libs/Errors.sol";

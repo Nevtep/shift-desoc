@@ -46,7 +46,7 @@ El ValuableActionRegistry sigue estos principios clave:
 
 1. **Definición democrática**: Las comunidades deciden qué trabajo es valioso mediante la gobernanza
 2. **Integración de recompensas**: Cada Valuable Action define la recompensa de MembershipToken y los parámetros de verificación
-3. **Ruta de arranque**: La ruta de autoridad (lista blanca de fundadores más BootstrapCoordinator) permite a una comunidad nueva sembrar sus primeras acciones sin esperar una votación de gobernanza
+3. **Ruta de arranque**: La ruta de autoridad (`ADMIN_ROLE` o BootstrapCoordinator) permite a una comunidad nueva sembrar sus primeras acciones sin esperar una votación de gobernanza
 4. **Estándares de evidencia**: Las especificaciones basadas en IPFS aseguran requisitos de trabajo transparentes
 
 ## ⚙️ Funciones clave
@@ -92,7 +92,7 @@ Ruta **restringida** para la autoridad de la comunidad (admin en modo administra
 
 **Seguridad**:
 
-- Restringido mediante el AccessManager (`ADMIN`, es decir, gobernanza); el indicador `isModerator` del registro se registra pero no se usa como verificación de autorización
+- Restringido mediante el AccessManager (`ADMIN`, es decir, gobernanza)
 - Valida todos los parámetros antes de aplicar los cambios
 - Solo se pueden actualizar acciones activas
 - `jurorsMin`, `panelSize` y `verifyWindow` se aplican al trabajo y a las apelaciones enviados después de la actualización. Un jurado que ya se pidió conserva su tamaño, su quórum y su tiempo para votar
@@ -148,7 +148,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Control de acceso
 
-- **AccessManager (`ADMIN`, gobernanza)**: `update`, `deactivate`, `activateFromGovernance`, `rejectPendingValuableAction`, `proposeValuableActionByAuthority`, `addFounder`, `setValuableActionSBT`, `setIssuancePaused`, `setIssuanceModule`, interruptores de restricción de la comunidad. `setModerator` es un selector restringido aparte (`VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE`).
+- **AccessManager (`ADMIN`, gobernanza)**: `update`, `deactivate`, `activateFromGovernance`, `rejectPendingValuableAction`, `proposeValuableActionByAuthority`, `setValuableActionSBT`, `setIssuancePaused`, `setIssuanceModule`, interruptores de restricción de la comunidad.
 - **Rol emisor (`VALUABLE_ACTION_REGISTRY_ISSUER_ROLE`)**: `issueEngagement`, `issueVerifiedEngagement`, `issuePosition`, `issueInvestment`, `closePositionToken`, `issueRoleFromPosition`; en poder de los módulos emisores (Engagements, CredentialManager, PositionManager, módulos de inversión).
 - **Miembros**: `proposeValuableAction`; el proponente, o cualquiera tras el vencimiento, para `cancelPendingValuableAction`.
 - **Público**: acceso de solo lectura a todas las configuraciones de Valuable Action
@@ -159,8 +159,7 @@ function _validateValuableAction(Types.ValuableAction calldata params) internal 
 
 ### Ruta de arranque
 
-- **Lista blanca de fundadores**: `addFounder` registra a los fundadores; BootstrapCoordinator verifica `founderWhitelist(founder)` antes del arranque. El registro en sí no condiciona nada a la lista blanca.
-- **Alcance por comunidad**: un registro por comunidad; la lista de fundadores es la de esa comunidad.
+- **Alcance por comunidad**: un registro por comunidad.
 
 ## 📊 Modelo económico
 
@@ -214,13 +213,7 @@ Cada Valuable Action referencia un documento IPFS que describe:
 
 ### Sistema de arranque
 
-La lista blanca de fundadores respalda el lanzamiento de la comunidad:
-
-```solidity
-function addFounder(address founder) external restricted;
-function founderWhitelist(address founder) external view returns (bool);
-function getCommunityFounders() external view returns (address[] memory);
-```
+El registro no guarda ninguna lista de fundadores. Una comunidad nueva carga sus primeras acciones por medio de quien tiene `ADMIN_ROLE` en su AccessManager, o con `BootstrapCoordinator.bootstrapInitialization` durante el despliegue. Un fundador es una cuenta normal con tokens de membresía, la credencial de miembro y los roles que se le otorgaron.
 
 ### Integración con la gobernanza
 
@@ -238,7 +231,6 @@ mapping(address => uint256) public pendingCountByProposer; // acotado por VALUAB
 Getters esenciales para la integración con el frontend:
 
 - `getActiveValuableActions()` - Todas las Valuable Actions actualmente activas
-- `getCommunityFounders()` - Lista de fundadores de esta comunidad
 - `isValuableActionActive(uint256 id)` - Verificación rápida de estado
 
 ## 🎛️ Ejemplos de configuración
@@ -270,9 +262,6 @@ function getValuableAction(uint256 id) external view returns (Types.ValuableActi
 
 // Listar todas las Valuable Actions activas para la interfaz de selección
 function getActiveValuableActions() external view returns (uint256[] memory)
-
-// Gestión de fundadores de la comunidad
-function getCommunityFounders() external view returns (address[] memory)
 ```
 
 ### Seguimiento de eventos
@@ -284,7 +273,6 @@ event ValuableActionUpdated(uint256 indexed id, Types.ValuableAction valuableAct
 event ValuableActionDeactivated(uint256 indexed id, address indexed deactivator);
 event ValuableActionPendingCancelled(uint256 indexed id, address indexed caller);
 event ValuableActionPendingRejected(uint256 indexed id, address indexed caller);
-event ModeratorUpdated(address indexed account, bool isModerator, address indexed updater);
 ```
 
 ## 💡 Ejemplos de uso

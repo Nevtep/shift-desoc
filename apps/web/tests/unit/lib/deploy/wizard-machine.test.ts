@@ -30,11 +30,11 @@ describe("wizard-machine", () => {
       steps.find((s) => s.key === "FINALIZE_AUTHORITY_MODE")!;
     const governance = find(createInitialSteps("governance_managed"));
     const admin = find(createInitialSteps("admin_managed"));
-    expect(governance.expectedTxCount).toBe(9);
+    expect(governance.expectedTxCount).toBe(1);
     expect(governance.name).toBe("Handoff Admin To Timelock");
-    expect(admin.expectedTxCount).toBe(2);
+    expect(admin.expectedTxCount).toBe(0);
     expect(admin.name).toBe("Keep Admin-Managed Authority");
-    expect(find(createInitialSteps()).expectedTxCount).toBe(9);
+    expect(find(createInitialSteps()).expectedTxCount).toBe(1);
   });
 
   it("re-applies the mode to existing steps without touching progress", () => {
@@ -42,7 +42,7 @@ describe("wizard-machine", () => {
     steps = transitionStep(steps, "PRECHECKS", "succeeded");
     const next = applyAuthorityModeToSteps(steps, "admin_managed");
     expect(next.find((s) => s.key === "PRECHECKS")?.status).toBe("succeeded");
-    expect(next.find((s) => s.key === "FINALIZE_AUTHORITY_MODE")?.expectedTxCount).toBe(2);
+    expect(next.find((s) => s.key === "FINALIZE_AUTHORITY_MODE")?.expectedTxCount).toBe(0);
   });
 
   it("tracks tx confirmations per step", () => {
@@ -77,134 +77,29 @@ describe("planned transactions for steps 3 and 4", () => {
   const sig = (key: Parameters<typeof getPlannedTransactions>[0], mode?: Parameters<typeof getPlannedTransactions>[1]) =>
     getPlannedTransactions(key, mode).map((tx) => `${tx.contract}.${tx.functionName}`);
 
-  it("SHI-245: step 3 deploys and installs the treasury guard right after the registry bootstrap, then wires policy readers last", () => {
+  it("SHI-443: plans the calls of each step", () => {
+    expect(sig("PROVISION_TREASURY_SAFE")).toEqual(["BootstrapCoordinator.prepareCommunity"]);
     expect(sig("CONFIGURE_ACCESS_PERMISSIONS")).toEqual([
       "CommunityRegistry.bootstrapCommunity",
-      "TreasuryPolicyGuard.constructor",
-      "Safe.setModuleGuard",
-      "Safe.setGuard",
-      "TreasuryAdapter.setGuard",
-      "TreasuryPolicyGuard.bindTimelock",
-      "BootstrapCoordinator.bootstrapAccessAndRuntime",
-      "BootstrapCoordinator.bootstrapMembership",
-      "CommunityRegistry.setExtensionModule",
-      "CohortRegistry.setParamController",
-      "HousingManager.setParamController",
-      "HousingManager.setCommunityTreasury",
-      "RevenueRouter.setSupportedToken",
-      "TreasuryAdapter.setCallAllowed",
-      "StoreCatalog.setStockProvider",
-      "CommerceDisputes.setDisputeReceiver",
-      "CohortRegistry.setInvestorApproval",
-      "CohortRegistry.setRevenueRouter",
-      "CohortRegistry.setCohortManager",
-      "Marketplace.setInvestorApproval",
-      "Engagements.setJuryRandomness",
-      "CommunityRegistry.setExtensionModule",
-      "TreasuryAdapter.setCallAllowed"
-    ]);
-  });
-
-  it("SHI-303: the explicit EOA treasury flow plans no Safe or guard transaction", () => {
-    const legacy = getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { eoaTreasury: true }).map(
-      (tx) => `${tx.contract}.${tx.functionName}`,
-    );
-    expect(legacy).toEqual([
-      "CommunityRegistry.bootstrapCommunity",
-      "BootstrapCoordinator.bootstrapAccessAndRuntime",
-      "BootstrapCoordinator.bootstrapMembership",
-      "CommunityRegistry.setExtensionModule",
-      "CohortRegistry.setParamController",
-      "HousingManager.setParamController",
-      "HousingManager.setCommunityTreasury",
-      "RevenueRouter.setSupportedToken",
-      "TreasuryAdapter.setCallAllowed",
-      "StoreCatalog.setStockProvider",
-      "CommerceDisputes.setDisputeReceiver",
-      "CohortRegistry.setInvestorApproval",
-      "CohortRegistry.setRevenueRouter",
-      "CohortRegistry.setCohortManager",
-      "Marketplace.setInvestorApproval",
-      "Engagements.setJuryRandomness",
-      "CommunityRegistry.setExtensionModule",
-      "TreasuryAdapter.setCallAllowed"
-    ]);
-    expect(getPlannedTransactions("PROVISION_TREASURY_SAFE", undefined, { eoaTreasury: true })).toEqual([]);
-    expect(getPlannedTransactions("PROVISION_TREASURY_SAFE").map((tx) => tx.functionName)).toEqual(["createProxyWithNonce"]);
-  });
-
-  it("SHI-333: plans the investment arbitrator right after the investor wiring, only when one is configured", () => {
-    const plan = (investmentArbitrator?: boolean) =>
-      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { eoaTreasury: true, investmentArbitrator }).map(
-        (tx) => `${tx.contract}.${tx.functionName}`,
-      );
-    expect(plan(true).at(plan(true).indexOf("Marketplace.setInvestorApproval") + 1)).toBe("InvestmentCohortManager.setArbitrator");
-    expect(plan(true)).toHaveLength(plan(false).length + 1);
-    expect(plan(false)).not.toContain("InvestmentCohortManager.setArbitrator");
-  });
-
-  it("SHI-348: plans the jury randomness provider once, before the work offers", () => {
-    const plan = getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { eoaTreasury: true }).map((tx) => tx.id);
-    expect(plan.filter((id) => id === "setJuryRandomness")).toHaveLength(1);
-    expect(plan.indexOf("setJuryRandomness")).toBe(plan.indexOf("registerWorkOffers") - 1);
-  });
-
-  it("SHI-337: plans the work offers arbitrator last, only when one is configured", () => {
-    const plan = (workOffersArbitrator?: boolean) =>
-      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { eoaTreasury: true, workOffersArbitrator }).map(
-        (tx) => `${tx.contract}.${tx.functionName}`,
-      );
-    expect(plan(true).slice(-3)).toEqual([
-      "CommunityRegistry.setExtensionModule",
-      "TreasuryAdapter.setCallAllowed",
-      "WorkOffers.setArbitrator"
-    ]);
-    expect(plan(false)).not.toContain("WorkOffers.setArbitrator");
-  });
-
-  it("SHI-236: plans one extra bootstrapMembership per additional founder, right after the first", () => {
-    expect(
-      getPlannedTransactions("CONFIGURE_ACCESS_PERMISSIONS", undefined, { founderAdmissions: 2, eoaTreasury: true }).map((tx) => tx.functionName)
-    ).toEqual([
-      "bootstrapCommunity",
-      "bootstrapAccessAndRuntime",
-      "bootstrapMembership",
-      "bootstrapMembership",
-      "bootstrapMembership",
-      "setExtensionModule",
-      "setParamController",
-      "setParamController",
-      "setCommunityTreasury",
-      "setSupportedToken",
-      "setCallAllowed",
-      "setStockProvider",
-      "setDisputeReceiver",
-      "setInvestorApproval",
-      "setRevenueRouter",
-      "setCohortManager",
-      "setInvestorApproval",
-      "setJuryRandomness",
-      "setExtensionModule",
-      "setCallAllowed"
-    ]);
-  });
-
-  it("lists the Governor timelock roles, the timelock admin renounce, then grant, coordinator revoke and deployer revoke for governance-managed step 4", () => {
-    expect(sig("FINALIZE_AUTHORITY_MODE", "governance_managed")).toEqual([
-      "TimelockController.grantRole",
-      "TimelockController.grantRole",
-      "TimelockController.grantRole",
-      "TimelockController.renounceRole",
       "Safe.execTransaction",
-      "CommunityRegistry.transferCommunityAdmin",
-      "AccessManager.grantRole",
-      "AccessManager.revokeRole",
-      "AccessManager.revokeRole"
+      "BootstrapCoordinator.multicall",
     ]);
+    expect(sig("FINALIZE_AUTHORITY_MODE", "governance_managed")).toEqual(["BootstrapCoordinator.finishGovernanceManaged"]);
+    expect(sig("FINALIZE_AUTHORITY_MODE", "admin_managed")).toEqual([]);
   });
 
-  it("lists the coordinator revoke and the approver grant for admin-managed step 4", () => {
-    expect(sig("FINALIZE_AUTHORITY_MODE", "admin_managed")).toEqual(["AccessManager.revokeRole", "AccessManager.grantRole"]);
+  it("SHI-443: a community takes 10 signatures, 11 when governance manages it", () => {
+    const signatures = (mode: "admin_managed" | "governance_managed") =>
+      createInitialSteps(mode).reduce((total, step) => total + step.expectedTxCount, 0);
+    expect(signatures("admin_managed")).toBe(10);
+    expect(signatures("governance_managed")).toBe(11);
+  });
+
+  it("SHI-303: the explicit EOA treasury flow plans no guard transaction", () => {
+    const ids = (step: "PROVISION_TREASURY_SAFE" | "CONFIGURE_ACCESS_PERMISSIONS") =>
+      getPlannedTransactions(step, undefined, { eoaTreasury: true }).map((tx) => tx.id);
+    expect(ids("PROVISION_TREASURY_SAFE")).toEqual(["prepareCommunity"]);
+    expect(ids("CONFIGURE_ACCESS_PERMISSIONS")).toEqual(["bootstrapCommunity", "setUpCommunity"]);
   });
 
   it("keeps expectedTxCount equal to the planned list length and never plans other steps", () => {
@@ -222,16 +117,5 @@ describe("planned transactions for steps 3 and 4", () => {
         }
       }
     }
-  });
-});
-
-describe("admin-managed finalization plan (SHI-327)", () => {
-  it("keeps the credential approver role on the admin wallet after revoking the coordinator", () => {
-    expect(
-      getPlannedTransactions("FINALIZE_AUTHORITY_MODE", "admin_managed").map((tx) => tx.functionName)
-    ).toEqual(["revokeRole", "grantRole"]);
-    expect(
-      getPlannedTransactions("FINALIZE_AUTHORITY_MODE", "governance_managed").map((tx) => tx.id)
-    ).not.toContain("keepCredentialApprover");
   });
 });

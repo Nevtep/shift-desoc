@@ -504,10 +504,10 @@ La ejecución se considera exitosa solo después de que se confirma el modo de a
 
 Semántica de cada paso:
 1. `PRECHECKS`: validar signer/red/infraestructura compartida/fondos.
-2. `PROVISION_TREASURY_SAFE`: crear el Safe de tesorería de la comunidad. No hay lanzamiento sin el Safe: la tesorería siempre es un Safe, y el wizard lo exige.
-3. `DEPLOY_STACK`: desplegar el bytecode de los contratos a través de las factories de las capas Governance/Verification/Economic/Commerce/Coordination.
-4. `CONFIGURE_ACCESS_PERMISSIONS`: ejecutar el registro + ParamController + cableado de módulos + asignaciones de roles, e instalar la guarda de tesorería en el Safe.
-5. `FINALIZE_AUTHORITY_MODE`: transferir los derechos de admin a la gobernanza Timelock (`Governance-managed`, que además entrega el Safe al Timelock) o dejar al deployer como admin activo para staging (`Admin-managed`).
+2. `PROVISION_TREASURY_SAFE`: crear el AccessManager y el Safe de tesorería de la comunidad en una transacción. No hay lanzamiento sin el Safe: la tesorería siempre es un Safe, y el wizard lo exige.
+3. `DEPLOY_STACK`: seis transacciones que despliegan el bytecode de los contratos a través de las factories de las capas Governance/Verification/Economic/Commerce/Coordination.
+4. `CONFIGURE_ACCESS_PERMISSIONS`: tres transacciones: registrar la comunidad con sus valores de ParamController; instalar la guarda de tesorería en el Safe; y configurar roles, fundadores, miembros iniciales y conexiones entre módulos.
+5. `FINALIZE_AUTHORITY_MODE`: transferir los derechos de admin a la gobernanza Timelock en una transacción (`Governance-managed`; el Safe ya es del Timelock desde que se instaló su guard) o confirmar que la configuración dejó al deployer como admin activo para staging (`Admin-managed`, sin transacción).
 6. `VERIFY_DEPLOYMENT`: verificaciones de paridad contra el estado de despliegue por etapas esperado para el modo de autoridad seleccionado; una verificación que no puede leerse falla de forma cerrada.
 
 **Distribución de Tokens a Fundadores**: Para habilitar la toma inicial de decisiones, el proceso de despliegue acuña MembershipTokens a los miembros fundadores en un solo `batchMint` (ver la [guía de fundadores del Deploy Wizard](./guides/Deploy-Wizard-Founders.md)); los fundadores se autodelegan en su primera recepción. Esto les da el poder de voto para iniciar las operaciones de gobernanza, elegir a los verificadores iniciales y definir las primeras ValuableActions de la comunidad. Con el tiempo, a medida que más miembros contribuyen con trabajo verificado, el poder de gobernanza se distribuye naturalmente de forma más amplia.
@@ -531,7 +531,7 @@ sequenceDiagram
     DS->>DS: aprovisionar el Safe de tesorería, desplegar todos los contratos
     DS->>CR: registerCommunity(...) / bootstrapCommunity(...)
     DS->>CR: setModuleAddresses(communityId, modules)
-    DS->>PC: initializeDefaultParameters(communityId, deployerAdmin)
+    DS->>PC: initializeDefaultParameters(communityId)
     DS->>MT: batchMint(founders[], amounts[], reason)
     DS->>DS: escribir deployments/{network}.json
 

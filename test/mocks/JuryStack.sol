@@ -31,10 +31,10 @@ abstract contract JuryStack is JuryDraws {
     function _deployBase() internal {
         am = new AccessManager(address(this));
         registry = new MockCommunityRegistry();
-        registry.setTimelock(COMMUNITY_ID, address(this));
+        registry.setAdmin(COMMUNITY_ID, address(this), true);
         params = new ParamController(address(this));
         params.setCommunityRegistry(address(registry));
-        actions = new ValuableActionRegistry(address(am), address(registry), address(this), COMMUNITY_ID);
+        actions = new ValuableActionRegistry(address(am), address(registry), COMMUNITY_ID);
         ICommunityRegistry.ModuleAddresses memory m;
         m.timelock = address(this);
         m.governor = address(this);

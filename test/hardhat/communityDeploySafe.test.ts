@@ -68,6 +68,10 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
     expect(await safe.getOwners()).to.deep.equal([deployer]);
     expect(Number(await safe.getThreshold())).to.equal(1);
     expect(ethers.getAddress("0x" + (await safe.getStorageAt(GUARD_SLOT, 1)).slice(-40))).to.equal(addresses.treasuryGuard);
+    // SHI-443: every guard pins the helper of the shared infra, the community does not deploy one
+    const coordinator = await ethers.getContractAt("BootstrapCoordinator", addresses.bootstrapCoordinator);
+    expect(addresses.safeHandoffHelper).to.equal(await coordinator.handoffHelper());
+    expect(await (await ethers.getContractAt("TreasuryPolicyGuard", addresses.treasuryGuard!)).handoffHelper()).to.equal(addresses.safeHandoffHelper);
 
     const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
     expect((await registry.getCommunityModules(communityId)).treasuryVault).to.equal(addresses.treasurySafe);
@@ -206,10 +210,8 @@ describe("Community deploy with the treasury Safe (SHI-245)", function () {
     const leaveSafeBehind = async (x: Awaited<ReturnType<typeof ready>>) => {
       const manager: any = await ethers.getContractAt("ShiftAccessManager", x.addresses.accessManager);
       const timelock: any = await ethers.getContractAt("ShiftTimelockController", x.addresses.timelock);
-      const registry: any = await ethers.getContractAt("CommunityRegistry", x.addresses.communityRegistry);
       const credentials: any = await ethers.getContractAt("CredentialManager", x.addresses.credentialManager);
       await (await credentials.setCourseVerifier(await credentials.MEMBER_COURSE(), x.addresses.timelock)).wait();
-      await (await registry.transferCommunityAdmin(x.communityId, x.addresses.timelock)).wait();
       await (await manager.grantRole(0n, x.addresses.timelock, 0)).wait();
       await (await manager.revokeRole(16n, x.deployer)).wait();
       await (await timelock.renounceRole(ethers.ZeroHash, x.deployer)).wait();

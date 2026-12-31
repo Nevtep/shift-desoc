@@ -169,9 +169,9 @@ modifier onlyAuthorOrContributor(uint256 draftId) {
 - **Review Restrictions**: Contributors cannot review their own drafts
 - **Status Gates**: Operations restricted by current workflow stage
 
-**Timelock governance control**:
+**AccessManager control**:
 
-- **Outcome updates**: `updateProposalOutcome()` allows the author, contributors, or the community timelock fetched from `CommunityRegistry`; reverts if the timelock is unset or caller is unauthorized.
+- **Outcome updates**: `updateProposalOutcome()` allows the author, contributors, or a caller that the AccessManager of the community allows.
 - **Admin mutators**: `updateGovernor()` and `updateConfiguration()` are `restricted` through the community AccessManager (there is no contract-level `timelock` address). The deploy flow does not wire DraftsManager selectors to a dedicated role (`unwired` in `access-matrix.json`), so they fall back to the AccessManager `ADMIN_ROLE`: the deployer during Admin-managed bootstrap, the community timelock once governance-managed.
 
 ### Consensus Validation

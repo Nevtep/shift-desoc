@@ -205,8 +205,6 @@ describe("factory-step-executor strict staging guards", () => {
             return "0x1000000000000000000000000000000000000013";
           case "isIssuanceModule":
             return true;
-          case "founderWhitelist":
-            return true;
           case "communityTreasuries":
             return "0x1111111111111111111111111111111111111111";
           case "supportedTokens":
@@ -282,73 +280,5 @@ describe("factory-step-executor strict staging guards", () => {
 
     expect(result.txHashes ?? []).toHaveLength(0);
     expect(writeContractAsync).not.toHaveBeenCalled();
-  });
-
-  it("revokes bootstrap coordinator admin during FINALIZE_AUTHORITY_MODE when configured", async () => {
-    process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR = "0x2000000000000000000000000000000000000002";
-
-
-    /** Was this call sent for this account? */
-    const sent = (name: string, account: string) =>
-      writeContractAsync.mock.calls.some(([call]: any[]) => call.functionName === name && String(call.args[1]).toLowerCase() === account);
-    const publicClient = {
-      getContractEvents: vi.fn().mockResolvedValue(grantLogs(["0x9900000000000000000000000000000000000099"], "0x1000000000000000000000000000000000000005")),
-      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: "0x1000000000000000000000000000000000000003" }),
-      getTransactionCount: vi.fn().mockResolvedValue(5n),
-      readContract: vi.fn(async ({ address, functionName, args }: { address?: string; functionName: string; args?: unknown[] }) => {
-        const bound = boundTo(77n)(functionName);
-        if (bound !== undefined) return bound;
-        const wired = wiringReads(functionName, args);
-        if (wired !== undefined) return wired;
-        // SHI-179: the Governor already holds the timelock roles and the deployer holds no timelock admin.
-        if (address?.toLowerCase() === "0x1000000000000000000000000000000000000005") {
-          if (functionName === "hasRole") return args?.[0] !== "DEFAULT_ADMIN_ROLE" && args?.[1] === makeSession().deploymentAddresses.governor;
-          return functionName; // the id of each role
-        }
-        if (functionName === "ADMIN_ROLE") return 0n;
-        if (functionName === "hasRole") {
-          const account = String(args?.[1] ?? "").toLowerCase();
-          if (account === "0x1000000000000000000000000000000000000005") {
-            return [args?.[0] !== 0n || sent("grantRole", account), 0]; // false before grant, true after
-          }
-          if (account === "0xabc1230000000000000000000000000000000000") {
-            return [!sent("revokeRole", account), 0]; // true before revoke, false after
-          }
-          if (account === "0x2000000000000000000000000000000000000002") {
-            return [!sent("revokeRole", account), 0]; // true before revoke, false after
-          }
-          return [false, 0];
-        }
-        if (functionName === "extensionModules") return "0x1000000000000000000000000000000000000038";
-        if (functionName === "tokenAllowed") return false;
-        return true;
-      }),
-      getBytecode: vi.fn().mockResolvedValue("0x1234"),
-      simulateContract: vi.fn().mockResolvedValue({}),
-      estimateContractGas: vi.fn().mockResolvedValue(21000n),
-      waitForTransactionReceipt: vi.fn().mockResolvedValue({ status: "success" })
-    } as any;
-
-    const writeContractAsync = vi.fn()
-      .mockResolvedValueOnce("0xaaa") // grant timelock admin
-      .mockResolvedValueOnce("0xbbb") // revoke deployer
-      .mockResolvedValueOnce("0xccc"); // revoke coordinator
-
-    const executor = createFactoryDeployStepExecutor({
-      publicClient,
-      writeContractAsync,
-      connectedAddress: "0xabc1230000000000000000000000000000000000"
-    });
-
-    const result = await withoutWaiting(() => executor("FINALIZE_AUTHORITY_MODE", makeSession(), makeContext()));
-
-    expect(result.txHashes ?? []).toHaveLength(3);
-    expect(writeContractAsync).toHaveBeenCalledTimes(3);
-
-    const secondCall = writeContractAsync.mock.calls[1]?.[0];
-    expect(secondCall?.functionName).toBe("revokeRole");
-    expect(secondCall?.args?.[1]).toBe("0x2000000000000000000000000000000000000002");
-
-    delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 });

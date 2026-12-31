@@ -194,7 +194,6 @@ async function main() {
     nextCommunityId,
     accessManagerAddress,
     shared.communityRegistry,
-    governance.timelock,
     shared.paramController,
     config.vptMetadataURI,
     verificationCreationCodes[0],

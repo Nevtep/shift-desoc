@@ -21,6 +21,8 @@ export type StepExecutor = (
     config: CommunityDeploymentConfig;
     chainId: number;
     preflight: PreflightAssessment;
+    /** As soon as the wallet sends it: its confirmation can be lost with the page. */
+    onTxSent?: (txHash: `0x${string}`) => void;
     onTxConfirmed?: (txHash: `0x${string}`) => void;
     onDeploymentAddresses?: (addresses: Partial<DeploymentRunAddresses>) => void;
   }

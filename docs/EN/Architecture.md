@@ -62,10 +62,10 @@ The Manager route `/communities/[communityId]` is the canonical community-scoped
     - **Q4 2026**: Integrate first early adopters and expand app workstreams guided by the Shift community.
 
 **Contract suite (libraries/interfaces excluded):**
-- **Core Infrastructure**: CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions
+- **Core Infrastructure**: CommunityRegistry, ParamController, BootstrapCoordinator, SafeHandoffHelper, ShiftAccessManager, SBTPermissions
 - **Governance**: ShiftGovernor (native multi-choice counting), TimelockController, MembershipTokenERC20Votes
 - **Verification & Reputation**: VerifierPowerToken1155, VerifierElection, VerifierManager, JuryRandomness, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
-- **Economic Layer**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper, InvestmentCohortManager
+- **Economic Layer**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, InvestmentCohortManager
 - **Commerce & Coordination Modules**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers
 
 For step-by-step lifecycle walkthroughs, see [Flows](./Flows.md).
@@ -246,19 +246,6 @@ function activateFromGovernance(uint256 valuableActionId, bytes32 proposalRef) e
 ```
 
 The proposal reference of a member proposal is derived on-chain as `keccak256(abi.encode(block.chainid, address(this), id))`, so no member can pre-empt another proposer. Issuance of the resulting SBTs (`issueEngagement`, `issuePosition`, `issueInvestment`, `issueRoleFromPosition`) is `restricted` and limited to authorized issuance modules.
-
-### **Founder Whitelist (Bootstrap)**
-
-The bootstrap founder mechanism in the contracts is intentionally small. There is no founder application, endorsement, stake or expiry flow on-chain. `ValuableActionRegistry` (one registry per community) keeps a flat whitelist:
-
-```solidity
-// contracts/modules/ValuableActionRegistry.sol
-function addFounder(address founder) external restricted;      // authority-gated (AccessManager)
-function founderWhitelist(address founder) external view returns (bool);
-function getCommunityFounders() external view returns (address[] memory);
-```
-
-Founders are added by the authority holder during bootstrap (the BootstrapCoordinator while it holds temporary admin, then the community's governance path). Membership itself is a separate concept: it is the Community Member credential (issued by `CredentialManager`, with invitations through `MembershipInvites`), not the founder whitelist.
 
 ### **VPT Integration Benefits**
 

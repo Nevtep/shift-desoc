@@ -77,12 +77,15 @@ export async function readOtherAuthorityHolders(
   const admins = await readMany(client, [
     { address: o.accessManager, abi: SHIFT_ACCESS_MANAGER_ABI, functionName: "hasRole", args: [ADMIN_ROLE_ID, o.wallet] },
     timelockRead("hasRole", [zeroHash, o.wallet]),
+    timelockRead("hasRole", [zeroHash, o.accessManager]),
   ]);
   /** Without an answer, the command: it fails with its own reason if the wallet cannot run it. */
   const canRevoke = (name: AuthorityPower) => {
     const result = admins[name === "ADMIN_ROLE" ? 0 : 1];
     return result.status === "rejected" || [result.value].flat()[0] !== false;
   };
+  // SHI-443: while a community is being created, the AccessManager administers its timelock
+  const throughAccessManager = !canRevoke("DEFAULT_ADMIN_ROLE") && admins[2].status === "fulfilled" && admins[2].value === true && canRevoke("ADMIN_ROLE");
   const problems = checks.flatMap(({ account, name, id }, index) => {
     const result = held[index];
     if (result.status === "rejected") return [readProblem(`${name} of ${account}`, result.reason)];
@@ -90,6 +93,10 @@ export async function readOtherAuthorityHolders(
     const holds = name === "ADMIN_ROLE" ? BigInt((result.value as readonly [bigint | number])[0]) !== 0n : result.value === true;
     if (!holds) return [];
     const [target, type] = name === "ADMIN_ROLE" ? [o.accessManager, "uint64"] : [o.timelock, "bytes32"];
+    if (name !== "ADMIN_ROLE" && throughAccessManager) {
+      const revoke = `$(cast calldata "revokeRole(bytes32,address)" ${id} ${account})`;
+      return [`${account} holds ${name}. Revoke it with: cast send ${o.accessManager} "execute(address,bytes)" ${o.timelock} ${revoke}`];
+    }
     return [
       canRevoke(name)
         ? `${account} holds ${name}. Revoke it with: cast send ${target} "revokeRole(${type},address)" ${id} ${account}`

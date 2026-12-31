@@ -13,7 +13,6 @@ const FIXTURES: Record<string, Record<string, string>> = {
     moduleAddress: "0x0000000000000000000000000000000000001002",
     enabled: "true"
   },
-  "var.addFounder": { founderAddress: "0x0000000000000000000000000000000000001003" },
   "var.activateFromGovernance": {
     valuableActionId: "11",
     proposalRef: "0x1111111111111111111111111111111111111111111111111111111111111111"

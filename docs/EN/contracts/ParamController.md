@@ -4,7 +4,7 @@
 
 `ParamController` is the **per-community parameter store** shared by every Shift community. It keeps typed parameters keyed by `communityId` (plus a fee schedule) so other modules can read policy values without redeploying. It is shared multi-community policy infrastructure: modules must read their policy from here rather than keeping shadow configuration of their own.
 
-It does **not** run governance. It has no propose/execute flow, no pending-update queue and no emergency reset: write access is the community timelock (or, only during bootstrap, the deployment authority) and nothing else.
+It does **not** run governance. It has no propose/execute flow, no pending-update queue and no emergency reset: a write needs `ADMIN_ROLE` in the community's own AccessManager and nothing else.
 
 ## 🏗️ Core Architecture
 
@@ -19,7 +19,7 @@ mapping(uint256 => FeePeriod[]) internal _periods;                           // 
 struct FeePeriod { uint64 start; uint64 end; uint32 bps; }
 
 ICommunityRegistry public communityRegistry;   // wired once after deployment
-address public immutable systemAdmin;          // bootstrap authority for this deployment unit
+address public immutable systemAdmin;          // deployer that links the registry once; no authority over communities
 bool public registrySet;
 ```
 
@@ -53,23 +53,22 @@ The former `minSeniority` and `minSBTs` eligibility parameters were stored and n
 ### Write access
 
 ```solidity
-modifier onlyAuthorized(uint256 communityId) {
+modifier onlyCommunityAdmin(uint256 communityId) {
     // registry must be wired
-    // timelock set  -> msg.sender must be the community timelock
-    // timelock unset (bootstrap) -> msg.sender must be systemAdmin AND a community admin
+    // msg.sender must hold ADMIN_ROLE, without execution delay, in the AccessManager of the community
 }
 ```
 
-- Once `CommunityRegistry` has a timelock for the community, only that timelock can write. A change therefore needs a passed governance proposal executed through the timelock: there is no second propose/execute layer inside ParamController.
-- Before the timelock exists, only `systemAdmin` (the bootstrap authority), and only while it is also a community admin, can write. This is the Admin-managed phase of the staged authority lifecycle.
+- The check is always the same, whether or not a timelock is registered. In an Admin-managed community the admin wallet writes directly. In a Governance-managed one the holder is the timelock, so a change needs a passed proposal: there is no second propose/execute layer inside ParamController.
+- `systemAdmin` and the deployer of the infrastructure cannot write the parameters of a community.
 - `setCommunityRegistry` can be called once, by `systemAdmin`.
 
 ### Generic setters and getters
 
 ```solidity
-function setUint256(uint256 communityId, bytes32 key, uint256 value) external onlyAuthorized(communityId)
-function setBool(uint256 communityId, bytes32 key, bool value) external onlyAuthorized(communityId)
-function setAddressArray(uint256 communityId, bytes32 key, address[] calldata value) external onlyAuthorized(communityId)
+function setUint256(uint256 communityId, bytes32 key, uint256 value) external onlyCommunityAdmin(communityId)
+function setBool(uint256 communityId, bytes32 key, bool value) external onlyCommunityAdmin(communityId)
+function setAddressArray(uint256 communityId, bytes32 key, address[] calldata value) external onlyCommunityAdmin(communityId)
 
 function getUint256(uint256 communityId, bytes32 key) external view returns (uint256)
 function getBool(uint256 communityId, bytes32 key) external view returns (bool)
@@ -99,11 +98,11 @@ Events: `UintParamSet`, `BoolParamSet`, `AddressArrayParamSet`, `FeeScheduled`, 
 ### Bootstrap helpers (registry-only)
 
 ```solidity
-function initializeDefaultParameters(uint256 communityId, address deployerAdmin) external onlyCommunityRegistry
-function bootstrapConfigureFromRegistry(uint256 communityId, address deployerAdmin, BootstrapConfig calldata config) external onlyCommunityRegistry
+function initializeDefaultParameters(uint256 communityId) external onlyCommunityRegistry
+function bootstrapConfigureFromRegistry(uint256 communityId, BootstrapConfig calldata config) external onlyCommunityRegistry
 ```
 
-Both require the community timelock to be unset and `deployerAdmin` to be a community admin.
+Only the registry can call them. It checks that the caller is the community admin.
 
 - `initializeDefaultParameters` writes: governance windows 7 days / 3 days / 2 days (stored only), revenue policy (investor cap 50%, work share 50%), a 7-day currency objection window, the holdings cap defaults (3333 bps, 4 members) and an empty `BACKING_ASSETS` list.
 - `bootstrapConfigureFromRegistry` is the deterministic one-call path used by `CommunityRegistry.bootstrapCommunity`. It re-applies the verifier and revenue validations, writes the full bundle (verifier, governance windows, investor cap and work share from the deploy configuration), the 7-day currency objection window and the holdings cap defaults, and emits the same `UintParamSet`/`BoolParamSet` events as discrete writes.
@@ -111,7 +110,7 @@ Both require the community timelock to be unset and `deployerAdmin` to be a comm
 ## 🛡️ Security Features
 
 - **No global override**: there is no emergency role and no `emergencyParameterReset`. A permanent reset authority would be a standing super-admin next to the timelock, which contradicts the staged authority lifecycle.
-- **Timelock-gated writes** once governance is wired; bootstrap authority is temporary and ends when the timelock is registered.
+- **AccessManager authority**: writes follow `ADMIN_ROLE` of the community, so the handoff to governance moves them to the timelock with no change in ParamController.
 - **Scoped by community**: every value is keyed by `communityId`; one community cannot write another's parameters.
 - **Validation** on the typed setters listed above, including the "unsatisfiable cap" guard that prevents bricking mints and transfers.
 
@@ -147,7 +146,7 @@ Investors are paid first, in the investment currency only, up to the share each 
 paramController.setHoldingCapParams(communityId, 3000, 4);
 ```
 
-These calls are executed by the community timelock after a governance proposal (or by the bootstrap authority before the timelock exists).
+These calls are executed by the community admin: a wallet in an Admin-managed community, the timelock after a proposal in a Governance-managed one.
 
 ## 🚀 Planned
 
@@ -155,4 +154,4 @@ These calls are executed by the community timelock after a governance proposal (
 
 ---
 
-ParamController keeps community policy values in one place, keyed by community, and changes them only through the community timelock once governance is wired.
+ParamController keeps community policy values in one place, keyed by community, and changes them only for the admin of that community in its AccessManager.

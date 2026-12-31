@@ -13,11 +13,6 @@ exports[`guided-templates > encodes each v1 guided template deterministically 1`
     "signature": "setIssuanceModule(address,bool)",
   },
   {
-    "calldata": "0xef4ec0470000000000000000000000000000000000000000000000000000000000001003",
-    "id": "var.addFounder",
-    "signature": "addFounder(address)",
-  },
-  {
     "calldata": "0x408a6802000000000000000000000000000000000000000000000000000000000000000b1111111111111111111111111111111111111111111111111111111111111111",
     "id": "var.activateFromGovernance",
     "signature": "activateFromGovernance(uint256,bytes32)",

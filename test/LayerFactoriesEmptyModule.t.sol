@@ -87,7 +87,7 @@ contract LayerFactoriesEmptyModuleTest is Test {
     }
 
     function _core(VerificationLayerFactory factory, bytes[] memory c) internal {
-        factory.deployCore(1, SET, SET, SET, SET, "uri", c[0], c[1], c[2], c[3]);
+        factory.deployCore(1, SET, SET, SET, "uri", c[0], c[1], c[2], c[3]);
     }
 
     function _operations(VerificationLayerFactory factory, bytes[] memory c) internal {

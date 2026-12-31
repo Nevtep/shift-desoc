@@ -215,8 +215,8 @@ async function assertInvariants(
     check(`guardian ${guardian} holds TREASURY_GUARDIAN_ROLE`, held === true);
   }
   const registry = await ethers.getContractAt("CommunityRegistry", a.communityRegistry);
-  check("deployer lost registry admin", (await registry.communityAdmins(communityId, deployer)) === false);
-  check("Timelock is the only registry admin", (await registry.communityAdmins(communityId, a.timelock)) === true && (await registry.communityAdminCount(communityId)) === 1n);
+  check("registry refuses the deployer", (await registry.hasCommunityRole(communityId, 0n, deployer)) === false);
+  check("registry follows the Timelock", (await registry.hasCommunityRole(communityId, 0n, a.timelock)) === true);
   const credentials = await ethers.getContractAt("CredentialManager", a.credentialManager);
   const course = await credentials.getCourse(await credentials.MEMBER_COURSE());
   check("community-member course verifier rotated to the Timelock", eq(course.verifier, a.timelock));

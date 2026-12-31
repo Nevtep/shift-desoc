@@ -321,6 +321,8 @@ Run this update process whenever contracts, indexer handlers, or manager flows c
 
 ## 2026-12-03 Tactical Update (SHI-147 Deploy Wizard Shows The Real Planned Transactions For Steps 3 And 4)
 
+(Historical: SHI-443 changed the transactions of these steps on 2026-12-30; see the changelog in `STATUS_REVIEW.md`.)
+
 - The legacy multi-transaction registration path was already removed by SHI-182. On current main, step 3 (`CONFIGURE_ACCESS_PERMISSIONS`) sends `CommunityRegistry.bootstrapCommunity` then `BootstrapCoordinator.bootstrapAccessAndRuntime`; step 4 (`FINALIZE_AUTHORITY_MODE`) sends `AccessManager.grantRole` (timelock), `revokeRole` (coordinator) and `revokeRole` (deployer) in governance-managed mode, and only `revokeRole` (coordinator) in admin-managed mode.
 - The remaining defect was in the UI/metadata: step 4 declared 2 (governance) / 0 (admin) transactions, the list grew with `confirmed + 1` while running, and a stale generic "post-wiring" row and "Additional setup transactions may run" subtitle remained.
 - `getPlannedTransactions` (`apps/web/lib/deploy/wizard-machine.ts`) is now the single source for the planned list (contract, function) and for `expectedTxCount` of steps 3 and 4. `DeployStepList` renders the fixed list with contract, function and a one-line purpose (`deploySteps.plannedPurpose` in `apps/web/lib/i18n.ts`) and never grows past it. No contract, indexer or deploy-order change.

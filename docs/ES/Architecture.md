@@ -62,10 +62,10 @@ La ruta del Manager `/communities/[communityId]` es el punto de entrada canónic
     - **T4 2026**: Integrar los primeros adoptantes tempranos y ampliar los flujos de trabajo de la app guiados por la comunidad Shift.
 
 **Suite de contratos (se excluyen librerías e interfaces):**
-- **Infraestructura Central**: CommunityRegistry, ParamController, BootstrapCoordinator, ShiftAccessManager, SBTPermissions
+- **Infraestructura Central**: CommunityRegistry, ParamController, BootstrapCoordinator, SafeHandoffHelper, ShiftAccessManager, SBTPermissions
 - **Gobernanza**: ShiftGovernor (conteo multi-opción nativo), TimelockController, MembershipTokenERC20Votes
 - **Verificación y Reputación**: VerifierPowerToken1155, VerifierElection, VerifierManager, JuryRandomness, ValuableActionRegistry, Engagements, ValuableActionSBT, CredentialManager, MembershipInvites, PositionManager
-- **Capa Económica**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, SafeHandoffHelper, InvestmentCohortManager
+- **Capa Económica**: PositionSanctions, CohortRegistry, RevenueRouter, TreasuryAdapter, TreasuryPolicyGuard, InvestmentCohortManager
 - **Comercio y Módulos de Coordinación**: RequestHub, DraftsManager, StoreCatalog, Marketplace, CommerceDisputes, HousingManager, ProjectFactory, WorkOffers
 
 Para recorridos paso a paso de los ciclos, ver [Flows](./Flows.md).
@@ -248,19 +248,6 @@ function activateFromGovernance(uint256 valuableActionId, bytes32 proposalRef) e
 ```
 
 La referencia de propuesta de una propuesta de miembro se deriva on-chain como `keccak256(abi.encode(block.chainid, address(this), id))`, de modo que ningún miembro puede adelantarse a otro proponente. La emisión de los SBTs resultantes (`issueEngagement`, `issuePosition`, `issueInvestment`, `issueRoleFromPosition`) es `restricted` y está limitada a módulos de emisión autorizados.
-
-### **Lista Blanca de Fundadores (Bootstrap)**
-
-El mecanismo de fundadores de bootstrap en los contratos es intencionalmente pequeño. No hay un flujo on-chain de solicitud, respaldo, stake o vencimiento de fundadores. `ValuableActionRegistry` (un registro por comunidad) mantiene una lista blanca plana:
-
-```solidity
-// contracts/modules/ValuableActionRegistry.sol
-function addFounder(address founder) external restricted;      // controlada por autoridad (AccessManager)
-function founderWhitelist(address founder) external view returns (bool);
-function getCommunityFounders() external view returns (address[] memory);
-```
-
-Los fundadores los agrega el titular de la autoridad durante el bootstrap (el BootstrapCoordinator mientras tiene administración temporal, luego la vía de gobernanza de la comunidad). La membresía es un concepto distinto: es la credencial de Miembro de la Comunidad (emitida por `CredentialManager`, con invitaciones mediante `MembershipInvites`), no la lista blanca de fundadores.
 
 ### **Beneficios de Integración VPT**
 

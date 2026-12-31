@@ -22,7 +22,6 @@ contract VerificationLayerFactoryTest is Test {
     VerificationLayerFactory internal factory;
     AccessManager internal accessManager;
     address internal constant REGISTRY = address(0xC0FFEE);
-    address internal constant TIMELOCK = address(0xA11CE);
     address internal constant PARAMS = address(0xBEEF);
     address internal constant MEMBERSHIP = address(0xCAFE);
 
@@ -37,7 +36,6 @@ contract VerificationLayerFactoryTest is Test {
             1,
             address(accessManager),
             REGISTRY,
-            TIMELOCK,
             PARAMS,
             "ipfs://shift/vpt",
             type(VerifierPowerToken1155).creationCode,

@@ -79,15 +79,6 @@ const GUIDED_TEMPLATES: readonly GuidedTemplateDefinition[] = [
     ]
   },
   {
-    id: "var.addFounder",
-    targetId: "valuableActionRegistry",
-    signature: "addFounder(address)",
-    label: "Add founder",
-    description: "Grant founder privileges to an address.",
-    effectCopy: "Adds a founder to the founder allowlist.",
-    fields: [{ key: "founderAddress", label: "Founder address", type: "address", required: true }]
-  },
-  {
     id: "var.activateFromGovernance",
     targetId: "valuableActionRegistry",
     signature: "activateFromGovernance(uint256,bytes32)",

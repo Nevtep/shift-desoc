@@ -53,7 +53,6 @@ contract VerificationLayerFactory {
         uint256 communityId,
         address accessManager,
         address communityRegistry,
-        address timelock,
         address paramController,
         string calldata vptMetadataURI,
         bytes calldata verifierPowerTokenCreationCode,
@@ -64,7 +63,6 @@ contract VerificationLayerFactory {
         if (communityId == 0) revert Errors.InvalidInput("communityId required");
         if (accessManager == address(0)) revert Errors.ZeroAddress();
         if (communityRegistry == address(0)) revert Errors.ZeroAddress();
-        if (timelock == address(0)) revert Errors.ZeroAddress();
         if (paramController == address(0)) revert Errors.ZeroAddress();
 
         core.verifierPowerToken = _deployWithArgs(
@@ -84,7 +82,7 @@ contract VerificationLayerFactory {
 
         core.valuableActionRegistry = _deployWithArgs(
             valuableActionRegistryCreationCode,
-            abi.encode(accessManager, communityRegistry, timelock, communityId)
+            abi.encode(accessManager, communityRegistry, communityId)
         );
 
         emit VerificationCoreDeployed(

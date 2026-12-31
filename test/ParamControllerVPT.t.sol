@@ -29,9 +29,9 @@ contract ParamControllerVPTTest is Test {
         vm.prank(systemAdmin);
         paramController.setCommunityRegistry(address(registry));
 
-        // Configure communities to use governance as timelock authority
-        registry.setTimelock(COMMUNITY_ID_1, governance);
-        registry.setTimelock(COMMUNITY_ID_2, governance);
+        // `governance` holds ADMIN_ROLE in both communities
+        registry.setAdmin(COMMUNITY_ID_1, governance, true);
+        registry.setAdmin(COMMUNITY_ID_2, governance, true);
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -321,9 +321,9 @@ contract ParamControllerVPTTest is Test {
     //////////////////////////////////////////////////////////////*/
     
     function testRealisticVPTConfigurations() public {
-        registry.setTimelock(1, governance);
-        registry.setTimelock(2, governance);
-        registry.setTimelock(3, governance);
+        registry.setAdmin(1, governance, true);
+        registry.setAdmin(2, governance, true);
+        registry.setAdmin(3, governance, true);
         vm.startPrank(governance);
         
         // Small Community Configuration
@@ -444,7 +444,7 @@ contract ParamControllerVPTTest is Test {
         vm.assume(panelSize > 0);
         vm.assume(minApprovals <= panelSize);
 
-        registry.setTimelock(communityId, governance);
+        registry.setAdmin(communityId, governance, true);
         
         vm.prank(governance);
         paramController.setVerifierParams(
@@ -479,7 +479,7 @@ contract ParamControllerVPTTest is Test {
         uint256 paramValue,
         bool boolValue
     ) public {
-        registry.setTimelock(communityId, governance);
+        registry.setAdmin(communityId, governance, true);
 
         vm.startPrank(governance);
         

@@ -83,6 +83,8 @@
   "verifierManager|drawJury(uint256,uint256)|VERIFIER_MANAGER_CALLER_ROLE"
  ],
  "removed": [
+  "valuableActionRegistry|addFounder(address)|ADMIN",
+  "valuableActionRegistry|setModerator(address,bool)|VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE",
   "verifierElection|createElection(uint8,uint64,uint64,uint64,string)|ADMIN",
   "positionManager|definePositionType(bytes32,uint32,bool)|ADMIN",
   "commerceDisputes|openDispute(uint8,uint256,address,address,uint256,string)|COMMERCE_DISPUTES_CALLER_ROLE",

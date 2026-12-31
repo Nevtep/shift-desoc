@@ -213,7 +213,6 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     nextCommunityId,
     accessManagerAddress,
     shared.communityRegistry,
-    governance.timelock,
     shared.paramController,
     config.vptMetadataURI,
     verificationCreationCodes[0],
@@ -330,6 +329,7 @@ async function benchmarkFactory(config: CommunityDeployConfig): Promise<{ totalS
     config.communityDescription,
     config.communityMetadataURI,
     0,
+    accessManagerAddress,
     txOverrides,
   );
   const registerReceipt = await registerTx.wait();

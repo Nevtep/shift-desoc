@@ -5,6 +5,7 @@ import { usePublicClient } from "wagmi";
 
 import { useDeployWizard } from "../../../hooks/useDeployWizard";
 import { applyAuthorityModeToSteps, createInitialSession, transitionStep } from "../../../lib/deploy/wizard-machine";
+import { listSessions } from "../../../lib/deploy/session-store";
 import { mockWagmiHooks, TestWrapper } from "../utils";
 
 function validConfig() {
@@ -73,8 +74,7 @@ describe("useDeployWizard execution flow", () => {
             marketplaceActive: true,
             membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
-            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY },
-            registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 }
+            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
           })
         }),
       { wrapper: TestWrapper }
@@ -129,6 +129,28 @@ describe("useDeployWizard execution flow", () => {
 
     expect(seenByConfigure[0]).toMatchObject({ treasurySafe: SAFE, safeHandoffHelper: HELPER, timelock: "0x6666666666666666666666666666666666666666" });
     expect(seenByFinalize[0]).toMatchObject({ treasurySafe: SAFE, safeHandoffHelper: HELPER, treasuryGuard: GUARD, accessManager: "0x7777777777777777777777777777777777777777" });
+  });
+
+  it("saves a transaction as soon as the wallet sends it", async () => {
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    const sent = `0x${"5".repeat(64)}` as const;
+    const { result } = renderHook(
+      () =>
+        useDeployWizard({
+          stepExecutor: async (step, _session, context) => {
+            if (step === "DEPLOY_STACK") {
+              context.onTxSent?.(sent);
+              throw new Error("page closed");
+            }
+            return {};
+          },
+        }),
+      { wrapper: TestWrapper },
+    );
+    await act(async () => {
+      await result.current.run(validConfig());
+    });
+    expect(listSessions().map((session) => session.lastSentTx)).toContain(sent);
   });
 
   it("stops and records failure when a step throws", async () => {
@@ -221,8 +243,7 @@ describe("useDeployWizard execution flow", () => {
               marketplaceActive: verificationCallCount > 1,
               membershipTokenSupply: 10n ** 18n,
               revenueTreasurySet: verificationCallCount > 1,
-              authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY },
-              registryAdmin: { timelockIsAdmin: verificationCallCount > 1, deployerIsAdmin: verificationCallCount <= 1, adminCount: 1 }
+              authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
             };
           }
         }),
@@ -328,8 +349,7 @@ describe("useDeployWizard execution flow", () => {
             marketplaceActive: true,
             membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
-            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY },
-            registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 }
+            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
           })
         }),
       { wrapper: TestWrapper }
@@ -437,7 +457,7 @@ describe("useDeployWizard execution flow", () => {
     });
 
     const finalize = seen.find((entry) => entry.step === "FINALIZE_AUTHORITY_MODE");
-    expect(finalize).toEqual({ step: "FINALIZE_AUTHORITY_MODE", mode: "admin_managed", expected: 2 });
+    expect(finalize).toEqual({ step: "FINALIZE_AUTHORITY_MODE", mode: "admin_managed", expected: 0 });
     expect(seen.map((e) => e.step)).not.toContain("DEPLOY_STACK");
     expect(result.current.session?.status).toBe("completed");
     expect(result.current.session?.deploymentConfig?.authorityMode).toBe("admin_managed");

@@ -4,21 +4,12 @@ import { Check, Loader2 } from "lucide-react";
 import type { AuthorityMode, DeploymentStepState } from "../../lib/deploy/types";
 import { STEP_META, WIZARD_STEP_ORDER, getPlannedTransactions, type PlannedTransaction } from "../../lib/deploy/wizard-machine";
 import { getI18n } from "../../lib/i18n";
-import { getWizardPrereqsI18n } from "../../lib/deploy/i18n-wizard-prereqs";
 import { DeploySafeTreasuryPanel, type SafeTreasuryInfo } from "./deploy-step-safe-treasury";
 
 type Props = {
   steps: DeploymentStepState[];
   betweenTxListAndStepper?: React.ReactNode;
   authorityMode?: AuthorityMode | "";
-  /** True when the admin filled the initialization form, so one more transaction is planned (SHI-203). */
-  hasInitialization?: boolean;
-  /** SHI-236: founder wallets other than the deployer; each needs one more admission transaction. */
-  founderAdmissions?: number;
-  /** SHI-295: the admin gave a commerce arbitrator, so one more transaction is planned. */
-  hasArbitrator?: boolean;
-  hasInvestmentArbitrator?: boolean;
-  hasWorkOffersArbitrator?: boolean;
   /** Builds the explorer URL for a confirmed transaction hash. */
   txUrl?: (txHash: `0x${string}`) => string;
   /** SHI-247 S8: Safe/guard facts for the PROVISION_TREASURY_SAFE panel; the panel is hidden when omitted. */
@@ -65,34 +56,12 @@ function TxItem({
     CONFIGURE_ACCESS_PERMISSIONS: t.permissionWiring,
     FINALIZE_AUTHORITY_MODE: t.adminHandoff
   };
-  const prereqs = getWizardPrereqsI18n();
-  const purposes = { ...t.plannedPurpose, ...prereqs.plannedPurpose };
   const PLANNED_LABELS: Record<PlannedTransaction["id"], string> = {
-    ...prereqs.plannedLabels,
+    prepareCommunity: t.prepareCommunity,
     bootstrapCommunity: t.bootstrapRegistry,
-    bootstrapAccessAndRuntime: t.applyWiring,
-    bootstrapMembership: t.admitFounder,
-    admitFounderMember: t.admitFounderMember,
-    bootstrapInitialization: t.initializeCommunity,
-    setExtensionModule: t.registerInvites,
-    grantTimelockProposer: t.grantTimelockProposer,
-    grantTimelockExecutor: t.grantTimelockExecutor,
-    grantTimelockCanceller: t.grantTimelockCanceller,
-    renounceTimelockAdmin: t.renounceTimelockAdmin,
-    grantTimelockAdmin: t.grantTimelock,
-    createTreasurySafe: t.createTreasurySafe,
-    deployTreasuryGuard: t.deployTreasuryGuard,
-    installModuleGuard: t.installModuleGuard,
-    installTransactionGuard: t.installTransactionGuard,
-    setAdapterGuard: t.setAdapterGuard,
-    bindGuardTimelock: t.bindGuardTimelock,
-    setCohortParamController: t.setCohortParamController,
-    setHousingParamController: t.setHousingParamController,
-    setHousingTreasury: t.setHousingTreasury,
-    handoffTreasurySafe: t.handoffTreasurySafe,
-    transferRegistryAdmin: t.transferRegistryAdmin,
-    revokeCoordinatorAdmin: t.revokeBootstrap,
-    revokeDeployerAdmin: t.revokeDeployer
+    installTreasuryGuard: t.installTreasuryGuard,
+    setUpCommunity: t.setUpCommunity,
+    finishGovernanceManaged: t.finishGovernance
   };
   const done = index < confirmed;
   const inProgress = isCurrent && index === confirmed;
@@ -132,7 +101,7 @@ function TxItem({
               {planned.contract}.{planned.functionName}
             </span>
             <span data-testid="planned-tx-purpose" className="break-words text-xs text-muted-foreground/90">
-              {purposes[planned.id]}
+              {t.plannedPurpose[planned.id]}
             </span>
           </>
         ) : null}
@@ -151,7 +120,7 @@ function TxItem({
   );
 }
 
-export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, hasInitialization, founderAdmissions, hasArbitrator, hasInvestmentArbitrator, hasWorkOffersArbitrator, txUrl, safeTreasury }: Props) {
+export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, txUrl, safeTreasury }: Props) {
   const t = getI18n().deploySteps;
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
@@ -174,12 +143,12 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
   const idx = currentIdx < 0 ? order.length - 1 : Math.max(0, currentIdx);
 
   const currentStep = order[idx];
-  // Steps 3 and 4 have a fixed plan known before the first signature; the total never grows past it.
-  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode, { initialization: hasInitialization, founderAdmissions, arbitrator: hasArbitrator, investmentArbitrator: hasInvestmentArbitrator, workOffersArbitrator: hasWorkOffersArbitrator }) : [];
+  // The plan is known before the first signature; the total never grows past it.
+  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode, { eoaTreasury: Boolean(safeTreasury?.eoaTreasury) }) : [];
   const currentStepTxSlots =
     plannedTxs.length > 0
       ? plannedTxs.length
-      : currentStep?.status === "running"
+      : currentStep?.status === "running" && currentStep.expectedTxCount > 0
         ? Math.max(currentStep.expectedTxCount, currentStep.confirmedTxCount + 1)
         : currentStep?.expectedTxCount ?? 0;
   const stepFailed = currentStep?.status === "failed" && plannedTxs.length > 0;

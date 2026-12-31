@@ -77,8 +77,18 @@ export type DeploymentConfigValidation = {
   errors: string[];
 };
 
-/** One batchMint carries the deployer, founders and extra members; ~50 keeps it far below the 16.7M tx gas cap. */
-export const MAX_FOUNDERS = 50;
+/** SHI-443: the founders travel in the setup transaction; with these the gas stays 20% below the cap per transaction. */
+export const MAX_FOUNDERS = 13;
+
+/** Gas of the setup transaction, rounded up from the measures of test/CommunityCreation.t.sol. */
+const SETUP_GAS = { base: 4_700_000, founder: 655_000, member: 133_000, verifier: 90_000 };
+const MAX_SETUP_GAS = Math.floor(16_777_216 / 1.2);
+
+function fitsInOneSetup(founders: number, members: number, verifiers: number): boolean {
+  const { base, founder, member, verifier } = SETUP_GAS;
+  // The deployer is always a founder too
+  return base + (founders + 1) * founder + members * member + verifiers * verifier <= MAX_SETUP_GAS;
+}
 
 const ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
 
@@ -219,6 +229,10 @@ export function validateDeploymentConfig(config: CommunityDeploymentConfig): Dep
     new Set(verifierAddresses).size !== verifierAddresses.length
   ) {
     errors.push("Initial members and verifiers must not repeat an address.");
+  }
+  const founderCount = parseFounderWallets(config.founderWalletsCsv).addresses.length;
+  if (founderCount <= MAX_FOUNDERS && !fitsInOneSetup(founderCount, members.entries.length, verifiers.addresses.length)) {
+    errors.push("The founders, initial members and verifiers do not fit in one transaction. Use fewer now and invite the rest after the deploy.");
   }
 
   return {

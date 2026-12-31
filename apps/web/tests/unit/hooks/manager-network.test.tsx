@@ -183,20 +183,18 @@ describe("the deploy wizard and a wallet that changes network (SHI-353)", () => 
     vi.unstubAllGlobals();
   });
 
-  /** The wizard with the real wagmi. Its executor only creates one contract, or makes one call, after `beforeSend`. */
-  async function wizard(walletChainId: number, beforeSend: (wallet: ReturnType<typeof fakeWallet>) => void = () => {}, sends: "creation" | "call" = "creation") {
+  /** The wizard with the real wagmi. Its executor only makes one call, after `beforeSend`. */
+  async function wizard(walletChainId: number, beforeSend: (wallet: ReturnType<typeof fakeWallet>) => void = () => {}) {
     const wallet = fakeWallet(walletChainId);
     vi.stubGlobal("ethereum", wallet.provider);
     vi.resetModules();
     vi.doMock("../../../lib/deploy/factory-step-executor", () => ({
       createFactoryDeployStepExecutor:
-        ({ deployContractAsync, writeContractAsync }: { deployContractAsync?: (args: object) => Promise<string>; writeContractAsync: (args: object) => Promise<string> }) =>
+        ({ writeContractAsync }: { writeContractAsync: (args: object) => Promise<string> }) =>
         async (step: string) => {
           if (step !== "PROVISION_TREASURY_SAFE") return {};
-          if (!deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry deployment.");
           beforeSend(wallet);
-          if (sends === "call") return { txHashes: [await writeContractAsync({ ...CALL, gas: 21_000n })] };
-          return { txHashes: [await deployContractAsync({ abi: [], bytecode: "0x6001", gas: 21_000n })] };
+          return { txHashes: [await writeContractAsync({ ...CALL, gas: 21_000n })] };
         },
     }));
     const [{ act, renderHook, waitFor }, wagmi, { ShiftProviders }, { useDeployWizard }] = await Promise.all([
@@ -257,11 +255,11 @@ describe("the deploy wizard and a wallet that changes network (SHI-353)", () => 
     expect(w.wallet.sent).toEqual([]);
   });
 
-  describe.each(["creation", "call"] as const)("when the user selects another account before a %s", (sends) => {
+  describe("when the user selects another account before a call", () => {
     const otherAccount = new RegExp(`not using the account ${A}.*nothing was sent`, "i");
 
     it("sends from the account that started the run, with both accounts allowed", async () => {
-      const w = await wizard(BASE_SEPOLIA, (wallet) => wallet.select(B, A), sends);
+      const w = await wizard(BASE_SEPOLIA, (wallet) => wallet.select(B, A));
       await w.run();
       expect(w.result.current.address).toBe(B.toLowerCase());
       expect(w.result.current.wizard.error).toBeNull();
@@ -270,7 +268,7 @@ describe("the deploy wizard and a wallet that changes network (SHI-353)", () => 
 
     it("sends nothing with only the other one allowed, names the account to select, and goes on with it", async () => {
       let first = true;
-      const w = await wizard(BASE_SEPOLIA, (wallet) => void (first && wallet.select(B), (first = false)), sends);
+      const w = await wizard(BASE_SEPOLIA, (wallet) => void (first && wallet.select(B), (first = false)));
       await w.run();
       expect(w.result.current.wizard.error).toMatch(otherAccount);
       expect(w.wallet.sent).toEqual([]);

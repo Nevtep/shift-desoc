@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { Abi } from "viem";
-import { useAccount, useChainId, useReadContract } from "wagmi";
+import { useAccount, useChainId, useReadContracts } from "wagmi";
 
 import { useWriteContract } from "../../hooks/useWriteContract";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
@@ -17,6 +17,7 @@ import {
 } from "../../lib/graphql/queries";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { getContractConfig } from "../../lib/contracts";
+import { ADMIN_ROLE_ID, COMMUNITY_MODERATOR_ROLE_ID } from "../../lib/roles/roles";
 import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
 import { isIpfsDocumentResponse, normalizeDateString } from "./helpers";
 import { RequestDetailBody } from "./request-detail-body.component";
@@ -179,31 +180,21 @@ export function RequestDetail({
   const requestHubAddress = modules?.requestHub;
   const requestHubAbi = COMMUNITY_MODULE_ABIS.requestHub;
 
-  const { data: moderatorRole } = useReadContract({
-    address: communityRegistryConfig?.address,
-    abi: (communityRegistryConfig?.abi ?? []) as Abi,
-    functionName: "MODERATOR_ROLE",
-    chainId,
+  // RequestHub lets the moderators and the admins of the community moderate.
+  const { data: moderation } = useReadContracts({
+    contracts: [COMMUNITY_MODERATOR_ROLE_ID, ADMIN_ROLE_ID].map((roleId) => ({
+      address: communityRegistryConfig?.address,
+      abi: (communityRegistryConfig?.abi ?? []) as Abi,
+      functionName: "hasCommunityRole",
+      args: request && address ? [BigInt(request.communityId), BigInt(roleId), address] : undefined,
+      chainId
+    })),
     query: {
-      enabled: Boolean(communityRegistryConfig)
+      enabled: Boolean(communityRegistryConfig && request && address)
     }
   });
 
-  const { data: hasModeratorRole } = useReadContract({
-    address: communityRegistryConfig?.address,
-    abi: (communityRegistryConfig?.abi ?? []) as Abi,
-    functionName: "hasRole",
-    args:
-      communityRegistryConfig && request && address && moderatorRole
-        ? [BigInt(request.communityId), address, moderatorRole as `0x${string}`]
-        : undefined,
-    chainId,
-    query: {
-      enabled: Boolean(communityRegistryConfig && request && address && moderatorRole)
-    }
-  });
-
-  const isModerator = Boolean(hasModeratorRole);
+  const isModerator = Boolean(moderation?.some((read) => read.result === true));
 
   const cid = request?.cid ?? undefined;
 

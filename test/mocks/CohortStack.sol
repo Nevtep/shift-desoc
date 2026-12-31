@@ -53,7 +53,7 @@ abstract contract CohortStack is CohortWiring {
         params = new MockPolicyParams();
         params.setRevenuePolicy(COMMUNITY_ID, 5000, 5000);
         cohortRegistry = new CohortRegistry(address(am), COMMUNITY_ID);
-        vaRegistry = new ValuableActionRegistry(address(am), address(communityRegistry), address(this), COMMUNITY_ID);
+        vaRegistry = new ValuableActionRegistry(address(am), address(communityRegistry), COMMUNITY_ID);
         sbt = new ValuableActionSBT(address(am), COMMUNITY_ID);
         manager = new InvestmentCohortManager(
             address(am),

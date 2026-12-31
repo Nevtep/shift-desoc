@@ -147,7 +147,6 @@ async function runStep3(simulateContract: (args: any) => Promise<unknown>) {
   const executor = createFactoryDeployStepExecutor({
     publicClient,
     writeContractAsync: writeContractAsync as any,
-    deployContractAsync: vi.fn(),
     connectedAddress: "0xabc1230000000000000000000000000000000000",
   });
   try {
@@ -163,8 +162,7 @@ describe("registry wiring step uses the compiled CommunityRegistry/ParamControll
     const { writes } = await runStep3(async () => ({}));
 
     const registryWrites = writes.filter((w) => w.address.toLowerCase() === "0x00000000000000000000000000000000000000a1");
-    // The only other registry writes register the extension modules: MembershipInvites (SHI-210) and WorkOffers (SHI-337).
-    expect(registryWrites.map((w) => w.functionName)).toEqual(["bootstrapCommunity", "setExtensionModule", "setExtensionModule"]);
+    expect(registryWrites.map((w) => w.functionName)).toEqual(["bootstrapCommunity"]);
     expect(writes.some((w) => w.functionName === "setRevenuePolicy")).toBe(false);
 
     const data = encodeFunctionData({
@@ -226,51 +224,33 @@ const EXPECTED_SIGNATURES: Record<string, string> = {
   "BOOTSTRAP_COORDINATOR_ABI.bootstrapInitialization":
     "bootstrapInitialization(address,(uint256,address,address[],uint256[],string,address,address[],uint256[],string,address,(uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string)[]))",
   "BOOTSTRAP_COORDINATOR_ABI.bootstrapMembership": "bootstrapMembership(address,(address,address,address,uint64))",
-  "COMMUNITY_REGISTRY_ABI.setExtensionModule": "setExtensionModule(uint256,bytes32,address)",
-  "BOOTSTRAP_COORDINATOR_ABI.bootstrapAccessAndRuntime": "bootstrapAccessAndRuntime(address,(address,bytes4[],uint64)[],(uint64,address,uint32)[],(uint256,address,address,address,address,address,address,address,address,address[],uint16,string))",
+  "BOOTSTRAP_COORDINATOR_ABI.bootstrapAccessAndRuntime": "bootstrapAccessAndRuntime(address,(address,bytes4[],uint64)[],(uint64,address,uint32)[],(uint256,address,address,address,address,address,address,address,address[],uint16,string))",
   "COMMUNITY_REGISTRY_ABI.bootstrapCommunity": "bootstrapCommunity(string,string,string,uint256,(uint256,uint256,uint256,bool,uint256,uint256,uint256,uint256,uint256,uint16,uint16),(address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address))",
-  "COHORT_REGISTRY_ABI.setParamController": "setParamController(address)",
-  "COHORT_REGISTRY_ABI.setInvestorApproval": "setInvestorApproval(address)",
-  "COHORT_REGISTRY_ABI.setRevenueRouter": "setRevenueRouter(address)",
-  "COHORT_REGISTRY_ABI.setCohortManager": "setCohortManager(address)",
-  "MARKETPLACE_ABI.setInvestorApproval": "setInvestorApproval(address)",
-  "INVESTMENT_COHORT_MANAGER_ABI.setArbitrator": "setArbitrator(address,bytes)",
-  "WORK_OFFERS_ABI.setArbitrator": "setArbitrator(address,bytes)",
   "TREASURY_ADAPTER_ABI.callAllowed": "callAllowed(address,bytes4)",
   "TREASURY_ADAPTER_ABI.tokenAllowed": "tokenAllowed(address)",
-  "TREASURY_ADAPTER_ABI.setCallAllowed": "setCallAllowed(address,bytes4,bool)",
-  "COMMUNITY_REGISTRY_ABI.communityAdmins": "communityAdmins(uint256,address)",
-  "COMMUNITY_REGISTRY_ABI.transferCommunityAdmin": "transferCommunityAdmin(uint256,address)",
-  "HOUSING_MANAGER_ABI.setCommunityTreasury": "setCommunityTreasury(address)",
-  "HOUSING_MANAGER_ABI.setParamController": "setParamController(address)",
   "COMMUNITY_REGISTRY_ABI.getCommunityModules": "getCommunityModules(uint256)",
   "COMMUNITY_REGISTRY_ABI.nextCommunityId": "nextCommunityId()",
   "PARAM_CONTROLLER_ABI.getRevenuePolicy": "getRevenuePolicy(uint256)",
   "SHIFT_GOVERNOR_ABI.votingDelay": "votingDelay()",
   "SHIFT_GOVERNOR_ABI.votingPeriod": "votingPeriod()",
-  "STORE_CATALOG_ABI.setStockProvider": "setStockProvider(address,bool)",
-  "STORE_CATALOG_ABI.stockProviders": "stockProviders(address)",
   "JURY_RANDOMNESS_ABI.authority": "authority()",
-  "ENGAGEMENTS_ABI.setJuryRandomness": "setJuryRandomness(address)",
-  "COMMERCE_DISPUTES_ABI.setArbitrator": "setArbitrator(address,bytes)",
-  "COMMERCE_DISPUTES_ABI.setDisputeReceiver": "setDisputeReceiver(address)",
-  "REVENUE_ROUTER_ABI.setSupportedToken": "setSupportedToken(address,bool)",
-  "REVENUE_ROUTER_ABI.supportedTokens": "supportedTokens(address)",
-  "SHIFT_TIMELOCK_ABI.grantRole": "grantRole(bytes32,address)",
   "SHIFT_TIMELOCK_ABI.hasRole": "hasRole(bytes32,address)",
-  "SHIFT_TIMELOCK_ABI.renounceRole": "renounceRole(bytes32,address)",
   "SHIFT_ACCESS_MANAGER_ABI.ADMIN_ROLE": "ADMIN_ROLE()",
-  "SHIFT_ACCESS_MANAGER_ABI.grantRole": "grantRole(uint64,address,uint32)",
   "SHIFT_ACCESS_MANAGER_ABI.hasRole": "hasRole(uint64,address)",
-  "SHIFT_ACCESS_MANAGER_ABI.revokeRole": "revokeRole(uint64,address)",
+  "BOOTSTRAP_COORDINATOR_ABI.connectModules": "connectModules(address,(address,uint256,address,address,address,address,address,address,address,address,address))",
+  "BOOTSTRAP_COORDINATOR_ABI.finishAdminManaged": "finishAdminManaged(address,address)",
+  "BOOTSTRAP_COORDINATOR_ABI.finishGovernanceManaged": "finishGovernanceManaged(address,address,address)",
+  "BOOTSTRAP_COORDINATOR_ABI.multicall": "multicall(bytes[])",
 };
 
 describe("every function the executor calls keeps its pinned input types", () => {
   it("matches name and input types, not only the function name", async () => {
     const source = fs.readFileSync(path.join(webRoot, "lib/deploy/factory-step-executor.ts"), "utf8");
-    const pairs = new Set(
-      [...source.matchAll(/abi:\s*([A-Za-z_]\w*_ABI)\s*,\s*functionName:\s*"(\w+)"/g)].map((m) => `${m[1]}.${m[2]}`),
-    );
+    const pairs = new Set([
+      ...[...source.matchAll(/abi:\s*([A-Za-z_]\w*_ABI)\s*,\s*functionName:\s*"(\w+)"/g)].map((m) => `${m[1]}.${m[2]}`),
+      // The calls inside the setup transaction
+      ...[...source.matchAll(/addToSetup\("(\w+)"/g)].map((m) => `BOOTSTRAP_COORDINATOR_ABI.${m[1]}`),
+    ]);
     const { COMPILED_ABIS } = await import("../../../../lib/deploy/compiled-abis");
     const actual: Record<string, string> = {};
     for (const pair of pairs) {
