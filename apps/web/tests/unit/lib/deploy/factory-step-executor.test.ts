@@ -376,7 +376,12 @@ describe("factory-step-executor strict staging guards", () => {
     delete process.env.NEXT_PUBLIC_BOOTSTRAP_COORDINATOR;
   });
 
-  it("resumes DEPLOY_STACK from prior layer tx without redeploying recovered governance layer", async () => {
+  const LAYER_TX = `0x${"1".repeat(64)}` as const;
+
+  it.each([
+    { name: "was recorded", lost: false },
+    { name: "was lost with the page", lost: true },
+  ])("resumes DEPLOY_STACK without redeploying a layer whose confirmation $name", async ({ lost }) => {
     const resumedSession = makeSession();
     delete resumedSession.deploymentAddresses.membershipToken;
     delete resumedSession.deploymentAddresses.timelock;
@@ -394,9 +399,7 @@ describe("factory-step-executor strict staging guards", () => {
         status: "failed",
         expectedTxCount: 7,
         confirmedTxCount: 3,
-        txHashes: [
-          "0x1111111111111111111111111111111111111111111111111111111111111111"
-        ]
+        txHashes: lost ? [] : [LAYER_TX]
       },
       {
         key: "CONFIGURE_ACCESS_PERMISSIONS",
@@ -421,11 +424,13 @@ describe("factory-step-executor strict staging guards", () => {
       }
     ];
 
+    if (lost) resumedSession.lastSentTx = LAYER_TX;
+
     const governanceFactoryAddress = "0x1000000000000000000000000000000000000020";
 
     const publicClient = {
       getTransaction: vi.fn().mockResolvedValue({ to: governanceFactoryAddress }),
-      getTransactionReceipt: vi.fn().mockResolvedValue({ contractAddress: null }),
+      getTransactionReceipt: vi.fn().mockResolvedValue({ status: "success", logs: [], contractAddress: null }),
       getBytecode: vi.fn().mockResolvedValue("0x1234"),
       readContract: vi.fn(async ({ functionName, address }: { functionName: string; address: string }) => {
         const bound = boundTo(5n)(functionName);
@@ -462,6 +467,7 @@ describe("factory-step-executor strict staging guards", () => {
     } as any;
 
     const writeContractAsync = vi.fn();
+    const confirmed: string[] = [];
 
     const executor = createFactoryDeployStepExecutor({
       publicClient,
@@ -469,10 +475,22 @@ describe("factory-step-executor strict staging guards", () => {
       connectedAddress: "0xabc1230000000000000000000000000000000000"
     });
 
-    const result = await executor("DEPLOY_STACK", resumedSession, makeContext());
+    const result = await executor("DEPLOY_STACK", resumedSession, { ...makeContext(), onTxConfirmed: (hash: string) => confirmed.push(hash) });
 
     expect(result.txHashes).toEqual([]);
     expect(result.deploymentAddresses).toMatchObject({ governor: "0x3000000000000000000000000000000000000003" });
+    expect(writeContractAsync).not.toHaveBeenCalled();
+    expect(confirmed).toEqual(lost ? [LAYER_TX] : []);
+  });
+
+  it.each(["DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS", "FINALIZE_AUTHORITY_MODE"] as const)("%s waits for a transaction that is still pending", async (step) => {
+    const publicClient = {
+      getTransactionReceipt: vi.fn().mockRejectedValue(new TransactionReceiptNotFoundError({ hash: LAYER_TX })),
+      getTransaction: vi.fn().mockResolvedValue({ hash: LAYER_TX }),
+    } as any;
+    const writeContractAsync = vi.fn();
+    const executor = createFactoryDeployStepExecutor({ publicClient, writeContractAsync, connectedAddress: "0xabc1230000000000000000000000000000000000" });
+    await expect(executor(step, { ...makeSession(), lastSentTx: LAYER_TX }, makeContext())).rejects.toThrow(/still pending/);
     expect(writeContractAsync).not.toHaveBeenCalled();
   });
 
@@ -1282,7 +1300,7 @@ describe("the setup transaction of CONFIGURE_ACCESS_PERMISSIONS (SHI-443)", () =
         waitForTransactionReceipt: vi.fn(async () => preparedReceipt()),
       } as any;
       const write = vi.fn().mockResolvedValue(`0x${"a".repeat(64)}`);
-      const session = { ...makeSession(), deploymentAddresses: undefined, steps: [], ...(o.sent === false ? {} : { preparationTx: SENT }) } as any;
+      const session = { ...makeSession(), deploymentAddresses: undefined, steps: [{ key: "PROVISION_TREASURY_SAFE", status: "failed", expectedTxCount: 1, confirmedTxCount: 0, txHashes: [] }], ...(o.sent === false ? {} : { lastSentTx: SENT }) } as any;
       const context = makeContext();
       const events: unknown[] = [];
       context.onTxSent = (hash: string) => events.push(["sent", hash]);
@@ -1303,8 +1321,8 @@ describe("the setup transaction of CONFIGURE_ACCESS_PERMISSIONS (SHI-443)", () =
     it("uses what it created, and signs nothing again", async () => {
       const { result, write, events } = await provision({ mined: true });
       expect(write).not.toHaveBeenCalled();
-      expect(result).toEqual({ txHashes: [SENT] });
-      expect(events).toEqual([{ accessManager: run.accessManager }]);
+      expect(result).toEqual({ txHashes: [] });
+      expect(events).toEqual([["confirmed", SENT], { accessManager: run.accessManager }]);
     });
 
     it("waits while it is pending, and signs again only when the network does not know it", async () => {

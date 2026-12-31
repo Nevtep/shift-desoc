@@ -47,5 +47,8 @@ None.
 - 2026-12-30 Limit by gas: founders, initial members and verifiers travel in the setup transaction, so the wizard accepts at most 13 founders and rejects before the deploy a list over 16,777,216 / 1.2 gas (59 members with one founder). `test/CommunityCreation.t.sol` measures both largest cases.
 - 2026-12-30 Checks: Forge 1571 passed, 2 skipped; Manager 3047 passed; Hardhat 150 passed; indexer unit, integration, `check:events` and `check:compat` passed (the last one with COMMUNITY_REGISTRY_ADDRESS and COMMUNITY_REGISTRY_START_BLOCK set); `deploy:rehearse` OK, 180 transactions and 96,281,553 gas (shared infra 9 and 15,209,288).
 - 2026-12-30 Native review is off in this clone (user-owned).
+- 2026-12-30 Recheck of the fixes: all closed. Base Sepolia: only the coordinator was redeployed, `0xc1a0Ee6995f1cADD85b238E6dB936A7bBd74ecC9`, with its SafeHandoffHelper `0xfF3376641bcDF797587e15cCB5c5a1e09F92489A`.
+- 2026-12-30 Completeness audit at 67105af8: blocked. Contracts and S1-S9, S11-S15 satisfied; S10 partial (a layer whose confirmation was lost was deployed again) and the Engram mirror was not the full document. Fixed: the wizard saves every transaction when it is sent (`lastSentTx`) and settles it before any step runs, which replaces the special case of `prepareCommunity`.
+- 2026-12-30 Known limit: a transaction replaced in the wallet (speed up) while the page is closed has another hash, so Resume can ask for it again.
 
 Risk: item 2 (roles and treasury ownership) and item 3 (BootstrapCoordinator interface).

@@ -391,7 +391,7 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
           chainId,
           preflight: assessment,
           onTxSent: (txHash) => {
-            active = { ...active, preparationTx: txHash, updatedAt: new Date().toISOString() };
+            active = { ...active, lastSentTx: txHash, updatedAt: new Date().toISOString() };
             setSession(active);
             saveSession(active);
           },

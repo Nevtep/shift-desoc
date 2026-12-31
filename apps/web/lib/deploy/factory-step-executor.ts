@@ -37,10 +37,12 @@ import { notAnswered, othersKeepPower, readHandover, readPowersOfOthers, reasons
 import { unreadHistory } from "./role-history";
 import { isNodeFailure, listProblems, splitUnread, steadyClient } from "./steady-client";
 import { resolveRevenuePolicy, type CommunityDeploymentConfig } from "./config";
+import { recordStepTx } from "./wizard-machine";
 import type {
   DeploymentRunAddresses,
   DeploymentWizardSession,
   PreflightAssessment,
+  StepKey,
 } from "./types";
 
 const UNSUPPORTED_MODE_ENV_FLAGS = [
@@ -1061,31 +1063,46 @@ async function requireBootstrapCoordinator(publicClient: PublicClient, session: 
 
 const EARLIER_WIZARD = "This deployment was started with an earlier version of the wizard and cannot be resumed. Start a new one.";
 
-/** What a transaction of this step already created, also one whose confirmation this page did not see. */
+/** What a confirmed transaction of this step already created. */
 async function readPreparedCommunity(
   publicClient: PublicClient,
   session: DeploymentWizardSession,
   coordinator: `0x${string}`,
-): Promise<(PreparedCommunity & { hash: `0x${string}` }) | undefined> {
-  const confirmed = session.steps.find((step) => step.key === "PROVISION_TREASURY_SAFE")?.txHashes ?? [];
-  const sent = session.preparationTx;
-  for (const hash of [...confirmed, ...(sent && !confirmed.includes(sent) ? [sent] : [])]) {
-    const receipt = await publicClient.getTransactionReceipt({ hash }).catch((error) => {
-      if (hash === sent && error instanceof TransactionReceiptNotFoundError) return undefined;
-      throw error;
-    });
-    if (!receipt) {
-      const pending = await publicClient.getTransaction({ hash }).catch((error) => {
-        if (error instanceof TransactionNotFoundError) return undefined;
-        throw error;
-      });
-      if (pending) throw new Error(`The transaction that creates the AccessManager and the treasury (${hash}) is still pending. Wait until it is confirmed and use Resume.`);
-      continue; // dropped, or replaced in the wallet under another hash that is unknown here: sign it again
-    }
-    const prepared = decodeCommunityPrepared(receipt, coordinator);
-    if (prepared) return { ...prepared, hash };
+): Promise<PreparedCommunity | undefined> {
+  for (const hash of session.steps.find((step) => step.key === "PROVISION_TREASURY_SAFE")?.txHashes ?? []) {
+    const prepared = decodeCommunityPrepared(await publicClient.getTransactionReceipt({ hash }), coordinator);
+    if (prepared) return prepared;
   }
   return undefined;
+}
+
+/**
+ * The page can be closed between the signature and the confirmation. The last transaction that the wallet sent is
+ * looked up before a step runs, and recorded in it when it was mined, so that Resume does not sign it again (SHI-443).
+ */
+async function recordLostConfirmation(
+  publicClient: PublicClient,
+  step: StepKey,
+  session: DeploymentWizardSession,
+  context: DeployContext,
+): Promise<DeploymentWizardSession> {
+  const hash = session.lastSentTx;
+  if (!hash || session.steps.some((item) => item.txHashes.includes(hash))) return session;
+  const receipt = await publicClient.getTransactionReceipt({ hash }).catch((error) => {
+    if (error instanceof TransactionReceiptNotFoundError) return undefined;
+    throw error;
+  });
+  if (!receipt) {
+    const pending = await publicClient.getTransaction({ hash }).catch((error) => {
+      if (error instanceof TransactionNotFoundError) return undefined;
+      throw error;
+    });
+    if (pending) throw new Error(`The last transaction you signed (${hash}) is still pending. Wait until it is confirmed and use Resume.`);
+    return session; // dropped, or replaced in the wallet under another hash that is unknown here
+  }
+  if (receipt.status !== "success") return session;
+  context.onTxConfirmed?.(hash);
+  return { ...session, steps: recordStepTx(session.steps, step, hash) };
 }
 
 /**
@@ -1148,7 +1165,6 @@ async function executePrepareCommunity(
     recorded?.accessManager && (await isUsableAccessManager(publicClient, recorded.accessManager))
       ? { accessManager: recorded.accessManager, ...(recorded.treasurySafe ? { treasurySafe: recorded.treasurySafe } : {}) }
       : await readPreparedCommunity(publicClient, session, coordinator);
-  if (prepared && "hash" in prepared) txHashes.push(prepared.hash);
 
   let safe: Parameters<typeof prepareCommunityStep>[1]["safe"];
   if (!context.config.allowEoaTreasury) {
@@ -1167,12 +1183,7 @@ async function executePrepareCommunity(
       publicClient,
       connected: sender,
       write: async (action) => {
-        const send: WriteContractAsync = async (args) => {
-          const hash = await writeContractAsync(args);
-          context.onTxSent?.(hash);
-          return hash;
-        };
-        const { receipt } = await writeAndConfirm(send, publicClient, txHashes, action, connectedAddress, nonce, context.onTxConfirmed);
+        const { receipt } = await writeAndConfirm(writeContractAsync, publicClient, txHashes, action, connectedAddress, nonce, context.onTxConfirmed);
         if (typeof nonce === "bigint") nonce += 1n;
         return receipt;
       },
@@ -3105,13 +3116,22 @@ async function assertArbitratorIsContract(publicClient: PublicClient, context: D
   }
 }
 
-export function createFactoryDeployStepExecutor(params: {
+export function createFactoryDeployStepExecutor(wallet: {
   publicClient: PublicClient;
   writeContractAsync: WriteContractAsync;
   connectedAddress?: `0x${string}`;
 }): StepExecutor {
-  return async (step, session, context) => {
+  return async (step, savedSession, context) => {
     assertStrictStagingMode(context.chainId);
+    const params = {
+      ...wallet,
+      writeContractAsync: (async (args) => {
+        const hash = await wallet.writeContractAsync(args);
+        context.onTxSent?.(hash);
+        return hash;
+      }) as WriteContractAsync,
+    };
+    const session = await recordLostConfirmation(params.publicClient, step, savedSession, context);
 
     switch (step) {
       case "PRECHECKS":
