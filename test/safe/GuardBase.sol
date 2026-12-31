@@ -13,7 +13,7 @@ import {ISafe} from "contracts/interfaces/ISafe.sol";
 import {SafeOperation} from "contracts/interfaces/ISafeGuards.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {SafeHarness} from "./SafeHarness.sol";
-import {SafeHandoffHelper} from "contracts/modules/SafeHandoffHelper.sol";
+import {SafeHandoffHelper} from "contracts/core/SafeHandoffHelper.sol";
 
 contract GToken is ERC20 {
     constructor() ERC20("Mock", "MCK") {}
