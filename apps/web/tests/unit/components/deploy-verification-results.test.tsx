@@ -29,6 +29,16 @@ describe("DeployVerificationResults", () => {
     expect(await screen.findByText(/Fail/i)).toBeInTheDocument();
   });
 
+  it("SHI-348: shows the warning of a check that passed", async () => {
+    renderWithProviders(
+      <DeployVerificationResults
+        results={[{ key: "AUTHORITY_OTHER_HOLDERS", label: "x", passed: true, warning: "Only the known accounts were checked" }]}
+      />
+    );
+    expect(await screen.findByText(/Only the known accounts were checked/)).toBeInTheDocument();
+    expect(await screen.findByText(/Pass/i)).toBeInTheDocument();
+  });
+
   it("shows the verified authority mode and labels positive/negative checks", async () => {
     renderWithProviders(
       <DeployVerificationResults

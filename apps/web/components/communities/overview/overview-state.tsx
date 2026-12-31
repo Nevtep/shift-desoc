@@ -1,3 +1,5 @@
+import { getChromeI18n } from "../../../lib/i18n-chrome";
+
 export function OverviewState({
   type,
   onRetry
@@ -5,11 +7,12 @@ export function OverviewState({
   type: "not-found" | "partial-failure";
   onRetry?: () => void;
 }) {
-  const title = type === "not-found" ? "Community not found" : "Partial data unavailable";
+  const c = getChromeI18n().state;
+  const title = type === "not-found" ? c.notFoundTitle : c.partialTitle;
   const description =
     type === "not-found"
-      ? "This community could not be resolved from on-chain sources."
-      : "Some on-chain reads failed. Available sections are still shown with unavailable markers.";
+      ? c.notFoundDescription
+      : c.partialDescription;
 
   return (
     <section className="card space-y-3">
@@ -17,7 +20,7 @@ export function OverviewState({
       <p className="text-sm text-muted-foreground">{description}</p>
       {onRetry ? (
         <button className="btn-outline" onClick={onRetry}>
-          Retry
+          {c.retry}
         </button>
       ) : null}
     </section>

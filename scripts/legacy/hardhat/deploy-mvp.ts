@@ -1,6 +1,8 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../../hardhat/community-deploy-lib";
 
 async function main() {
+  assertStrictStagingMode(network.name);
   const [deployer] = await ethers.getSigners();
 
   console.log("🚀 Deploying Shift DeSoc MVP for End-to-End Testing...");

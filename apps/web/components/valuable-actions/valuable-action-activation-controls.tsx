@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import type { ValuableActionAuthorityMode } from "../../lib/community-overview/types";
 import { buildValuableActionProposalHref } from "../../lib/valuable-actions/governance";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 type Props = {
   communityId: number;
@@ -14,24 +15,25 @@ type Props = {
 };
 
 export function ValuableActionActivationControls({ communityId, actionId, isActive, mode, onToggle }: Props) {
+  const t = getEngagementsUiI18n().valuableActions.activation;
   const disabled = mode !== "direct_write";
-  const label = isActive ? "Deactivate" : "Activate";
+  const label = isActive ? t.deactivate : t.activate;
 
   return (
     <div className="space-y-2" aria-label="valuable-action-activation-controls">
       <p className="text-xs text-muted-foreground">
-        Activation controls whether this action can be used for new engagement submissions.
+        {t.description}
       </p>
       {mode !== "direct_write" ? (
         <p className="text-xs text-muted-foreground">
-          Activation changes require a governance proposal.
+          {t.needsProposal}
         </p>
       ) : null}
       <div className="flex items-center gap-2">
       <button type="button" className="btn-outline" disabled={disabled} onClick={onToggle}>
         {label}
       </button>
-      <span className="text-xs text-muted-foreground">Mode: {mode}</span>
+      <span className="text-xs text-muted-foreground">{t.mode}: {mode}</span>
       </div>
       {mode !== "direct_write" && typeof actionId === "number" ? (
         <Link
@@ -43,7 +45,7 @@ export function ValuableActionActivationControls({ communityId, actionId, isActi
             nextActive: !isActive,
           })}
         >
-          {isActive ? "Create deactivation proposal" : "Create activation proposal"}
+          {isActive ? t.createDeactivationProposal : t.createActivationProposal}
         </Link>
       ) : null}
     </div>

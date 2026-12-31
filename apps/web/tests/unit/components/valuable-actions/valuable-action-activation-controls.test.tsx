@@ -6,7 +6,7 @@ import { ValuableActionActivationControls } from "../../../../components/valuabl
 describe("valuable action activation controls", () => {
   it("disables direct toggle for governance-required mode", () => {
     const onToggle = vi.fn();
-    render(<ValuableActionActivationControls isActive={false} mode="governance_required" onToggle={onToggle} />);
+    render(<ValuableActionActivationControls communityId={1} isActive={false} mode="governance_required" onToggle={onToggle} />);
 
     const button = screen.getByRole("button", { name: /Activate/i });
     expect(button).toBeDisabled();

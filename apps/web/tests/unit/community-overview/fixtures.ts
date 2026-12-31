@@ -4,7 +4,6 @@ import type {
   IndexerHealthState,
   ModuleSummaryItem,
   ParameterSummaryItem,
-  SectionTabState
 } from "../../../lib/community-overview/types";
 
 export function makeModule(overrides: Partial<ModuleSummaryItem> = {}): ModuleSummaryItem {
@@ -60,17 +59,6 @@ export function makeActivityPanel(overrides: Partial<ActivityPanelState> = {}): 
     },
     ...overrides
   };
-}
-
-export function makeTabs(communityId = 1): SectionTabState[] {
-  return [
-    { key: "overview", label: "Overview", href: `/communities/${communityId}`, enabled: true, comingSoon: false },
-    { key: "coordination", label: "Coordination", href: `/communities/${communityId}/coordination`, enabled: true, comingSoon: false },
-    { key: "governance", label: "Governance", href: `/communities/${communityId}/governance`, enabled: true, comingSoon: false },
-    { key: "verification", label: "Verification", href: `/communities/${communityId}/verification`, enabled: false, comingSoon: true },
-    { key: "economy", label: "Economy", href: `/communities/${communityId}/economy`, enabled: false, comingSoon: true },
-    { key: "commerce", label: "Commerce", href: `/communities/${communityId}/commerce`, enabled: false, comingSoon: true }
-  ];
 }
 
 export function makeIndexerHealth(state: IndexerHealthState = "synced"): IndexerHealthState {

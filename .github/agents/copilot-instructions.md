@@ -344,7 +344,6 @@ Shift implements a comprehensive **Community Coordination → Work Verification 
 
 - **API-Based Community Creation**: Scalable deployment system that deploys complete communities via Next.js backend, avoiding blockchain size limits
 - **CommunityFactory**: Factory pattern for deploying new communities with standardized governance infrastructure (replaced by API system)
-- **Founder Verification**: Bootstrap security mechanism allowing founders to create initial ValuableActions without governance approval
 - **Initial MembershipToken Distribution**: Founders receive governance tokens during community creation to enable initial decision-making
 - **Base Network Deployment**: Ultra-low cost community creation (~$0.19 vs $9,600 on Ethereum mainnet)
 
@@ -412,8 +411,8 @@ function setStatus(uint256 requestId, Status status) // Moderator-gated
 
 **Moderation Model**:
 
-- **Role-based moderation**: CommunityRegistry-defined moderators can freeze (lock new posts) and archive requests
-- **Governance override**: Community governance can override moderator decisions and revoke moderator status
+- **Role-based moderation**: holders of `COMMUNITY_MODERATOR_ROLE` (25) or `ADMIN_ROLE` in the AccessManager of the community can freeze (lock new posts) and archive requests
+- **Governance override**: Community governance can override moderator decisions and revoke the role in the AccessManager
 - **Spam prevention**: Rate limits, minimum SBT/tenure requirements, refundable stake-to-post mechanism
 
 **Content & Storage**:
@@ -493,9 +492,8 @@ struct Community {
     address valuableActionSBT;
     address treasuryAdapter;
 
-    // Roles & Permissions
-    mapping(address => bool) moderators;
-    mapping(address => bool) curators;
+    // Roles live in the AccessManager of the community; the registry stores none
+    address accessManager;       // unique per community
 
     // Cross-Community Links
     uint256 parentCommunityId;   // Federation/hierarchy support
@@ -505,7 +503,7 @@ struct Community {
 function registerCommunity(CommunityParams params) returns (uint256 communityId)
 function updateParameters(uint256 communityId, ParameterUpdate[] updates) // Governance-gated
 function setModuleAddress(uint256 communityId, bytes32 moduleKey, address moduleAddress)
-function grantRole(uint256 communityId, address user, bytes32 role)
+function hasCommunityRole(uint256 communityId, uint64 roleId, address account) returns (bool) // reads the AccessManager
 function getCommunityModules(uint256 communityId) returns (ModuleAddresses memory)
 ```
 
@@ -667,36 +665,27 @@ function castVoteMulti(
 struct ValuableAction {
     // Economic Parameters
     uint32 membershipTokenReward;   // MembershipToken amount minted on completion
-    uint32 communityTokenReward;    // CommunityToken amount earned for period salary calculation
-    uint32 investorSBTReward;      // InvestorSBT minting for investment-type actions
 
     // Verification Parameters
     uint32 jurorsMin;              // M (minimum approvals needed)
     uint32 panelSize;              // N (total jurors selected)
     uint32 verifyWindow;           // Time limit for jury decision
-    uint32 verifierRewardWeight;   // Points earned by accurate verifiers
-    uint32 slashVerifierBps;       // Penalty for inaccurate verification
 
     // Quality Control
     uint32 cooldownPeriod;         // Minimum time between engagements of this type
     uint32 maxConcurrent;          // Maximum active engagements per person
     bool revocable;                // Can community governance revoke this SBT
-    uint32 evidenceTypes;          // Bitmask of required evidence formats
 
     // Governance Requirements
-    uint256 proposalThreshold;     // Governance tokens needed to propose new Valuable Actions
     address proposer;              // Who proposed this Valuable Action
-    bool requiresGovernanceApproval; // Whether this action needs community vote to activate
 
-    // Metadata & Automation
+    // Metadata
     string evidenceSpecCID;        // IPFS: detailed evidence requirements
     string titleTemplate;          // Template for engagement titles
-    bytes32[] automationRules;     // Integration with external systems (GitHub, etc)
 
     // Time-Based Parameters
     uint64 activationDelay;        // Governance approval → active period
     uint64 deprecationWarning;     // Time before auto-deactivation
-    bool founderVerified;          // Special status for community bootstrapping
 }
 
 // Engagement workflow: submit → verify (M-of-N) → approve → mint SBT + MembershipTokens

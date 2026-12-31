@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import type { Abi } from "viem";
-import { useAccount, useChainId, useReadContract, useWriteContract } from "wagmi";
+import { useAccount, useChainId, useReadContracts } from "wagmi";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
 import { useIpfsDocument } from "../../hooks/useIpfsDocument";
 import {
@@ -16,6 +17,8 @@ import {
 } from "../../lib/graphql/queries";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { getContractConfig } from "../../lib/contracts";
+import { ADMIN_ROLE_ID, COMMUNITY_MODERATOR_ROLE_ID } from "../../lib/roles/roles";
+import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
 import { isIpfsDocumentResponse, normalizeDateString } from "./helpers";
 import { RequestDetailBody } from "./request-detail-body.component";
 import { RequestDetailComments } from "./request-detail-comments.component";
@@ -81,6 +84,7 @@ export function RequestDetail({
   draftHrefBuilder,
   draftHrefBasePath
 }: RequestDetailProps) {
+  const t = getDraftsRequestsI18n().requestDetail;
   const normalizedRequestId = useMemo(() => normalizeRequestId(requestId), [requestId]);
   const nativeRequestId = Number(
     normalizedRequestId.includes(":") ? normalizedRequestId.split(":").pop() : normalizedRequestId
@@ -98,9 +102,6 @@ export function RequestDetail({
   const [commentsCursor, setCommentsCursor] = useState<string | undefined>(undefined);
   const [commentNodes, setCommentNodes] = useState<CommentView[]>([]);
   const [moderatingCommentId, setModeratingCommentId] = useState<string | null>(null);
-  const [linkedValuableActionId, setLinkedValuableActionId] = useState<number | null>(null);
-  const [bountyAmount, setBountyAmount] = useState<string>("0");
-  const [linkDraft, setLinkDraft] = useState("");
 
   const communityRegistryConfig = useMemo(() => {
     try {
@@ -179,31 +180,21 @@ export function RequestDetail({
   const requestHubAddress = modules?.requestHub;
   const requestHubAbi = COMMUNITY_MODULE_ABIS.requestHub;
 
-  const { data: moderatorRole } = useReadContract({
-    address: communityRegistryConfig?.address,
-    abi: (communityRegistryConfig?.abi ?? []) as Abi,
-    functionName: "MODERATOR_ROLE",
-    chainId,
+  // RequestHub lets the moderators and the admins of the community moderate.
+  const { data: moderation } = useReadContracts({
+    contracts: [COMMUNITY_MODERATOR_ROLE_ID, ADMIN_ROLE_ID].map((roleId) => ({
+      address: communityRegistryConfig?.address,
+      abi: (communityRegistryConfig?.abi ?? []) as Abi,
+      functionName: "hasCommunityRole",
+      args: request && address ? [BigInt(request.communityId), BigInt(roleId), address] : undefined,
+      chainId
+    })),
     query: {
-      enabled: Boolean(communityRegistryConfig)
+      enabled: Boolean(communityRegistryConfig && request && address)
     }
   });
 
-  const { data: hasModeratorRole } = useReadContract({
-    address: communityRegistryConfig?.address,
-    abi: (communityRegistryConfig?.abi ?? []) as Abi,
-    functionName: "hasRole",
-    args:
-      communityRegistryConfig && request && address && moderatorRole
-        ? [BigInt(request.communityId), address, moderatorRole as `0x${string}`]
-        : undefined,
-    chainId,
-    query: {
-      enabled: Boolean(communityRegistryConfig && request && address && moderatorRole)
-    }
-  });
-
-  const isModerator = Boolean(hasModeratorRole);
+  const isModerator = Boolean(moderation?.some((read) => read.result === true));
 
   const cid = request?.cid ?? undefined;
 
@@ -214,16 +205,6 @@ export function RequestDetail({
     refetch: refetchIpfs
   } = useIpfsDocument(cid, Boolean(cid));
 
-  const { data: onchainRequest } = useReadContract({
-    address: requestHubAddress,
-    abi: requestHubAbi as Abi,
-    functionName: "getRequest",
-    args: request ? [BigInt(request.id)] : undefined,
-    chainId,
-    query: {
-      enabled: Boolean(requestHubAddress && request)
-    }
-  });
 
   const ipfsDoc = useMemo(() => (isIpfsDocumentResponse(ipfsData) ? ipfsData : null), [ipfsData]);
   const ipfsMetadata = useMemo(() => {
@@ -236,7 +217,7 @@ export function RequestDetail({
     return ipfsTitle?.trim() || null;
   }, [ipfsMetadata]);
 
-  const headerTitle = displayTitle ?? (isIpfsLoading ? "Loading title…" : request ? `Request ${request.id}` : "Request");
+  const headerTitle = displayTitle ?? (isIpfsLoading ? t.loadingTitle : request ? t.requestWithId(request.id) : t.requestWord);
 
   const submittedAt = useMemo(() => {
     const candidates = [request?.createdAt, ipfsMetadata?.createdAt];
@@ -263,42 +244,13 @@ export function RequestDetail({
     setStatusDraft(request?.status ?? null);
   }, [request?.status]);
 
-  useEffect(() => {
-    if (!onchainRequest || !Array.isArray(onchainRequest)) return;
-
-    const tuple = onchainRequest as unknown as [
-      bigint,
-      string,
-      string,
-      string,
-      number,
-      bigint,
-      bigint,
-      string[],
-      bigint,
-      bigint,
-      bigint
-    ];
-
-    const bounty = tuple[9];
-    const linked = tuple[10];
-
-    setBountyAmount(bounty ? bounty.toString() : "0");
-
-    const linkedNumeric = linked ? Number(linked) : 0;
-    setLinkedValuableActionId(linkedNumeric > 0 ? linkedNumeric : null);
-    if (!linkDraft && linkedNumeric > 0) {
-      setLinkDraft(String(linkedNumeric));
-    }
-  }, [linkDraft, onchainRequest]);
-
   const { push } = useToast();
 
   const statusOptions: StatusOption[] = useMemo(
     () => [
-      { key: "OPEN_DEBATE", label: "Open debate", value: 0 },
-      { key: "FROZEN", label: "Frozen", value: 1 },
-      { key: "ARCHIVED", label: "Archived", value: 2 }
+      { key: "OPEN_DEBATE", label: t.optionOpenDebate, value: 0 },
+      { key: "FROZEN", label: t.statusFrozen, value: 1 },
+      { key: "ARCHIVED", label: t.statusArchived, value: 2 }
     ],
     []
   );
@@ -308,34 +260,34 @@ export function RequestDetail({
     setCommentError(null);
 
     if (!request) {
-      setCommentError("Request is not loaded.");
+      setCommentError(t.requestNotLoaded);
       return;
     }
 
     if (!isConnected || !address) {
-      setCommentError("Connect a wallet to comment.");
+      setCommentError(t.connectToComment);
       return;
     }
 
     const trimmed = commentBody.trim();
     if (!trimmed) {
-      setCommentError("Comment cannot be empty.");
+      setCommentError(t.commentEmpty);
       return;
     }
 
     const parentCommentId = replyTo ? parseNativeId(replyTo) : 0;
     if (!Number.isFinite(parentCommentId) || parentCommentId < 0) {
-      setCommentError("Invalid parent comment.");
+      setCommentError(t.invalidParent);
       return;
     }
 
     if (!requestHubAddress) {
-      setCommentError("RequestHub module is not registered for this community.");
+      setCommentError(t.moduleNotRegistered);
       return;
     }
 
     if (!isRequestOpen) {
-      setCommentError("Comments are closed for this request.");
+      setCommentError(t.commentsClosedForRequest);
       return;
     }
 
@@ -362,7 +314,7 @@ export function RequestDetail({
 
       const uploadJson = (await uploadRes.json()) as { cid?: string; error?: string };
       if (!uploadRes.ok || !uploadJson.cid) {
-        throw new Error(uploadJson.error ?? "Failed to upload content to IPFS");
+        throw new Error(uploadJson.error ?? t.uploadFailed);
       }
 
       optimisticId = `pending-${Date.now()}`;
@@ -394,7 +346,7 @@ export function RequestDetail({
       setReplyTo(null);
       await refetchComments();
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to post comment";
+      const message = err instanceof Error ? err.message : t.postCommentFailed;
       setCommentError(message);
 
       if (optimisticId) {
@@ -417,7 +369,7 @@ export function RequestDetail({
     const nextStatus = statusOptions.find((option) => option.key === statusDraft) ?? statusOptions[0];
 
     if (!requestHubAddress) {
-      push("RequestHub module is not registered for this community.", "error");
+      push(t.moduleNotRegistered, "error");
       return;
     }
 
@@ -432,9 +384,9 @@ export function RequestDetail({
 
       await refetch();
       await refetchComments();
-      push(`Status updated to ${nextStatus.label}.`, "success");
+      push(t.statusUpdated(nextStatus.label), "success");
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to update status";
+      const message = err instanceof Error ? err.message : t.updateStatusFailed;
       push(message, "error");
     } finally {
       setIsUpdatingStatus(false);
@@ -448,7 +400,7 @@ export function RequestDetail({
 
     const nativeCommentId = parseNativeId(commentId);
     if (!Number.isFinite(nativeCommentId) || nativeCommentId <= 0) {
-      push("Invalid comment id.", "error");
+      push(t.invalidCommentId, "error");
       return;
     }
 
@@ -461,49 +413,18 @@ export function RequestDetail({
         args: [BigInt(nativeCommentId), hide]
       });
       await refetchComments();
-      push(hide ? "Comment hidden." : "Comment unhidden.", "success");
+      push(hide ? t.commentHiddenToast : t.commentUnhiddenToast, "success");
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to moderate comment";
+      const message = err instanceof Error ? err.message : t.moderateFailed;
       push(message, "error");
     } finally {
       setModeratingCommentId(null);
     }
   };
 
-  const handleLinkValuableAction = async () => {
-    if (!request || !requestHubAddress) {
-      push("Request not loaded", "error");
-      return;
-    }
-    if (!isModerator && !isAuthor) {
-      push("Only the author or a moderator can link a Valuable Action.", "error");
-      return;
-    }
-
-    const vaIdNum = Number(linkDraft);
-    if (!Number.isFinite(vaIdNum) || vaIdNum <= 0) {
-      push("Enter a valid Valuable Action ID.", "error");
-      return;
-    }
-
-    try {
-      await writeContractAsync({
-        address: requestHubAddress,
-        abi: requestHubAbi,
-        functionName: "linkValuableAction",
-        args: [BigInt(request.id), BigInt(vaIdNum)]
-      });
-      setLinkedValuableActionId(vaIdNum);
-      push(`Linked to Valuable Action ${vaIdNum}.`, "success");
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to link Valuable Action";
-      push(message, "error");
-    }
-  };
-
   useEffect(() => {
     if (isError) {
-      push("Failed to load request. Please retry.", "error");
+      push(t.loadRequestFailedToast, "error");
     }
   }, [isError, push]);
 
@@ -551,15 +472,15 @@ export function RequestDetail({
   );
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading request…</p>;
+    return <p className="text-sm text-muted-foreground">{t.loadingRequest}</p>;
   }
 
   if (isError || !request) {
     return (
       <div className="space-y-2">
-        <p className="text-sm text-destructive">Failed to load request.</p>
+        <p className="text-sm text-destructive">{t.loadRequestFailed}</p>
         <button className="text-xs underline" onClick={() => void refetch()}>
-          Retry
+          {t.retry}
         </button>
       </div>
     );
@@ -583,10 +504,10 @@ export function RequestDetail({
     <div className="space-y-8">
       {hasCommunityMismatch ? (
         <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          This request belongs to Community #{request.communityId}, not Community #{expectedCommunityId}.{" "}
+          {t.communityMismatch(request.communityId, expectedCommunityId)}{" "}
           {correctedRequestHref ? (
             <a className="underline" href={correctedRequestHref}>
-              Open the correct route
+              {t.openCorrectRoute}
             </a>
           ) : null}
         </div>
@@ -594,7 +515,7 @@ export function RequestDetail({
 
       {requestListHref ? (
         <div className="text-sm">
-          <a className="underline" href={requestListHref}>Back to requests</a>
+          <a className="underline" href={requestListHref}>{t.backToRequests}</a>
         </div>
       ) : null}
 
@@ -606,12 +527,6 @@ export function RequestDetail({
         status={request.status}
         submittedAt={submittedAt}
         tags={request.tags}
-        linkedValuableActionId={linkedValuableActionId}
-        bountyAmount={bountyAmount}
-        canLinkValuableAction={isModerator || isAuthor}
-        linkDraft={linkDraft}
-        onLinkDraftChange={setLinkDraft}
-        onLinkValuableAction={handleLinkValuableAction}
         isWriting={isWriting}
         canModerate={isModerator}
         statusDraft={statusDraft}
@@ -663,7 +578,7 @@ export function RequestDetail({
           }
         }}
         hasMore={Boolean(commentsPageInfo?.hasNextPage)}
-        unsupportedNetworkMessage={requestHubAddress ? null : "RequestHub module is not registered for this community."}
+        unsupportedNetworkMessage={requestHubAddress ? null : t.moduleNotRegistered}
       />
     </div>
   );

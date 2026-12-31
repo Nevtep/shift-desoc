@@ -2,8 +2,9 @@
 
 import { Check, Loader2 } from "lucide-react";
 import type { AuthorityMode, DeploymentStepState } from "../../lib/deploy/types";
-import { STEP_META, WIZARD_STEP_ORDER } from "../../lib/deploy/wizard-machine";
+import { STEP_META, WIZARD_STEP_ORDER, getPlannedTransactions, type PlannedTransaction } from "../../lib/deploy/wizard-machine";
 import { getI18n } from "../../lib/i18n";
+import { DeploySafeTreasuryPanel, type SafeTreasuryInfo } from "./deploy-step-safe-treasury";
 
 type Props = {
   steps: DeploymentStepState[];
@@ -11,6 +12,8 @@ type Props = {
   authorityMode?: AuthorityMode | "";
   /** Builds the explorer URL for a confirmed transaction hash. */
   txUrl?: (txHash: `0x${string}`) => string;
+  /** SHI-247 S8: Safe/guard facts for the PROVISION_TREASURY_SAFE panel; the panel is hidden when omitted. */
+  safeTreasury?: SafeTreasuryInfo;
 };
 
 function TxItem({
@@ -18,48 +21,52 @@ function TxItem({
   total,
   confirmed,
   isCurrent,
+  isFailed,
   stepKey,
   authorityMode,
   txHash,
   txUrl,
+  planned,
   t
 }: {
   index: number;
   total: number;
   confirmed: number;
   isCurrent: boolean;
+  /** The step failed: the first unconfirmed transaction is the one Resume will retry. */
+  isFailed?: boolean;
   stepKey: string;
   authorityMode?: AuthorityMode | "";
   txHash?: `0x${string}`;
   txUrl?: (txHash: `0x${string}`) => string;
+  planned?: PlannedTransaction;
   t: ReturnType<typeof getI18n>["deploySteps"];
 }) {
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
+    PROVISION_TREASURY_SAFE: t.treasurySafe,
     DEPLOY_STACK: t.deployLayers,
     CONFIGURE_ACCESS_PERMISSIONS: t.wireRegistry,
     FINALIZE_AUTHORITY_MODE: t.handoff,
     VERIFY_DEPLOYMENT: t.verify
   };
   const TX_LABELS: Record<string, string> = {
+    PROVISION_TREASURY_SAFE: t.treasurySafe,
     DEPLOY_STACK: t.layerDeployment,
     CONFIGURE_ACCESS_PERMISSIONS: t.permissionWiring,
     FINALIZE_AUTHORITY_MODE: t.adminHandoff
   };
-  const ACCESS_WIRING_LABELS = [t.bootstrapRegistry, t.applyWiring, t.postWiring];
-  // Admin-managed only revokes the bootstrap coordinator; Governance-managed grants, then revokes.
-  const HANDOFF_LABELS =
-    authorityMode === "admin_managed" ? [t.revokeBootstrap] : [t.grantTimelock, t.revokeDeployer, t.revokeBootstrap];
+  const PLANNED_LABELS: Record<PlannedTransaction["id"], string> = {
+    prepareCommunity: t.prepareCommunity,
+    bootstrapCommunity: t.bootstrapRegistry,
+    installTreasuryGuard: t.installTreasuryGuard,
+    setUpCommunity: t.setUpCommunity,
+    finishGovernanceManaged: t.finishGovernance
+  };
   const done = index < confirmed;
   const inProgress = isCurrent && index === confirmed;
-  const baseLabel =
-    stepKey === "DEPLOY_STACK"
-      ? TX_LABELS[stepKey] ?? t.transaction
-      : stepKey === "CONFIGURE_ACCESS_PERMISSIONS"
-        ? ACCESS_WIRING_LABELS[Math.min(index, ACCESS_WIRING_LABELS.length - 1)] ?? TX_LABELS[stepKey] ?? t.transaction
-        : stepKey === "FINALIZE_AUTHORITY_MODE"
-          ? HANDOFF_LABELS[index] ?? TX_LABELS[stepKey] ?? t.transaction
-      : TX_LABELS[stepKey] ?? t.transaction;
+  const failedHere = Boolean(isFailed) && index === confirmed;
+  const baseLabel = planned ? PLANNED_LABELS[planned.id] : stepKey === "DEPLOY_STACK" ? t.layerDeployment : TX_LABELS[stepKey] ?? t.transaction;
 
   return (
     <div
@@ -83,8 +90,21 @@ function TxItem({
       <div className="flex min-w-0 flex-col gap-1">
         <span className={done ? "font-medium text-primary" : inProgress ? "font-medium text-foreground" : "text-muted-foreground"}>
           {baseLabel} {index + 1} {t.of} {total}
-          {done ? ` — ${t.confirmed}` : inProgress ? ` — ${t.confirming}` : ` — ${t.pending}`}
+          {done ? ` — ${t.confirmed}` : inProgress ? ` — ${t.confirming}` : failedHere ? ` — ${t.failed}` : ` — ${t.pending}`}
         </span>
+        {failedHere ? (
+          <span className="text-xs text-destructive">{t.resumeRetriesThis}</span>
+        ) : null}
+        {planned ? (
+          <>
+            <span className="break-all font-mono text-xs text-muted-foreground">
+              {planned.contract}.{planned.functionName}
+            </span>
+            <span data-testid="planned-tx-purpose" className="break-words text-xs text-muted-foreground/90">
+              {t.plannedPurpose[planned.id]}
+            </span>
+          </>
+        ) : null}
         {done && txHash && txUrl ? (
           <a
             href={txUrl(txHash)}
@@ -100,10 +120,11 @@ function TxItem({
   );
 }
 
-export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, txUrl }: Props) {
+export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, txUrl, safeTreasury }: Props) {
   const t = getI18n().deploySteps;
   const SHORT_LABELS: Record<string, string> = {
     PRECHECKS: t.preflight,
+    PROVISION_TREASURY_SAFE: t.treasurySafe,
     DEPLOY_STACK: t.deployLayers,
     CONFIGURE_ACCESS_PERMISSIONS: t.wireRegistry,
     FINALIZE_AUTHORITY_MODE: t.handoff,
@@ -122,12 +143,17 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
   const idx = currentIdx < 0 ? order.length - 1 : Math.max(0, currentIdx);
 
   const currentStep = order[idx];
+  // The plan is known before the first signature; the total never grows past it.
+  const plannedTxs = currentStep ? getPlannedTransactions(currentStep.key, authorityMode, { eoaTreasury: Boolean(safeTreasury?.eoaTreasury) }) : [];
   const currentStepTxSlots =
-    currentStep?.status === "running"
-      ? Math.max(currentStep.expectedTxCount, currentStep.confirmedTxCount + 1)
-      : currentStep?.expectedTxCount ?? 0;
+    plannedTxs.length > 0
+      ? plannedTxs.length
+      : currentStep?.status === "running" && currentStep.expectedTxCount > 0
+        ? Math.max(currentStep.expectedTxCount, currentStep.confirmedTxCount + 1)
+        : currentStep?.expectedTxCount ?? 0;
+  const stepFailed = currentStep?.status === "failed" && plannedTxs.length > 0;
   const hasTxList =
-    currentStep && currentStepTxSlots > 0 && currentStep.status === "running";
+    currentStep && currentStepTxSlots > 0 && (currentStep.status === "running" || stepFailed);
 
   return (
     <section className="mx-auto flex w-full max-w-2xl flex-col items-center gap-6 pt-2">
@@ -149,15 +175,23 @@ export function DeployStepList({ steps, betweenTxListAndStepper, authorityMode, 
                 total={currentStepTxSlots}
                 confirmed={currentStep.confirmedTxCount}
                 isCurrent={currentStep.status === "running"}
+                isFailed={stepFailed}
                 stepKey={currentStep.key}
                 authorityMode={authorityMode}
                 txHash={currentStep.txHashes?.[i]}
                 txUrl={txUrl}
+                planned={plannedTxs[i]}
                 t={t}
               />
             ))}
           </div>
         </div>
+      ) : null}
+      {safeTreasury ? (
+        <DeploySafeTreasuryPanel
+          {...safeTreasury}
+          status={order.find((s) => s.key === "PROVISION_TREASURY_SAFE")?.status ?? "pending"}
+        />
       ) : null}
       {betweenTxListAndStepper}
       <div className="flex w-full items-start justify-center gap-1 sm:gap-2">

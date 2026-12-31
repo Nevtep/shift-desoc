@@ -10,12 +10,13 @@ async function main() {
     throw new Error("No deployment found in deployments/*.json");
   }
 
-  await verifyCommunityDeployment(
+  const mode = await verifyCommunityDeployment(
     deployment.communityId,
     deployment.addresses as CommunityStackAddresses,
+    deployment.deployer,
   );
 
-  console.log(`✅ Verification checks passed for communityId=${deployment.communityId}`);
+  console.log(`✅ Verification checks passed for communityId=${deployment.communityId} (${mode})`);
 }
 
 main().catch((error) => {

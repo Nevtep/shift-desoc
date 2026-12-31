@@ -1,7 +1,7 @@
 import { getI18n } from "../i18n";
 
-// Indexer vocabulary (apps/indexer/src/index.ts): PENDING | APPROVED | REJECTED | REVOKED.
-export const ENGAGEMENT_STATUSES = ["PENDING", "APPROVED", "REJECTED", "REVOKED"] as const;
+// Indexer vocabulary (apps/indexer/src/index.ts): PENDING | APPROVED | REJECTED.
+export const ENGAGEMENT_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const;
 export type EngagementStatus = (typeof ENGAGEMENT_STATUSES)[number];
 
 export function normalizeEngagementStatus(raw: string | null | undefined): EngagementStatus | null {

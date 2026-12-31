@@ -40,6 +40,20 @@ In addition to CLI operations, Manager Home now includes a user-signed deploy wi
 - Verification must assert the selected post-deploy authority state rather than assuming Timelock handoff for every run.
 - Wizard deploy/address-loading flow remains unchanged; the new choice only changes the final authority holder and the verification expectation.
 
+#### Manager Write Surfaces and Authority Modes
+
+The Manager has **no global mode switch for writes**. Each write surface asks the AccessManager, for the connected wallet and the target selector, whether the wallet can call it (`canCall`, only an immediate call with no delay counts), and a read failure is treated as "not allowed" (fail closed).
+
+- **Wallet holds the role (Admin-managed, deployer acting as admin)**: the surface writes directly.
+- **Wallet does not hold the role (Governance-managed, where the Timelock holds the role)**: the surface saves a governance draft that the proposal builder prefills, when a Governor is registered; a few surfaces disable the button with a reason instead.
+- The post-deploy mode itself (`governance_managed` when the Timelock holds `ADMIN_ROLE`) is derived for display in the community overview; write surfaces do not consume it.
+
+Known gaps in the current Manager (the contracts are not affected):
+
+> **Planned ([SHI-301](https://linear.app/phantom-cortex/issue/SHI-301)):** one shared write-surface pattern for every Manager write. Today, in an Admin-managed community, a wallet without the role can still be offered "create proposal" that no timelock can execute; the role-change form does not check `canCall` and has no draft for AccessManager; the generic module form writes without simulating first; the Params banner reads a single setter; and valuable-action create assumes a governance path exists.
+
+Two flows have their own page in the Manager: operations with an AccessManager delay (schedule, execute, cancel) at `/communities/<id>/governance/delayed-operations`, and "Move to governance" at `/communities/<id>/governance/handoff`. The script `scripts/hardhat/handoff-community-governance.ts` does the same handoff; it refuses to run while the MembershipToken total supply is 0.
+
 #### Verify Access Wiring (No Deployments JSON Dependency)
 
 Run verification with run-scoped addresses from the same wizard session (or explicit address args):
@@ -49,10 +63,14 @@ pnpm --filter @shift/web run verify:access-wiring -- \
   --rpcUrl "$RPC_BASE_SEPOLIA" --chain base_sepolia \
   --accessManager 0x... --timelock 0x... \
   --valuableActionRegistry 0x... --verifierElection 0x... --verifierManager 0x... \
-  --verifierPowerToken 0x... --positionManager 0x... --cohortRegistry 0x... \
-  --investmentCohortManager 0x... --revenueRouter 0x... --treasuryAdapter 0x... \
+  --verifierPowerToken 0x... --engagements 0x... --positionManager 0x... --credentialManager 0x... \
+  --membershipToken 0x... --valuableActionSBT 0x... --cohortRegistry 0x... --investmentCohortManager 0x... \
+  --commerceDisputes 0x... --housingManager 0x... \
+  --revenueRouter 0x... --treasuryAdapter 0x... \
   --marketplace 0x...
 ```
+
+All of these addresses are required: the script exits with an error when one is missing or is not a valid address. The checks are derived from the single access matrix (see the [Access Role Matrix](Access-Role-Matrix.md)), so the same list drives the wizard, the deploy scripts and this verification.
 
 The script prints JSON rows with:
 
@@ -85,8 +103,8 @@ Operational notes:
 
 **Use for:**
 - ✅ Creating new communities
-- ✅ Granting moderator/curator roles
-- ✅ Setting governance parameters (timing, eligibility, revenue splits)
+- ✅ Granting the moderator role
+- ✅ Setting governance parameters (timing, revenue policy, verifier parameters)
 - ✅ Configuring verifier system (VPT parameters)
 - ✅ Managing timelock roles (proposer/executor/canceller/admin)
 
@@ -204,20 +222,22 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:create \
 # ✅ Community registered with ID 2
 # 🔗 Setting module addresses...
 # ✅ Module addresses set
-# 👑 Founder/admin: 0xYourAddress
+# 👑 Registered by an admin of its AccessManager: 0xYourAddress
 ```
 
 **What it does:**
 1. Calls `CommunityRegistry.registerCommunity()`
-2. Grants deployer address community admin role automatically
+2. Grants no role: the admins are the holders of `ADMIN_ROLE` in the AccessManager of the community
 3. Sets all module addresses (governor, timelock, requestHub, draftsManager, etc.)
 4. Returns new community ID
+
+Needs an AccessManager that no community uses yet, where the caller holds `ADMIN_ROLE`: each community has its own, and the registry refuses one that is taken. The one of an already deployed community in `deployments/<network>.json` therefore reverts. To create a community with its own contracts use the deploy wizard or `scripts/hardhat/deploy-community-stack.ts`.
 
 ---
 
 ### 2. Grant Community Roles
 
-**Grant moderator or curator roles to users**
+**Grant the moderator role, on the AccessManager of the community**
 
 ```bash
 HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role <communityId> <role> <address>
@@ -225,15 +245,11 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role <communityId> <role> <address
 
 **Roles:**
 - `moderator` - Can freeze/archive RequestHub posts and DraftsManager discussions
-- `curator` - Can manage community content and metadata
 
 **Examples:**
 ```bash
 # Grant moderator role
 HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role 2 moderator 0xAbc123...
-
-# Grant curator role
-HARDHAT_NETWORK=base_sepolia pnpm admin:grant-role 2 curator 0xDef456...
 ```
 
 ---
@@ -261,40 +277,31 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance <communityId> <deb
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 2 86400 259200 86400
 ```
 
-#### 3b. Eligibility Parameters
+#### 3b. Eligibility Parameters (removed)
 
-```bash
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params eligibility <communityId> <minSeniority> <minSBTs> <proposalThresholdWei>
-```
-
-**Arguments:**
-- `minSeniority` - Minimum account age in seconds (0 = no restriction)
-- `minSBTs` - Minimum ValuableActionSBT count (0 = no restriction)
-- `proposalThresholdWei` - Minimum MembershipTokens to propose (in wei)
-
-**Example:**
-```bash
-# No restrictions, 100 tokens to propose
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params eligibility 2 0 0 100000000000000000000
-```
+> **Removed (SHI-283):** `minSeniority` and `minSBTs` no longer exist in `ParamController`: nothing enforced them and submission is open by design, so `setEligibilityParams` was removed. Do not use `pnpm admin:set-params eligibility`. The proposal threshold is a Governor setting changed through a proposal (`setProposalThreshold`), not a ParamController value.
 
 #### 3c. Revenue Policy
 
 ```bash
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue <communityId> <workersBps> <treasuryBps> <investorsBps> <spilloverTarget>
+cast send <paramController> "setRevenuePolicy(uint256,uint16,uint16)" <communityId> <investorShareCapBps> <workShareBps>
 ```
 
-**Arguments (all in basis points, must sum to 10000):**
-- `workersBps` - Workers share (2500 = 25%)
-- `treasuryBps` - Treasury share (2500 = 25%)
-- `investorsBps` - Investors share (5000 = 50%)
-- `spilloverTarget` - Where excess goes: `0` = workers, `1` = treasury
+Or with the CLI: `pnpm admin:set-params revenue <communityId> <investorShareCapBps> <workShareBps>` (`scripts/manage-communities.ts`). The real function is `ParamController.setRevenuePolicy(communityId, investorShareCapBps, workShareBps)` (`contracts/modules/ParamController.sol:381`). It is a restricted write: after the timelock is registered it goes through a governance proposal.
+
+**Arguments:**
+- `investorShareCapBps` - Most of each sale that investor cohorts may take together, per sale (general cohorts plus that offer's project cohorts). Default 5000 = 50%. Lowering it never touches existing cohorts; it only limits new rounds.
+- `workShareBps` - What investors do not take is split between the workers' position pool (this share) and the treasury (the rest). Default 5000 = 50/50. With no active positions the work part goes to the treasury.
+
+Investors are paid first, and only from sales in the investment currency. **Constraint:** each value `<= 10000` (reverts `Bps > 100%`).
 
 **Example:**
 ```bash
-# 40% workers, 30% treasury, 30% investors, spillover to workers
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 4000 3000 3000 0
+# Investors may take up to 30% of a sale; the rest is split 60% positions / 40% treasury
+cast send <paramController> "setRevenuePolicy(uint256,uint16,uint16)" 2 3000 6000
 ```
+
+The investor objection window for a new store currency is a separate setting: `setCurrencyObjectionWindow(communityId, seconds)`, 1 to 30 days, default 7 days.
 
 #### 3d. Verifier Parameters
 
@@ -304,15 +311,15 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier <communityId> <panel
 
 **Arguments:**
 - `panelSize` - Verifiers selected per claim (3-9 recommended)
-- `minApprovals` - M-of-N minimum approvals needed
-- `maxPanels` - Maximum concurrent verification panels
+- `minApprovals` - Stored as `VERIFIER_MIN` but **not consumed** (quorum comes from the action's `jurorsMin`)
+- `maxPanels` - `MAX_PANELS_PER_EPOCH`: per-epoch cap on verification credits per juror (read by `Engagements`)
 - `useWeighting` - Use VPT amounts as weights: `true` | `false`
 - `maxWeight` - Maximum weight per verifier
-- `cooldown` - Fraud cooldown period in seconds
+- `cooldown` - Stored as `COOLDOWN_AFTER_FRAUD` but **not consumed** by any contract
 
 **Example:**
 ```bash
-# 5 verifiers, need 3 approvals, max 20 panels, weighted, 1 day cooldown
+# panelSize and minApprovals are stored but unused; maxPanels is the per-epoch credit cap
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier 2 5 3 20 true 1000 86400
 ```
 
@@ -350,6 +357,8 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:timelock renounce admin
 ---
 
 # System Management CLI
+
+> **Not available.** `package.json` has no `manage` command, and the script behind it is in `scripts/legacy/`. Use the Manager or `cast`. To submit work and pay the draw of its jury, see [section 2.7 of the validation runbook](BaseSepolia-Admin-Validation-Runbook.md#27-test-a-jury-draw).
 
 **Script:** `scripts/manage-system.ts`
 
@@ -660,11 +669,11 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:create \
 # Step 2: Set governance parameters (1d debate, 3d vote, 1d delay)
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params governance 2 86400 259200 86400
 
-# Step 3: Set eligibility rules (no age/SBT restrictions, 100 tokens to propose)
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params eligibility 2 0 0 100000000000000000000
+# Step 3: (eligibility rules were removed; nothing to set)
 
-# Step 4: Set revenue policy (40% workers, 30% treasury, 30% investors)
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 4000 3000 3000 0
+# Step 4: Set revenue policy (investor cap and work share)
+# Revenue policy: investor cap and work share, see 3c
+HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 5000 5000
 
 # Step 5: Set verifier parameters (5 jurors, need 3, max 20 panels, weighted)
 HARDHAT_NETWORK=base_sepolia pnpm admin:set-params verifier 2 5 3 20 true 1000 86400
@@ -857,13 +866,12 @@ HARDHAT_NETWORK=base_sepolia pnpm deploy:base-sepolia
 
 **Fix:**
 ```bash
-# Check current ParamController governance
-cast call <PARAM_CONTROLLER> "governance()(address)" --rpc-url <RPC_URL>
-
-# Update governance if needed (requires current governance signature)
-cast send <PARAM_CONTROLLER> "updateGovernance(address)" <NEW_GOV> \
-  --private-key $PRIVATE_KEY --rpc-url <RPC_URL>
+# The AccessManager of the community (first field), and whether the wallet holds ADMIN_ROLE there
+cast call <COMMUNITY_REGISTRY> "getCommunityModules(uint256)" <COMMUNITY_ID> --rpc-url <RPC_URL>
+cast call <ACCESS_MANAGER> "hasRole(uint64,address)(bool,uint32)" 0 <WALLET> --rpc-url <RPC_URL>
 ```
+
+Only an admin of the community can set them. In a Governance-managed community that is the timelock: create a governance proposal that calls the ParamController.
 
 ### "Insufficient funds for gas"
 
@@ -875,13 +883,12 @@ cast balance <YOUR_ADDRESS> --rpc-url <RPC_URL>
 # Fund from faucet (testnet) or transfer (mainnet)
 ```
 
-### "Revenue split must sum to 10000 bps"
+### "Bps > 100%"
 
 **Fix:**
 ```bash
-# Ensure workers + treasury + investors = 10000 (100%)
-# Example: 4000 + 3000 + 3000 = 10000 ✓
-HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 4000 3000 3000 0
+# Ensure investorShareCapBps <= 10000 and workShareBps <= 10000 (100%)
+# Revenue policy: see 3c
 ```
 
 ---
@@ -895,16 +902,13 @@ HARDHAT_NETWORK=base_sepolia pnpm admin:set-params revenue 2 4000 3000 3000 0
 pnpm admin:create <name> <desc> <metadataURI> [parentId]
 
 # Grant roles
-pnpm admin:grant-role <communityId> <moderator|curator> <address>
+pnpm admin:grant-role <communityId> <moderator> <address>
 
 # Set governance params
 pnpm admin:set-params governance <cid> <debate> <vote> <exec>
 
-# Set eligibility params
-pnpm admin:set-params eligibility <cid> <minAge> <minSBTs> <threshold>
-
 # Set revenue policy
-pnpm admin:set-params revenue <cid> <workers> <treasury> <investors> <spillover>
+pnpm admin:set-params revenue <cid> <investorShareCapBps> <workShareBps>
 
 # Set verifier params
 pnpm admin:set-params verifier <cid> <panel> <min> <maxPanels> <weight> <maxW> <cool>

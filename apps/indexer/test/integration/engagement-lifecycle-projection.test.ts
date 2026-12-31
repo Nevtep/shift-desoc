@@ -5,11 +5,10 @@ import {
   projectAppealResolved,
   projectAppealSubmitted,
   projectEngagementResolved,
-  projectEngagementRevoked,
   projectEngagementSubmitted,
 } from "../../src/engagements/projection";
 
-// Minimal in-memory stand-in for Ponder's context.db (insert/update/select used by the projection).
+// Minimal in-memory stand-in for Ponder's context.db (find/insert/update, the real Ponder 0.7 indexing-store surface).
 const createDb = () => {
   const tables = new Map<unknown, Map<string, Record<string, unknown>>>([
     [engagements, new Map()],
@@ -40,18 +39,8 @@ const createDb = () => {
         },
       };
     },
-    select() {
-      return {
-        from(table: unknown) {
-          return {
-            where(expr: { queryChunks: any[] }) {
-              const id = expr.queryChunks.find((c) => c && typeof c === "object" && typeof c.value === "string" && !("name" in c))?.value;
-              return { limit: async () => (rows(table).has(id) ? [rows(table).get(id)] : []) };
-            },
-          };
-        },
-      };
-    },
+    // Real Ponder 0.7 store surface: find/insert/update/delete/sql. No select() (a regression guard).
+    find: async (table: unknown, key: { id: string }) => rows(table).get(key.id) ?? null,
     snapshot: () =>
       JSON.stringify([...tables.values()].map((t) => [...t.entries()]), (_k, v) => (typeof v === "bigint" ? `${v}n` : v)),
   };
@@ -74,7 +63,7 @@ const submit = (db: any, engagementId = 7) =>
   });
 
 describe("engagement lifecycle projection", () => {
-  it("submit -> resolve(approved) -> revoke stores tallies, status and event evidence", async () => {
+  it("submit -> resolve(approved) stores tallies, status and event evidence", async () => {
     const db = createDb();
     await submit(db);
     await projectEngagementResolved(db, {
@@ -83,15 +72,7 @@ describe("engagement lifecycle projection", () => {
     });
     expect(db.tables.get(engagements).get("3:7")).toMatchObject({
       status: "APPROVED", approvalsCount: 2, rejectionsCount: 1, resolvedAt: T1,
-      lastEventName: "EngagementResolved", lastEventTxHash: "0xtx2", lastEventBlock: 20n, revokedBy: null,
-    });
-
-    await projectEngagementRevoked(db, {
-      communityId: 3, engagementId: 7, revoker: "0xgov", resolvedAt: T1, evidence: ev("EngagementRevoked", "0xtx3", 30n),
-    });
-    expect(db.tables.get(engagements).get("3:7")).toMatchObject({
-      status: "REVOKED", revokedBy: "0xgov", approvalsCount: 2,
-      lastEventName: "EngagementRevoked", lastEventTxHash: "0xtx3", lastEventBlock: 30n,
+      lastEventName: "EngagementResolved", lastEventTxHash: "0xtx2", lastEventBlock: 20n,
     });
   });
 

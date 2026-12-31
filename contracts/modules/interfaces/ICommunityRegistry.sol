@@ -24,15 +24,17 @@ interface ICommunityRegistry {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
+        address sbtPermissions;
+        address positionSanctions;
         address housingManager;
         address projectFactory;
     }
 
-    function getTimelock(uint256 communityId) external view returns (address);
-    function communityAdmins(uint256 communityId, address account) external view returns (bool);
+    /// @dev True when `account` holds `roleId` in the AccessManager of the community, without an execution delay
+    function hasCommunityRole(uint256 communityId, uint64 roleId, address account) external view returns (bool);
     function getCommunityModules(uint256 communityId) external view returns (ModuleAddresses memory);
 }

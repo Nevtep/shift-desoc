@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 /**
  * Verify Engagement Script - Base Sepolia
@@ -19,6 +20,7 @@ const ENGAGEMENT_ID = 1; // Engagement ID to verify
 const VOTE_DECISION = true; // true = APPROVE, false = REJECT
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("🔍 Verify Engagement - Base Sepolia");
   console.log("============================================================");
 

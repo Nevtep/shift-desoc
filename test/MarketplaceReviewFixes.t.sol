@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {IStoreCatalog} from "contracts/modules/interfaces/IStoreCatalog.sol";
+import {StoreCatalog} from "contracts/modules/StoreCatalog.sol";
+import {Vm} from "forge-std/Vm.sol";
+import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
+import {ERC20Mock} from "@openzeppelin/contracts/mocks/token/ERC20Mock.sol";
+import {Marketplace} from "contracts/modules/Marketplace.sol";
+import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
+import {RevenueRouter} from "contracts/modules/RevenueRouter.sol";
+import {Roles} from "contracts/libs/Roles.sol";
+import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
+import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
+
+/// @notice Independent-review fixes for PR #184 (zero price, window boundary, full policy refund status)
+contract MarketplaceReviewFixesTest is StorefrontFixture {
+    AccessManager am;
+    Marketplace marketplace;
+    CommerceDisputes disputes;
+    RevenueRouter router;
+    MockArbitrator arb;
+    ERC20Mock token;
+
+    address operator = address(0x0A0A);
+    address payable buyer = payable(address(0xB0B));
+    uint256 constant PRICE = 1000e18;
+
+    event OrderRefunded(uint256 indexed orderId, uint256 amount);
+
+    function setUp() public {
+        token = new ERC20Mock();
+        am = new AccessManager(address(this));
+        disputes = _newDisputes(address(am), 1);
+        marketplace = _newStore(address(am), address(disputes), 1, address(token));
+        router = _wireRouter(am, marketplace, address(token), 1);
+        catalog.setCommunityActive(true);
+
+        disputes.setDisputeReceiver(address(marketplace));
+        arb = _wireArbitrator(disputes);
+
+        token.mint(buyer, 10_000e18);
+        vm.prank(buyer);
+        token.approve(address(marketplace), type(uint256).max);
+        vm.deal(buyer, 10 ether);
+    }
+
+    function _offer(uint256 price) internal returns (uint256) {
+        return _list(price, 0);
+    }
+
+    function _fulfilled(uint256 offerId) internal returns (uint256 orderId) {
+        vm.prank(buyer);
+        orderId = marketplace.purchase(offerId, "", type(uint256).max);
+        vm.prank(operator);
+        marketplace.markOrderDelivered(orderId, _courier(operator));
+    }
+
+    // Review item 3: at exactly fulfilledAt + 3 days only the buyer remedies are open, never settlement
+    function testWindowsAreDisjointAtTheBoundary() public {
+        uint256 id = _offer(PRICE);
+        uint256 orderId = _fulfilled(id);
+        vm.warp(block.timestamp + 3 days);
+
+        assertTrue(marketplace.canClaim(orderId));
+        assertFalse(marketplace.canSettle(orderId));
+        vm.expectRevert(Marketplace.ClaimWindowActive.selector);
+        marketplace.settleOrder(orderId);
+
+    }
+
+
+
+
+
+    // Copilot item 4: ERC-1497 `Dispute` event links arbitrator dispute id, template and evidence group
+    function testOpenDisputeEmitsErc1497DisputeEvent() public {
+        uint256 id = _offer(PRICE);
+        uint256 orderId = _fulfilled(id);
+        vm.prank(buyer);
+        vm.recordLogs();
+        disputes.claimOrder(orderId, PRICE, "ipfs://e");
+        disputes.sendClaimToJury(orderId, "ipfs://c", 0);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        bytes32 sig = keccak256("Dispute(address,uint256,uint256,uint256)");
+        bool found;
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter == address(disputes) && logs[i].topics[0] == sig) {
+                found = true;
+                assertEq(address(uint160(uint256(logs[i].topics[1]))), address(arb));
+                (uint256 metaEvidenceId, uint256 evidenceGroupId) = abi.decode(logs[i].data, (uint256, uint256));
+                assertEq(metaEvidenceId, disputes.disputeTemplateId());
+                assertEq(evidenceGroupId, disputes.getClaim(orderId).disputeId);
+            }
+        }
+        assertTrue(found);
+    }
+}

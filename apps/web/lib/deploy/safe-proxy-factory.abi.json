@@ -1,0 +1,20 @@
+[
+  {
+    "type": "function",
+    "name": "createProxyWithNonce",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      { "name": "_singleton", "type": "address" },
+      { "name": "initializer", "type": "bytes" },
+      { "name": "saltNonce", "type": "uint256" }
+    ],
+    "outputs": [{ "name": "proxy", "type": "address" }]
+  },
+  {
+    "type": "function",
+    "name": "proxyCreationCode",
+    "stateMutability": "pure",
+    "inputs": [],
+    "outputs": [{ "name": "", "type": "bytes" }]
+  }
+]

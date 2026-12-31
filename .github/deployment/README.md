@@ -40,7 +40,7 @@ This flow guarantees:
 
 ## Surgical redeploys (updated contracts)
 - ValuableActionRegistry + Engagements refresh: `npx hardhat run scripts/redeploy-valuable-actions.ts --network base_sepolia` (updates CommunityRegistry modules and deployments/latest.json).
-- RequestHub-only refresh: `npx hardhat run scripts/hardhat/deploy-requesthub-only.ts --network base_sepolia` (updates deployments JSON and startBlock if missing).
+- RequestHub-only refresh: `npx hardhat run scripts/hardhat/deploy-requesthub-only.ts --network base_sepolia` (updates deployments JSON and startBlock if missing). The new hub takes requests once a community admin lists it with `CommunityRegistry.setModuleAddress`.
 - These targeted scripts are expected since VARegistry/RequestHub changed; keep deployments/latest.json consistent after use.
 
 ## Other helpers

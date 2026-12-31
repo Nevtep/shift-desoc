@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 /**
  * Register as Verifier Script - Base Sepolia
@@ -19,6 +20,7 @@ const BOND_AMOUNT = ethers.parseEther("100"); // 100 MembershipTokens as verifie
 const COMMUNITY_ID = 1;
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("👥 Register as Verifier - Base Sepolia");
   console.log("============================================================");
 

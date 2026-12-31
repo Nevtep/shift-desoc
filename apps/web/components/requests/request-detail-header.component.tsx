@@ -1,7 +1,8 @@
-import Link from "next/link";
 
+import { getDraftsRequestsI18n } from "../../lib/i18n-drafts-requests";
 import { formatDate, statusBadge } from "./helpers";
 import type { RequestStatus } from "./types";
+import { Select } from "../ui/select";
 
 export type RequestDetailHeaderProps = {
   title: string;
@@ -11,12 +12,6 @@ export type RequestDetailHeaderProps = {
   status: RequestStatus;
   submittedAt?: string | number | Date | null;
   tags?: string[];
-  linkedValuableActionId?: number | null;
-  bountyAmount: string;
-  canLinkValuableAction: boolean;
-  linkDraft: string;
-  onLinkDraftChange: (value: string) => void;
-  onLinkValuableAction: () => void;
   isWriting: boolean;
   canModerate: boolean;
   statusDraft: string | null;
@@ -34,12 +29,6 @@ export function RequestDetailHeader({
   status,
   submittedAt,
   tags,
-  linkedValuableActionId,
-  bountyAmount,
-  canLinkValuableAction,
-  linkDraft,
-  onLinkDraftChange,
-  onLinkValuableAction,
   isWriting,
   canModerate,
   statusDraft,
@@ -48,24 +37,25 @@ export function RequestDetailHeader({
   onStatusUpdate,
   isUpdatingStatus
 }: RequestDetailHeaderProps) {
+  const t = getDraftsRequestsI18n().requestDetail;
   return (
     <section className="space-y-3">
       <div className="card">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-medium">{title}</h2>
-          <span className="text-xs text-muted-foreground">ID {requestId}</span>
+          <span className="text-xs text-muted-foreground">{t.idLabel(requestId)}</span>
         </div>
         <dl className="mt-3 grid gap-2 text-sm text-muted-foreground">
           <div className="flex items-center gap-2">
-            <dt className="font-medium text-foreground">Community</dt>
+            <dt className="font-medium text-foreground">{t.community}</dt>
             <dd>{communityId}</dd>
           </div>
           <div className="flex items-center gap-2">
-            <dt className="font-medium text-foreground">Author</dt>
+            <dt className="font-medium text-foreground">{t.author}</dt>
             <dd>{author}</dd>
           </div>
           <div className="flex items-center gap-2">
-            <dt className="font-medium text-foreground">Status</dt>
+            <dt className="font-medium text-foreground">{t.status}</dt>
             <dd>
               <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${statusBadge(status).className}`}>
                 {statusBadge(status).label}
@@ -73,7 +63,7 @@ export function RequestDetailHeader({
             </dd>
           </div>
           <div className="flex items-center gap-2">
-            <dt className="font-medium text-foreground">Submitted</dt>
+            <dt className="font-medium text-foreground">{t.submitted}</dt>
             <dd>{formatDate(submittedAt)}</dd>
           </div>
         </dl>
@@ -87,45 +77,10 @@ export function RequestDetailHeader({
           </div>
         ) : null}
 
-        <div className="mt-4 grid gap-2 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-foreground">Linked Valuable Action</span>
-            <span className="text-muted-foreground">
-              {linkedValuableActionId ? `Valuable Action ${linkedValuableActionId}` : "Not linked"}
-            </span>
-            {linkedValuableActionId ? (
-              <Link className="text-xs underline" href={`/engagements?valuableActionId=${linkedValuableActionId}`}>
-                Submit or view engagements
-              </Link>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-foreground">Bounty</span>
-            <span className="text-muted-foreground">{bountyAmount ?? "0"}</span>
-          </div>
-          {canLinkValuableAction ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                value={linkDraft}
-                onChange={(e) => onLinkDraftChange(e.target.value)}
-                className="w-40 rounded border border-border bg-background px-2 py-1 text-xs"
-                placeholder="Enter VA ID"
-              />
-              <button
-                type="button"
-                onClick={() => void onLinkValuableAction()}
-                className="btn-primary-sm"
-                disabled={isWriting}
-              >
-                {linkedValuableActionId ? "Update link" : "Link VA"}
-              </button>
-            </div>
-          ) : null}
-        </div>
         {canModerate ? (
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">Moderation:</span>
-            <select
+            <span className="font-medium text-foreground">{t.moderation}</span>
+            <Select
               value={statusDraft ?? statusOptions[0]?.key}
               onChange={(e) => onStatusDraftChange(e.target.value)}
               className="rounded border border-border bg-background px-2 py-1 text-xs"
@@ -136,14 +91,14 @@ export function RequestDetailHeader({
                   {option.label}
                 </option>
               ))}
-            </select>
+            </Select>
             <button
               type="button"
               onClick={() => void onStatusUpdate()}
               disabled={isUpdatingStatus || isWriting}
               className="btn-primary-sm"
             >
-              {isUpdatingStatus ? "Updating…" : "Update status"}
+              {isUpdatingStatus ? t.updating : t.updateStatus}
             </button>
           </div>
         ) : null}

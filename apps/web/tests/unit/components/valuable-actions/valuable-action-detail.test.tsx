@@ -5,7 +5,7 @@ import { ValuableActionDetail } from "../../../../components/valuable-actions/va
 
 describe("ValuableActionDetail", () => {
   it("renders placeholder when no action selected", () => {
-    render(<ValuableActionDetail action={null} />);
+    render(<ValuableActionDetail communityId={1} action={null} />);
 
     expect(screen.getByText(/Select a valuable action/i)).toBeInTheDocument();
   });
@@ -13,6 +13,7 @@ describe("ValuableActionDetail", () => {
   it("renders canonical lifecycle fields", () => {
     render(
       <ValuableActionDetail
+        communityId={1}
         action={{
           id: "1:2",
           communityId: 1,

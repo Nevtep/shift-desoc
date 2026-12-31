@@ -1,4 +1,6 @@
-import { resolveTargetAddress, type CommunityModuleAddressMap } from "../actions/target-resolution";
+import type { Address } from "viem";
+
+import { nonZeroAddress, resolveTargetAddress, type CommunityModuleAddressMap } from "../actions/target-resolution";
 
 import type {
   DirectProposalGuardResult,
@@ -110,4 +112,45 @@ export function validateComposerAllowlist(params: {
   }
 
   return { ok: true };
+}
+
+type ModuleLike = Partial<Record<string, Address | undefined>> | null | undefined;
+
+/**
+ * Community module addresses the composer resolves targets with. The treasury Safe (`treasuryVault`), the community token, the project factory and
+ * the access manager come from the module record; the TreasuryPolicyGuard is not a registry module, it is `TreasuryAdapter.guard()`
+ * and is passed in (on-chain custody read). WorkOffers is an extension module and is passed in too (`useExtensionModule`).
+ * The community token is an optional add-on: it is passed in when exactly one is installed (`useInstalledTokens`).
+ */
+export function buildModuleAddressMap(modules: ModuleLike, extras: { treasuryPolicyGuard?: Address | null; workOffers?: Address | null; communityToken?: Address | null } = {}): CommunityModuleAddressMap {
+  const m = modules ?? {};
+  return {
+    membershipToken: m.membershipToken,
+    draftsManager: m.draftsManager,
+    engagements: m.engagementsManager,
+    valuableActionRegistry: m.valuableActionRegistry,
+    verifierPowerToken: m.verifierPowerToken,
+    verifierElection: m.verifierElection,
+    verifierManager: m.verifierManager,
+    valuableActionSBT: m.valuableActionSBT,
+    positionManager: m.positionManager,
+    credentialManager: m.credentialManager,
+    cohortRegistry: m.cohortRegistry,
+    investmentCohortManager: m.investmentCohortManager,
+    revenueRouter: m.revenueRouter,
+    treasuryAdapter: m.treasuryAdapter,
+    paramController: m.paramController,
+    commerceDisputes: m.commerceDisputes,
+    marketplace: m.marketplace,
+    housingManager: m.housingManager,
+    storeCatalog: nonZeroAddress(m.storeCatalog),
+    sbtPermissions: nonZeroAddress(m.sbtPermissions),
+    positionSanctions: nonZeroAddress(m.positionSanctions),
+    projectFactory: nonZeroAddress(m.projectFactory),
+    accessManager: m.accessManager,
+    treasuryVault: m.treasuryVault,
+    treasuryPolicyGuard: extras.treasuryPolicyGuard ?? undefined,
+    workOffers: extras.workOffers ?? undefined,
+    communityToken: extras.communityToken ?? undefined,
+  };
 }

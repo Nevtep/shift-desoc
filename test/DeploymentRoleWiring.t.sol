@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
 import {Test} from "forge-std/Test.sol";
+import {StorefrontFixture} from "test/utils/StorefrontFixture.sol";
 import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
 import {ParamController} from "contracts/modules/ParamController.sol";
 import {CommunityRegistry} from "contracts/modules/CommunityRegistry.sol";
@@ -14,6 +16,7 @@ import {CredentialManager} from "contracts/modules/CredentialManager.sol";
 import {CommerceDisputes} from "contracts/modules/CommerceDisputes.sol";
 import {Marketplace} from "contracts/modules/Marketplace.sol";
 import {HousingManager} from "contracts/modules/HousingManager.sol";
+import {MockArbitrator} from "test/mocks/MockArbitrator.sol";
 import {Roles} from "contracts/libs/Roles.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 
@@ -47,7 +50,7 @@ contract ERC20MockRole {
     }
 }
 
-contract DeploymentRoleWiringTest is Test {
+contract DeploymentRoleWiringTest is StorefrontFixture {
     AccessManager accessManager;
     ParamController paramController;
     CommunityRegistry communityRegistry;
@@ -83,18 +86,21 @@ contract DeploymentRoleWiringTest is Test {
         paramController = new ParamController(governance);
         communityRegistry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(communityRegistry));
-        communityId = communityRegistry.registerCommunity("Comm", "Desc", "", 0);
-        communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "", 0);
+        communityId = communityRegistry.registerCommunity("Comm", "Desc", "", 0, address(accessManager));
+        communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "", 0, address(new AccessManager(governance)));
 
-        valuableActionRegistry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), governance, communityId);
+        valuableActionRegistry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), communityId);
         sbt = new ValuableActionSBT(address(accessManager), communityId);
         cohortRegistry = new CohortRegistry(address(accessManager), communityId);
-        revenueRouter = new RevenueRouter(address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId);
-        positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
+        revenueRouter = new RevenueRouter(
+            address(accessManager), address(paramController), address(cohortRegistry), address(sbt), communityId, address(stable)
+        );
+        positionManager = new PositionManager(address(accessManager), address(valuableActionRegistry), address(sbt), address(0xBEEF), communityId);
         credentialManager = new CredentialManager(address(accessManager), address(valuableActionRegistry), address(sbt), communityId);
-        commerceDisputes = new CommerceDisputes(address(accessManager), communityId);
-        marketplace = new Marketplace(address(accessManager), address(commerceDisputes), address(revenueRouter), communityId);
-        housingManager = new HousingManager(address(accessManager), address(stable), communityId);
+        commerceDisputes = _newDisputes(address(accessManager), communityId);
+        marketplace = _newStore(address(accessManager), address(commerceDisputes), address(revenueRouter), communityId, address(stable));
+        housingManager = new HousingManager(address(accessManager), communityId);
+        housingManager.setCommunityTreasury(address(0x7EA5));
 
         communityRegistry.setModuleAddress(communityId, keccak256("timelock"), governance);
         communityRegistry.setModuleAddress(communityId, keccak256("governor"), governance);
@@ -105,10 +111,6 @@ contract DeploymentRoleWiringTest is Test {
         registryAdmin[0] = valuableActionRegistry.setValuableActionSBT.selector;
         registryAdmin[1] = valuableActionRegistry.setIssuanceModule.selector;
         accessManager.setTargetFunctionRole(address(valuableActionRegistry), registryAdmin, accessManager.ADMIN_ROLE());
-
-        bytes4[] memory registryModerator = new bytes4[](1);
-        registryModerator[0] = valuableActionRegistry.setModerator.selector;
-        accessManager.setTargetFunctionRole(address(valuableActionRegistry), registryModerator, Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE);
 
         bytes4[] memory registryIssuer = new bytes4[](5);
         registryIssuer[0] = valuableActionRegistry.issueEngagement.selector;
@@ -142,7 +144,7 @@ contract DeploymentRoleWiringTest is Test {
         accessManager.setTargetFunctionRole(address(credentialManager), courseApprover, Roles.CREDENTIAL_MANAGER_APPROVER_ROLE);
 
         bytes4[] memory marketAdmin = new bytes4[](1);
-        marketAdmin[0] = marketplace.setCommunityActive.selector;
+        marketAdmin[0] = marketplace.setRevenueRouter.selector;
         accessManager.setTargetFunctionRole(address(marketplace), marketAdmin, accessManager.ADMIN_ROLE());
 
         bytes4[] memory housingAdmin = new bytes4[](1);
@@ -158,11 +160,10 @@ contract DeploymentRoleWiringTest is Test {
 
         revenueRouter.setCommunityTreasury(treasury);
         revenueRouter.setSupportedToken(address(stable), true);
-        marketplace.setCommunityActive(true);
+        catalog.setCommunityActive(true);
         commerceDisputes.setDisputeReceiver(address(marketplace));
 
         valuableActionRegistry.setValuableActionSBT(address(sbt));
-        accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE, governance, 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, address(valuableActionRegistry), 0);
     }
 
@@ -172,7 +173,7 @@ contract DeploymentRoleWiringTest is Test {
 
         vm.prank(distributor);
         vm.expectRevert();
-        revenueRouter.routeRevenue(address(stable), 100e18);
+        revenueRouter.routeRevenue(address(stable), 100e18, 0);
 
         bytes4[] memory routeSel = new bytes4[](1);
         routeSel[0] = revenueRouter.routeRevenue.selector;
@@ -180,7 +181,7 @@ contract DeploymentRoleWiringTest is Test {
         accessManager.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, distributor, 0);
 
         vm.prank(distributor);
-        revenueRouter.routeRevenue(address(stable), 100e18);
+        revenueRouter.routeRevenue(address(stable), 100e18, 0);
     }
 
     function testPositionRegisterRequiresPositionManagerRole() public {
@@ -191,7 +192,7 @@ contract DeploymentRoleWiringTest is Test {
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(positionManager), 0);
 
         positionManager.setRevenueRouter(address(revenueRouter));
-        positionManager.definePositionType(ROLE_TYPE, 10, true);
+        positionManager.definePositionType(ROLE_TYPE, 10, true, 0);
 
         vm.prank(applicant);
         uint256 appId = positionManager.applyForPosition(ROLE_TYPE, bytes("evidence"));
@@ -210,44 +211,30 @@ contract DeploymentRoleWiringTest is Test {
         positionManager.approveApplication(appId2, bytes("meta2"));
     }
 
-    function testMarketplaceDisputeOpenRequiresCallerRole() public {
-        vm.prank(seller);
-        uint256 offerId = marketplace.createOffer(
-            Marketplace.OfferKind.GENERIC,
-            address(0),
-            0,
-            10e18,
-            address(stable),
-            false,
-            true,
-            0,
-            address(stable),
-            0,
-            ""
-        );
+    function testStoreAndDisputesNeedTheirRolesOnEachOther() public {
+        uint256 offerId = _list(10e18, 0);
 
         vm.prank(buyer);
         stable.approve(address(marketplace), type(uint256).max);
 
         vm.prank(buyer);
-        uint256 orderId = marketplace.purchase(offerId, address(stable), bytes(""));
-
+        uint256 orderId = marketplace.purchase(offerId, bytes(""), type(uint256).max);
         vm.prank(seller);
-        marketplace.markOrderFulfilled(orderId);
+        marketplace.markOrderDelivered(orderId, _courier(seller));
+        commerceDisputes.setArbitrator(address(new MockArbitrator()), "");
+        commerceDisputes.setDisputeReceiver(address(marketplace));
 
+        // the disputes module holds what is claimed
+        accessManager.revokeRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, address(commerceDisputes));
         vm.prank(buyer);
-        vm.expectRevert();
-        marketplace.openOrderDispute(orderId, "evidence");
-
-        bytes4[] memory openSel = new bytes4[](1);
-        openSel[0] = bytes4(
-            keccak256("openDispute(uint8,uint256,address,address,uint256,string)")
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, address(commerceDisputes))
         );
-        accessManager.setTargetFunctionRole(address(commerceDisputes), openSel, Roles.COMMERCE_DISPUTES_CALLER_ROLE);
-        accessManager.grantRole(Roles.COMMERCE_DISPUTES_CALLER_ROLE, address(marketplace), 0);
+        commerceDisputes.claimOrder(orderId, 10e18, "evidence");
+        accessManager.grantRole(Roles.COMMERCE_DISPUTES_HOLDER_ROLE, address(commerceDisputes), 0);
 
         vm.prank(buyer);
-        marketplace.openOrderDispute(orderId, "evidence-2");
+        commerceDisputes.claimOrder(orderId, 10e18, "evidence");
     }
 
     function testCredentialIssuanceRequiresIssuerRole() public {
@@ -275,22 +262,9 @@ contract DeploymentRoleWiringTest is Test {
         vm.prank(seller);
         stable.approve(address(housingManager), type(uint256).max);
 
-        uint256 unitId = housingManager.createUnit(seller, "", 5e18, 2, 0);
+        uint256 unitId = housingManager.createUnit("", 5e18, 2, 0);
 
-        vm.prank(seller);
-        uint256 offerId = marketplace.createOffer(
-            Marketplace.OfferKind.HOUSING,
-            address(housingManager),
-            unitId,
-            0,
-            address(stable),
-            false,
-            true,
-            0,
-            address(stable),
-            0,
-            ""
-        );
+        uint256 offerId = _listProvider(address(housingManager), unitId, 1e6); // housing quotes its own price
 
         vm.prank(buyer);
         stable.approve(address(marketplace), type(uint256).max);
@@ -299,7 +273,7 @@ contract DeploymentRoleWiringTest is Test {
 
         vm.prank(buyer);
         vm.expectRevert();
-        marketplace.purchase(offerId, address(stable), stay);
+        marketplace.purchase(offerId, stay, type(uint256).max);
 
         bytes4[] memory housingSel = new bytes4[](2);
         housingSel[0] = housingManager.consume.selector;
@@ -308,10 +282,10 @@ contract DeploymentRoleWiringTest is Test {
         accessManager.grantRole(Roles.HOUSING_MARKETPLACE_CALLER_ROLE, address(marketplace), 0);
 
         vm.prank(buyer);
-        marketplace.purchase(offerId, address(stable), stay);
+        marketplace.purchase(offerId, stay, type(uint256).max);
     }
 
-    function testParamControllerTimelockWiringIsEnforced() public {
+    function testParamControllerAcceptsOnlyTheCommunityAdmin() public {
         assertEq(communityRegistry.getTimelock(communityId), governance);
 
         vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, seller));
@@ -350,8 +324,8 @@ contract DeploymentRoleWiringTest is Test {
         revenueRouter.setSupportedToken(address(stable), false);
         assertFalse(revenueRouter.supportedTokens(address(stable)));
 
-        marketplace.setCommunityActive(false);
-        assertFalse(marketplace.communityActive());
+        catalog.setCommunityActive(false);
+        assertFalse(catalog.communityActive());
     }
 
     function testPostHandoffManagerRestrictedWritesFail() public {

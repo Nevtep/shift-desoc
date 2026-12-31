@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 const SHIFT_GOVERNOR = "0x42362f0f2Cdd96902848e21d878927234C5C9425";
 const MEMBERSHIP_TOKEN = "0xFf60937906c537685Ad21a67a2A4E8Dbf7A0F9cb";
@@ -6,6 +7,7 @@ const PROPOSAL_ID =
   "113920921519397733368469111639687140856855946985470387080321665420245744891488";
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("🗳️ Cast Vote on ValuableAction Proposal - Base Sepolia");
   console.log("============================================================");
 

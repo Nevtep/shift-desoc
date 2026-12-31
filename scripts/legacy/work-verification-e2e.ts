@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 /**
  * Engagements E2E Smoke - Base Sepolia
@@ -23,6 +24,7 @@ const ACTION_ID = 1; // Existing ValuableAction ID (must be active)
 const EVIDENCE_CID = "ipfs://QmE2ETestEvidenceCodeReviewCompleted";
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("🔬 Engagements E2E Smoke - Base Sepolia");
   console.log("=".repeat(60));
 

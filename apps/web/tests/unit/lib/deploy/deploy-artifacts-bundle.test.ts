@@ -8,6 +8,8 @@ const bundleDir = path.join(webRoot, "lib/deploy/bundled-contracts");
 const executorPath = path.join(webRoot, "lib/deploy/factory-step-executor.ts");
 
 const EXPECTED_CONTRACTS = [
+  "SafeHandoffHelper",
+  "TreasuryPolicyGuard",
   "GovernanceLayerFactory",
   "VerificationLayerFactory",
   "EconomicLayerFactory",
@@ -16,7 +18,6 @@ const EXPECTED_CONTRACTS = [
   "MembershipTokenERC20Votes",
   "ShiftTimelockController",
   "ShiftGovernor",
-  "CountingMultiChoice",
   "VerifierPowerToken1155",
   "VerifierElection",
   "VerifierManager",
@@ -28,7 +29,10 @@ const EXPECTED_CONTRACTS = [
   "CohortRegistry",
   "InvestmentCohortManager",
   "RevenueRouter",
-  "CommunityToken",
+  "InvestorApproval",
+  "StoreCatalog",
+  "SBTPermissions",
+  "PositionSanctions",
   "TreasuryAdapter",
   "CommerceDisputes",
   "Marketplace",
@@ -36,8 +40,14 @@ const EXPECTED_CONTRACTS = [
   "ProjectFactory",
   "RequestHub",
   "DraftsManager",
+  "MembershipInvites",
+  "WorkOffers",
+  "JuryRandomness",
   "ShiftAccessManager",
 ];
+
+/** Bundled for the community settings, not for the wizard (SHI-330). */
+const OPTIONAL_CONTRACTS = ["CommunityTokenAddon"];
 
 describe("deploy artifacts bundle", () => {
   it("does not import the gitignored root Hardhat artifacts directory", () => {
@@ -45,7 +55,7 @@ describe("deploy artifacts bundle", () => {
     expect(source).not.toMatch(/artifacts\/contracts\//);
   });
 
-  it("bundles exactly the contracts the executor imports", () => {
+  it("bundles exactly the contracts the executor imports and the optional ones", () => {
     const source = fs.readFileSync(executorPath, "utf8");
     const imported = [...source.matchAll(/import\("\.\/bundled-contracts\/([A-Za-z0-9_]+)\.json"\)/g)].map(
       (match) => match[1]
@@ -56,10 +66,10 @@ describe("deploy artifacts bundle", () => {
       .map((file) => path.basename(file, ".json"));
 
     expect([...imported].sort()).toEqual([...EXPECTED_CONTRACTS].sort());
-    expect(bundled.sort()).toEqual([...EXPECTED_CONTRACTS].sort());
+    expect(bundled.sort()).toEqual([...EXPECTED_CONTRACTS, ...OPTIONAL_CONTRACTS].sort());
   });
 
-  it.each(EXPECTED_CONTRACTS)("bundles abi and creation code for %s", (name) => {
+  it.each([...EXPECTED_CONTRACTS, ...OPTIONAL_CONTRACTS])("bundles abi and creation code for %s", (name) => {
     const file = path.join(bundleDir, `${name}.json`);
     expect(fs.existsSync(file)).toBe(true);
 

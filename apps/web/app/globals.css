@@ -3,7 +3,9 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: light dark;
+  /* The Manager has a single light theme: without this the browser paints native form controls dark
+     on a dark OS theme (black inputs on cream cards). */
+  color-scheme: light;
 }
 
 body {
@@ -12,6 +14,16 @@ body {
 
 h1, h2, h3, h4, h5, h6 {
   @apply font-heading;
+}
+
+/* Default look for every form control, so inputs that do not use `.input` still match the theme. */
+@layer base {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select,
+  textarea,
+  option {
+    @apply bg-background text-foreground;
+  }
 }
 
 /* Botones alineados con marketing (buttonStyles.ts) */
@@ -127,5 +139,18 @@ h1, h2, h3, h4, h5, h6 {
     background-color: rgba(246, 240, 225, 0.88);
     border: 1px solid rgba(86, 102, 69, 0.15);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  }
+}
+
+/* Mobile: form controls never overflow their card; stack action rows. */
+@media (max-width: 640px) {
+  form input:not([type="checkbox"]):not([type="radio"]),
+  form select,
+  form textarea,
+  .card input:not([type="checkbox"]):not([type="radio"]),
+  .card-tight input:not([type="checkbox"]):not([type="radio"]),
+  .card-tight select {
+    max-width: 100%;
+    min-width: 0;
   }
 }

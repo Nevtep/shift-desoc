@@ -1,12 +1,14 @@
-import { ethers } from "hardhat";
+import { ethers, network as hardhatNetwork } from "hardhat";
 import fs from "fs";
 import path from "path";
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 /**
  * Redeploy ValuableActionRegistry (and dependent Engagements) and update deployments JSON.
  * Assumes the caller has the necessary admin/governance rights to update CommunityRegistry module addresses.
  */
 async function main() {
+  assertStrictStagingMode(hardhatNetwork.name);
   const [deployer] = await ethers.getSigners();
   const network = (await ethers.provider.getNetwork()).name;
 

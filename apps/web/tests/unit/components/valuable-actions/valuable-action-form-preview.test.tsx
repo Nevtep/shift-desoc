@@ -17,16 +17,21 @@ describe("valuable action form preview", () => {
       category: "ENGAGEMENT_ONE_SHOT",
       verifierPolicy: "JURY",
       membershipTokenReward: 0,
-      communityTokenReward: 0,
       jurorsMin: 1,
       panelSize: 1,
       verifyWindow: 1,
       cooldownPeriod: 1,
-      revocable: true,
-      proposalThreshold: "0",
     });
 
     expect(errors.length).toBeGreaterThan(0);
+  });
+
+  it.each([[3599, true], [3600, false]])("a time to vote of %i seconds is refused: %s", (verifyWindow, refused) => {
+    const errors = validateValuableActionForm({
+      title: "Review", metadataCid: "", ruleSummary: "r", evidenceSummary: "s", evidenceRequirements: "url", verificationChecklist: "", referenceLinks: "",
+      category: "ENGAGEMENT_ONE_SHOT", verifierPolicy: "JURY", membershipTokenReward: 1, jurorsMin: 1, panelSize: 1, verifyWindow, cooldownPeriod: 1,
+    });
+    expect(errors).toEqual(refused ? ["Verify window must be at least 1 hour (3600 seconds)"] : []);
   });
 
   it("renders payload summary", () => {
@@ -42,21 +47,20 @@ describe("valuable action form preview", () => {
           referenceLinks: "https://example.com/workflow",
           category: "ENGAGEMENT_ONE_SHOT",
           verifierPolicy: "JURY",
-          membershipTokenReward: 0,
-          communityTokenReward: 0,
+          membershipTokenReward: 10,
           jurorsMin: 3,
           panelSize: 5,
           verifyWindow: 3600,
           cooldownPeriod: 600,
-          revocable: true,
-          proposalThreshold: "0",
         }}
       />
     );
 
+    expect(screen.getByText("Membership reward (whole tokens): 10")).toBeInTheDocument();
     expect(screen.getByText(/Review PRs/i)).toBeInTheDocument();
     expect(screen.getByText(/cid:\/\/abc/i)).toBeInTheDocument();
     expect(screen.getByText(/Cooldown: 600s/i)).toBeInTheDocument();
     expect(screen.getByText(/Panel: 3 of 5/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Proposal threshold/i)).not.toBeInTheDocument();
   });
 });

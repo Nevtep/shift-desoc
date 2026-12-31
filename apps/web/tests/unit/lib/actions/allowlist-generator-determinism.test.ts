@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "../../../../../../");
 
-const PROFILE_PATH = path.join(ROOT, "apps/web/lib/actions/allowlists/base-sepolia-v1.json");
-const META_PATH = path.join(ROOT, "apps/web/lib/actions/allowlists/base-sepolia-v1.meta.json");
+const PROFILE_PATH = path.join(ROOT, "apps/web/lib/actions/allowlists/timelock-v1.json");
+const META_PATH = path.join(ROOT, "apps/web/lib/actions/allowlists/timelock-v1.meta.json");
 
 function runGenerator() {
   execFileSync(

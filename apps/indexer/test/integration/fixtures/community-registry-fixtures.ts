@@ -52,6 +52,9 @@ export const createFakeIndexerDb = () => {
         };
       },
     },
+    async find(table: any, where: any) {
+      return state[keyForTable(table)].find((row) => Object.entries(where).every(([k, v]) => row[k] === v)) ?? null;
+    },
     insert(table: any) {
       const key = keyForTable(table);
       return {

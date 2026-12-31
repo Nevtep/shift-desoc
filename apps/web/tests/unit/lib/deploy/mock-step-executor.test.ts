@@ -17,11 +17,11 @@ describe("mock step executor FINALIZE_AUTHORITY_MODE", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("emits handoff transactions for governance_managed", async () => {
-    expect(await finalizeTxCount("governance_managed")).toBe(2);
+  it("emits the handoff transaction for governance_managed", async () => {
+    expect(await finalizeTxCount("governance_managed")).toBe(1);
   });
 
-  it("emits no handoff transactions for admin_managed", async () => {
+  it("emits nothing for admin_managed", async () => {
     expect(await finalizeTxCount("admin_managed")).toBe(0);
   });
 });

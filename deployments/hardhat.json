@@ -1,16 +1,16 @@
 {
   "network": "hardhat",
-  "timestamp": "2026-03-20T16:16:24.597Z",
+  "timestamp": "2026-12-17T03:42:50.393Z",
   "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
   "addresses": {
-    "paramController": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-    "communityRegistry": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
-    "bootstrapCoordinator": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
-    "governanceLayerFactory": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
-    "verificationLayerFactory": "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9",
-    "economicLayerFactory": "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707",
-    "commerceLayerFactory": "0x0165878A594ca255338adfa4d48449f69242Eb8F",
-    "coordinationLayerFactory": "0xa513E6E4b8f2a923D98304ec87F64353C4D5C853"
+    "paramController": "0xB8Ca94446a00A9F6e769aF2a41F4b3BD5961E20A",
+    "communityRegistry": "0x621420020d4C2345b72a47A5324c74462A440263",
+    "bootstrapCoordinator": "0x664D7F021EEBF0975511A54aAECD6BB5C5EF15D3",
+    "governanceLayerFactory": "0x2C007C7c20f06036DfBe8D7A05c24775a8370199",
+    "verificationLayerFactory": "0x6AA07Bb485297f35f55233b62078119f04aF9871",
+    "economicLayerFactory": "0xc4bf01bE4eF2398C7510cb40FbFfcDe42287F9C0",
+    "commerceLayerFactory": "0x3e6f8db28Fb514044D5EA527f48847B1A484373D",
+    "coordinationLayerFactory": "0xFaFF9f7FAC018689324242AD6D4dd1839fCDaBC8"
   },
-  "startBlock": 9
+  "startBlock": 3917
 }

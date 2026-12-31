@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAccessManager} from "@openzeppelin/contracts/access/manager/IAccessManager.sol";
 import {Errors} from "../libs/Errors.sol";
 import {Roles} from "../libs/Roles.sol";
 import {ParamController} from "./ParamController.sol";
 
 /// @title CommunityRegistry
 /// @notice Central registry for community metadata, parameters, and module addresses
-/// @dev Single source of truth for community coordination and configuration
+/// @dev Single source of truth for community coordination and configuration. It is shared by every community, so it
+///      cannot be `AccessManaged` by one of them: each write asks the AccessManager of the community it changes whether
+///      the caller holds `ADMIN_ROLE` there. Who the holder is (a wallet or the timelock) does not matter.
 contract CommunityRegistry {
     
     /*//////////////////////////////////////////////////////////////
@@ -43,16 +46,17 @@ contract CommunityRegistry {
         address revenueRouter;        // RevenueRouter contract
         address treasuryVault;        // Community treasury Safe (for manual custody)
         address treasuryAdapter;      // TreasuryAdapter contract
-        address communityToken;       // CommunityToken contract
         address paramController;      // ParamController contract
         address commerceDisputes;     // CommerceDisputes contract
         address marketplace;          // Marketplace contract
+        address storeCatalog;       // StoreCatalog contract
+        address sbtPermissions;     // SBTPermissions contract
+        address positionSanctions; // PositionSanctions contract
         address housingManager;       // HousingManager contract
         address projectFactory;       // ProjectFactory contract
         
         // Cross-Community Links
         uint256 parentCommunityId;   // Parent community (0 if root)
-        uint256[] allyCommunityIds;  // Allied communities
     }
     
     /// @notice Module addresses structure for easy return
@@ -77,10 +81,12 @@ contract CommunityRegistry {
         address revenueRouter;
         address treasuryVault;
         address treasuryAdapter;
-        address communityToken;
         address paramController;
         address commerceDisputes;
         address marketplace;
+        address storeCatalog;
+        address sbtPermissions;
+        address positionSanctions;
         address housingManager;
         address projectFactory;
     }
@@ -96,29 +102,12 @@ contract CommunityRegistry {
         uint256 debateWindow;
         uint256 voteWindow;
         uint256 executionDelay;
-        uint256 minSeniority;
-        uint256 minSBTs;
-        uint256 proposalThreshold;
-        uint16 minTreasuryBps;
-        uint16 minPositionsBps;
-        uint8 spilloverTarget;
-        uint16 spilloverSplitBpsToTreasury;
+        uint16 investorShareCapBps;
+        uint16 workShareBps;
     }
 
 
 
-    /*//////////////////////////////////////////////////////////////
-                                ROLES
-    //////////////////////////////////////////////////////////////*/    
-    /// @notice Role for governance operations
-    bytes32 public constant GOVERNANCE_ROLE = Roles.COMMUNITY_GOVERNANCE_ROLE;
-    
-    /// @notice Role for community moderators
-    bytes32 public constant MODERATOR_ROLE = Roles.COMMUNITY_MODERATOR_ROLE;
-    
-    /// @notice Role for community curators
-    bytes32 public constant CURATOR_ROLE = Roles.COMMUNITY_CURATOR_ROLE;
-    
     /*//////////////////////////////////////////////////////////////
                             STATE VARIABLES
     //////////////////////////////////////////////////////////////*/
@@ -126,17 +115,8 @@ contract CommunityRegistry {
     /// @notice Mapping from community ID to community data
     mapping(uint256 => Community) public communities;
     
-    /// @notice Mapping from community ID to moderators
-    mapping(uint256 => mapping(address => bool)) public moderators;
-    
-    /// @notice Mapping from community ID to curators
-    mapping(uint256 => mapping(address => bool)) public curators;
-    
-    /// @notice Community-specific roles: communityId => user => role => hasRole
-    mapping(uint256 => mapping(address => mapping(bytes32 => bool))) public communityRoles;
-    
-    /// @notice Community admins for easier access: communityId => user => isAdmin
-    mapping(uint256 => mapping(address => bool)) public communityAdmins;
+    /// @dev Community that uses each AccessManager (0 = none). Sharing one would let the admins of a community run the other
+    mapping(address => uint256) private _communityOfAccessManager;
     
     /// @notice Next community ID to be assigned
     uint256 public nextCommunityId = 1;
@@ -167,20 +147,6 @@ contract CommunityRegistry {
         address newAddress
     );
     
-    /// @notice Emitted when a role is granted to a user
-    event CommunityRoleGranted(
-        uint256 indexed communityId,
-        address indexed user,
-        bytes32 indexed role
-    );
-    
-    /// @notice Emitted when a role is revoked from a user
-    event CommunityRoleRevoked(
-        uint256 indexed communityId,
-        address indexed user,
-        bytes32 indexed role
-    );
-    
     /// @notice Emitted when community status changes
     event CommunityStatusChanged(
         uint256 indexed communityId,
@@ -201,10 +167,16 @@ contract CommunityRegistry {
         uint256 indexed newParentCommunityId
     );
     
-    /// @notice Emitted when communities form an alliance
-    event CommunityAllianceFormed(
-        uint256 indexed communityId1,
-        uint256 indexed communityId2
+    mapping(bytes32 => bool) private _fixedModuleKey;
+
+    /// @notice Whether the community's current parent approves it as a child
+    mapping(uint256 => bool) public parentApproved;
+
+    /// @notice Emitted when a parent approves or revokes a child, and when a parent change clears an approval
+    event CommunityParentApprovalSet(
+        uint256 indexed parentCommunityId,
+        uint256 indexed communityId,
+        bool approved
     );
     
     /*//////////////////////////////////////////////////////////////
@@ -215,6 +187,19 @@ contract CommunityRegistry {
     constructor(address _paramController) {
         if (_paramController == address(0)) revert Errors.ZeroAddress();
         paramController = ParamController(_paramController);
+        bytes32[28] memory keys = [
+            keccak256("accessManager"), keccak256("membershipToken"), keccak256("governor"), keccak256("timelock"),
+            keccak256("countingMultiChoice"), keccak256("requestHub"), keccak256("draftsManager"),
+            keccak256("engagementsManager"), keccak256("valuableActionRegistry"), keccak256("verifierPowerToken"),
+            keccak256("verifierElection"), keccak256("verifierManager"), keccak256("valuableActionSBT"),
+            keccak256("positionManager"), keccak256("credentialManager"), keccak256("cohortRegistry"),
+            keccak256("investmentCohortManager"), keccak256("revenueRouter"), keccak256("treasuryVault"),
+            keccak256("treasuryAdapter"), keccak256("paramController"),
+            keccak256("commerceDisputes"), keccak256("marketplace"), keccak256("storeCatalog"),
+            keccak256("housingManager"), keccak256("sbtPermissions"),
+            keccak256("projectFactory"), keccak256("positionSanctions")
+        ];
+        for (uint256 i; i < 28; ++i) _fixedModuleKey[keys[i]] = true;
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -226,18 +211,20 @@ contract CommunityRegistry {
     /// @param description Community description
     /// @param metadataURI IPFS URI for additional metadata
     /// @param parentCommunityId Parent community ID (0 for root communities)
+    /// @param accessManager AccessManager of the community; the caller must hold ADMIN_ROLE in it
     /// @return communityId The newly created community ID
     function registerCommunity(
         string calldata name,
         string calldata description,
         string calldata metadataURI,
-        uint256 parentCommunityId
+        uint256 parentCommunityId,
+        address accessManager
     ) external returns (uint256 communityId) {
-        return _registerCommunity(name, description, metadataURI, parentCommunityId, msg.sender);
+        return _registerCommunity(name, description, metadataURI, parentCommunityId, accessManager);
     }
 
     /// @notice Register and bootstrap policy + modules in a single transaction
-    /// @dev Preserves deployer admin ownership while batching ParamController and module wiring
+    /// @dev The caller must hold ADMIN_ROLE in `modules.accessManager`
     function bootstrapCommunity(
         string calldata name,
         string calldata description,
@@ -246,11 +233,10 @@ contract CommunityRegistry {
         BootstrapParams calldata bootstrapParams,
         ModuleAddresses calldata modules
     ) external returns (uint256 communityId) {
-        communityId = _registerCommunity(name, description, metadataURI, parentCommunityId, msg.sender);
+        communityId = _registerCommunity(name, description, metadataURI, parentCommunityId, modules.accessManager);
 
         paramController.bootstrapConfigureFromRegistry(
             communityId,
-            msg.sender,
             ParamController.BootstrapConfig({
                 verifierPanelSize: bootstrapParams.verifierPanelSize,
                 verifierMin: bootstrapParams.verifierMin,
@@ -261,13 +247,8 @@ contract CommunityRegistry {
                 debateWindow: bootstrapParams.debateWindow,
                 voteWindow: bootstrapParams.voteWindow,
                 executionDelay: bootstrapParams.executionDelay,
-                minSeniority: bootstrapParams.minSeniority,
-                minSBTs: bootstrapParams.minSBTs,
-                proposalThreshold: bootstrapParams.proposalThreshold,
-                minTreasuryBps: bootstrapParams.minTreasuryBps,
-                minPositionsBps: bootstrapParams.minPositionsBps,
-                spilloverTarget: bootstrapParams.spilloverTarget,
-                spilloverSplitBpsToTreasury: bootstrapParams.spilloverSplitBpsToTreasury
+                investorShareCapBps: bootstrapParams.investorShareCapBps,
+                workShareBps: bootstrapParams.workShareBps
             })
         );
 
@@ -279,7 +260,7 @@ contract CommunityRegistry {
         string calldata description,
         string calldata metadataURI,
         uint256 parentCommunityId,
-        address creator
+        address accessManager
     ) internal returns (uint256 communityId) {
         if (bytes(name).length == 0) {
             revert Errors.InvalidInput("Community name cannot be empty");
@@ -288,6 +269,7 @@ contract CommunityRegistry {
         _validateParentCommunity(0, parentCommunityId);
         
         communityId = nextCommunityId++;
+        _setAccessManager(communityId, accessManager);
         
         Community storage community = communities[communityId];
         community.name = name;
@@ -299,13 +281,11 @@ contract CommunityRegistry {
         
         // Parameters are set separately via initializeDefaultParameters() or ParamController directly
         
-        // Grant creator admin role for this community
-        communityAdmins[communityId][creator] = true;
-        
         // Increment active community count
         activeCommunityCount++;
         
-        emit CommunityRegistered(communityId, name, creator, parentCommunityId);
+        emit CommunityRegistered(communityId, name, msg.sender, parentCommunityId);
+        emit ModuleAddressUpdated(communityId, keccak256("accessManager"), address(0), accessManager);
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -314,19 +294,19 @@ contract CommunityRegistry {
     
     /// @notice Initialize default parameters for a community
     /// @param communityId Community ID to initialize parameters for
-    /// @dev This function requires that the caller has governance permissions in ParamController
+    /// @dev Restricted to the community admin (ADMIN_ROLE in its AccessManager)
     function initializeDefaultParameters(uint256 communityId) external {
         _requireValidCommunity(communityId);
         _requireCommunityAdmin(communityId);
 
-        paramController.initializeDefaultParameters(communityId, msg.sender);
+        paramController.initializeDefaultParameters(communityId);
     }
 
     /// @notice Update the metadata URI for an existing community
-    /// @dev Restricted to the community timelock once governance is wired
+    /// @dev Restricted to the community admin (ADMIN_ROLE in its AccessManager)
     function updateCommunityMetadataURI(uint256 communityId, string calldata newMetadataURI) external {
         _requireValidCommunity(communityId);
-        _requireCommunityTimelock(communityId);
+        _requireCommunityAdmin(communityId);
 
         Community storage community = communities[communityId];
         string memory oldMetadataURI = community.metadataURI;
@@ -336,15 +316,20 @@ contract CommunityRegistry {
     }
 
     /// @notice Update the parent community for an existing community
-    /// @dev Restricted to the community timelock once governance is wired
+    /// @dev Restricted to the community admin (ADMIN_ROLE in its AccessManager)
     function updateParentCommunity(uint256 communityId, uint256 newParentCommunityId) external {
         _requireValidCommunity(communityId);
-        _requireCommunityTimelock(communityId);
+        _requireCommunityAdmin(communityId);
         _validateParentCommunity(communityId, newParentCommunityId);
 
         Community storage community = communities[communityId];
         uint256 oldParentCommunityId = community.parentCommunityId;
         community.parentCommunityId = newParentCommunityId;
+
+        if (oldParentCommunityId != newParentCommunityId && parentApproved[communityId]) {
+            parentApproved[communityId] = false;
+            emit CommunityParentApprovalSet(oldParentCommunityId, communityId, false);
+        }
 
         emit CommunityParentUpdated(communityId, oldParentCommunityId, newParentCommunityId);
     }
@@ -366,13 +351,13 @@ contract CommunityRegistry {
     ) external {
         _requireValidCommunity(communityId);
         _requireCommunityAdmin(communityId);
+        _requireModuleAddress(moduleKey, moduleAddress);
         
         Community storage community = communities[communityId];
         address oldAddress;
         
         if (moduleKey == keccak256("accessManager")) {
-            oldAddress = community.accessManager;
-            community.accessManager = moduleAddress;
+            oldAddress = _setAccessManager(communityId, moduleAddress);
         } else if (moduleKey == keccak256("membershipToken")) {
             oldAddress = community.membershipToken;
             community.membershipToken = moduleAddress;
@@ -430,9 +415,6 @@ contract CommunityRegistry {
         } else if (moduleKey == keccak256("treasuryAdapter")) {
             oldAddress = community.treasuryAdapter;
             community.treasuryAdapter = moduleAddress;
-        } else if (moduleKey == keccak256("communityToken")) {
-            oldAddress = community.communityToken;
-            community.communityToken = moduleAddress;
         } else if (moduleKey == keccak256("paramController")) {
             oldAddress = community.paramController;
             community.paramController = moduleAddress;
@@ -442,6 +424,15 @@ contract CommunityRegistry {
         } else if (moduleKey == keccak256("marketplace")) {
             oldAddress = community.marketplace;
             community.marketplace = moduleAddress;
+        } else if (moduleKey == keccak256("storeCatalog")) {
+            oldAddress = community.storeCatalog;
+            community.storeCatalog = moduleAddress;
+        } else if (moduleKey == keccak256("sbtPermissions")) {
+            oldAddress = community.sbtPermissions;
+            community.sbtPermissions = moduleAddress;
+        } else if (moduleKey == keccak256("positionSanctions")) {
+            oldAddress = community.positionSanctions;
+            community.positionSanctions = moduleAddress;
         } else if (moduleKey == keccak256("housingManager")) {
             oldAddress = community.housingManager;
             community.housingManager = moduleAddress;
@@ -452,6 +443,23 @@ contract CommunityRegistry {
             revert Errors.InvalidInput("Unknown module key");
         }
         
+        emit ModuleAddressUpdated(communityId, moduleKey, oldAddress, moduleAddress);
+    }
+
+    /// @notice Modules that are not part of the fixed `Community` struct (e.g. MembershipInvites): community => key => address.
+    mapping(uint256 => mapping(bytes32 => address)) public extensionModules;
+
+    /// @notice Register an extension module so indexers discover it through `ModuleAddressUpdated`.
+    /// @dev Keeps the `Community` struct and `getCommunityModules` ABI unchanged (SHI-210).
+    function setExtensionModule(uint256 communityId, bytes32 moduleKey, address moduleAddress) external {
+        _requireValidCommunity(communityId);
+        _requireCommunityAdmin(communityId);
+        if (moduleKey == bytes32(0)) revert Errors.InvalidInput("Missing module key");
+        if (_isFixedModuleKey(moduleKey)) revert Errors.InvalidInput("Reserved module key");
+        _requireModuleAddress(moduleKey, moduleAddress);
+
+        address oldAddress = extensionModules[communityId][moduleKey];
+        extensionModules[communityId][moduleKey] = moduleAddress;
         emit ModuleAddressUpdated(communityId, moduleKey, oldAddress, moduleAddress);
     }
 
@@ -470,9 +478,14 @@ contract CommunityRegistry {
     function _setModuleAddresses(uint256 communityId, ModuleAddresses calldata modules) internal {
         Community storage community = communities[communityId];
 
-        if (modules.accessManager != address(0)) {
-            emit ModuleAddressUpdated(communityId, keccak256("accessManager"), community.accessManager, modules.accessManager);
-            community.accessManager = modules.accessManager;
+        // Zero fields mean "leave unchanged"; every non-zero field must be a contract
+        // (treasuryVault may be an EOA until the Safe-only treasury lands).
+        _requireBatchModules(modules);
+
+
+        if (modules.accessManager != address(0) && modules.accessManager != community.accessManager) {
+            address oldAccessManager = _setAccessManager(communityId, modules.accessManager);
+            emit ModuleAddressUpdated(communityId, keccak256("accessManager"), oldAccessManager, modules.accessManager);
         }
         if (modules.membershipToken != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("membershipToken"), community.membershipToken, modules.membershipToken);
@@ -550,10 +563,6 @@ contract CommunityRegistry {
             emit ModuleAddressUpdated(communityId, keccak256("treasuryAdapter"), community.treasuryAdapter, modules.treasuryAdapter);
             community.treasuryAdapter = modules.treasuryAdapter;
         }
-        if (modules.communityToken != address(0)) {
-            emit ModuleAddressUpdated(communityId, keccak256("communityToken"), community.communityToken, modules.communityToken);
-            community.communityToken = modules.communityToken;
-        }
         if (modules.paramController != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("paramController"), community.paramController, modules.paramController);
             community.paramController = modules.paramController;
@@ -565,6 +574,18 @@ contract CommunityRegistry {
         if (modules.marketplace != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("marketplace"), community.marketplace, modules.marketplace);
             community.marketplace = modules.marketplace;
+        }
+        if (modules.storeCatalog != address(0)) {
+            emit ModuleAddressUpdated(communityId, keccak256("storeCatalog"), community.storeCatalog, modules.storeCatalog);
+            community.storeCatalog = modules.storeCatalog;
+        }
+        if (modules.sbtPermissions != address(0)) {
+            emit ModuleAddressUpdated(communityId, keccak256("sbtPermissions"), community.sbtPermissions, modules.sbtPermissions);
+            community.sbtPermissions = modules.sbtPermissions;
+        }
+        if (modules.positionSanctions != address(0)) {
+            emit ModuleAddressUpdated(communityId, keccak256("positionSanctions"), community.positionSanctions, modules.positionSanctions);
+            community.positionSanctions = modules.positionSanctions;
         }
         if (modules.housingManager != address(0)) {
             emit ModuleAddressUpdated(communityId, keccak256("housingManager"), community.housingManager, modules.housingManager);
@@ -578,61 +599,6 @@ contract CommunityRegistry {
 
 
 
-    /*//////////////////////////////////////////////////////////////
-                          ROLE MANAGEMENT
-    //////////////////////////////////////////////////////////////*/    
-    /// @notice Grant a community-specific role to a user
-    /// @param communityId Community ID
-    /// @param user User to grant role to
-    /// @param role Role to grant
-    function grantCommunityRole(
-        uint256 communityId,
-        address user,
-        bytes32 role
-    ) external {
-        _requireValidCommunity(communityId);
-        _requireCommunityAdmin(communityId);
-        
-        if (user == address(0)) revert Errors.ZeroAddress();
-        
-        if (role == MODERATOR_ROLE) {
-            moderators[communityId][user] = true;
-            communityRoles[communityId][user][role] = true;
-        } else if (role == CURATOR_ROLE) {
-            curators[communityId][user] = true;
-            communityRoles[communityId][user][role] = true;
-        } else {
-            revert Errors.InvalidInput("Invalid role");
-        }
-        
-        emit CommunityRoleGranted(communityId, user, role);
-    }
-    
-    /// @notice Revoke a community-specific role from a user
-    /// @param communityId Community ID
-    /// @param user User to revoke role from
-    /// @param role Role to revoke
-    function revokeCommunityRole(
-        uint256 communityId,
-        address user,
-        bytes32 role
-    ) external {
-        _requireValidCommunity(communityId);
-        _requireCommunityAdmin(communityId);
-        
-        if (role == MODERATOR_ROLE) {
-            moderators[communityId][user] = false;
-            communityRoles[communityId][user][role] = false;
-        } else if (role == CURATOR_ROLE) {
-            curators[communityId][user] = false;
-            communityRoles[communityId][user][role] = false;
-        } else {
-            revert Errors.InvalidInput("Invalid role");
-        }
-        
-        emit CommunityRoleRevoked(communityId, user, role);
-    }
-    
     /*//////////////////////////////////////////////////////////////
                          STATUS MANAGEMENT
     //////////////////////////////////////////////////////////////*/
@@ -665,26 +631,16 @@ contract CommunityRegistry {
                       COMMUNITY RELATIONSHIPS
     //////////////////////////////////////////////////////////////*/
     
-    /// @notice Form an alliance between two communities
-    /// @param communityId1 First community ID
-    /// @param communityId2 Second community ID
-    function formAlliance(
-        uint256 communityId1,
-        uint256 communityId2
-    ) external {
-        _requireValidCommunity(communityId1);
-        _requireValidCommunity(communityId2);
-        _requireCommunityAdmin(communityId1);
-        
-        if (communityId1 == communityId2) {
-            revert Errors.InvalidInput("Cannot ally with self");
-        }
-        
-        // Add each community to the other's ally list
-        communities[communityId1].allyCommunityIds.push(communityId2);
-        communities[communityId2].allyCommunityIds.push(communityId1);
-        
-        emit CommunityAllianceFormed(communityId1, communityId2);
+    /// @notice Approve a child community, or revoke that approval
+    /// @dev Caller must be an admin of the child's current parent. Registration does not depend on approval.
+    function setParentApproval(uint256 communityId, bool approved) external {
+        _requireValidCommunity(communityId);
+        uint256 parentCommunityId = communities[communityId].parentCommunityId;
+        if (parentCommunityId == 0) revert Errors.InvalidInput("Community has no parent");
+        _requireCommunityAdmin(parentCommunityId);
+
+        parentApproved[communityId] = approved;
+        emit CommunityParentApprovalSet(parentCommunityId, communityId, approved);
     }
     
     /*//////////////////////////////////////////////////////////////
@@ -721,56 +677,33 @@ contract CommunityRegistry {
         return paramController.getGovernanceParams(communityId);
     }
     
-    /// @notice Get community eligibility rules
-    /// @param communityId Community ID
-    /// @return minSeniority Minimum seniority in seconds
-    /// @return minSBTs Minimum SBT count
-    /// @return proposalThreshold Minimum tokens for proposals
-    function getEligibilityRules(uint256 communityId) external view returns (
-        uint256 minSeniority,
-        uint256 minSBTs,
-        uint256 proposalThreshold
-    ) {
-        _requireValidCommunity(communityId);
-        return paramController.getEligibilityParams(communityId);
-    }
     
     /// @notice Get revenue policy parameters for a community
     /// @param communityId Community ID
-    /// @return minTreasuryBps Minimum treasury share in basis points
-    /// @return minPositionsBps Minimum positions share in basis points
-    /// @return spilloverTarget 0 = spillover to positions, 1 = spillover to treasury, 2 = split
-    /// @return spilloverSplitBpsToTreasury Treasury split when spilloverTarget = split (bps)
+    /// @return investorShareCapBps Maximum share of each sale committed to investors (bps)
+    /// @return workShareBps Part of the rest that goes to positions (bps); the treasury takes the remainder
     /// @return feeOnWithdraw Withdrawal fee in basis points
     /// @return backingAssets Array of backing asset addresses
     function getEconomicParameters(uint256 communityId) external view returns (
-        uint256 minTreasuryBps,
-        uint256 minPositionsBps,
-        uint8 spilloverTarget,
-        uint256 spilloverSplitBpsToTreasury,
+        uint256 investorShareCapBps,
+        uint256 workShareBps,
         uint256 feeOnWithdraw,
         address[] memory backingAssets
     ) {
         _requireValidCommunity(communityId);
-        (minTreasuryBps, minPositionsBps, spilloverTarget, spilloverSplitBpsToTreasury) = 
-            paramController.getRevenuePolicy(communityId);
+        (investorShareCapBps, workShareBps) = paramController.getRevenuePolicy(communityId);
         feeOnWithdraw = paramController.getUint256(communityId, paramController.FEE_ON_WITHDRAW());
         backingAssets = paramController.getAddressArray(communityId, paramController.BACKING_ASSETS());
     }
     
-    /// @notice Check if user has a specific role in a community
+    /// @notice Whether an account holds a role in the AccessManager of a community, without an execution delay
+    /// @dev Used by the contracts that communities share or that are not `AccessManaged` (ParamController, RequestHub)
     /// @param communityId Community ID
-    /// @param user User address
-    /// @param role Role to check
-    /// @return Whether user has the role
-    function hasRole(
-        uint256 communityId,
-        address user,
-        bytes32 role
-    ) external view returns (bool) {
+    /// @param roleId AccessManager role id (see `Roles`)
+    /// @param account Account to check
+    function hasCommunityRole(uint256 communityId, uint64 roleId, address account) external view returns (bool) {
         _requireValidCommunity(communityId);
-        
-        return communityRoles[communityId][user][role];
+        return _holdsRole(communities[communityId].accessManager, roleId, account);
     }
     
     /// @notice Get all active communities
@@ -792,14 +725,9 @@ contract CommunityRegistry {
     /// @notice Get community relationships
     /// @param communityId Community ID
     /// @return parentCommunityId Parent community ID
-    /// @return allyCommunityIds Array of allied community IDs
-    function getCommunityRelationships(uint256 communityId) external view returns (
-        uint256 parentCommunityId,
-        uint256[] memory allyCommunityIds
-    ) {
+    function getCommunityRelationships(uint256 communityId) external view returns (uint256 parentCommunityId) {
         _requireValidCommunity(communityId);
-        Community storage community = communities[communityId];
-        return (community.parentCommunityId, community.allyCommunityIds);
+        return communities[communityId].parentCommunityId;
     }
 
     /// @notice Get all module addresses for a community
@@ -830,10 +758,12 @@ contract CommunityRegistry {
             revenueRouter: community.revenueRouter,
             treasuryVault: community.treasuryVault,
             treasuryAdapter: community.treasuryAdapter,
-            communityToken: community.communityToken,
             paramController: community.paramController,
             commerceDisputes: community.commerceDisputes,
             marketplace: community.marketplace,
+            storeCatalog: community.storeCatalog,
+            sbtPermissions: community.sbtPermissions,
+            positionSanctions: community.positionSanctions,
             housingManager: community.housingManager,
             projectFactory: community.projectFactory
         });
@@ -849,16 +779,6 @@ contract CommunityRegistry {
     function _requireValidCommunity(uint256 communityId) internal view {
         if (communityId == 0 || communityId >= nextCommunityId) {
             revert Errors.InvalidInput("Community does not exist");
-        }
-    }
-
-    function _requireCommunityTimelock(uint256 communityId) internal view {
-        address timelock = communities[communityId].timelock;
-        if (timelock == address(0)) {
-            revert Errors.InvalidInput("Community timelock not set");
-        }
-        if (msg.sender != timelock) {
-            revert Errors.NotAuthorized(msg.sender);
         }
     }
 
@@ -880,20 +800,58 @@ contract CommunityRegistry {
         }
     }
     
-    /// @notice Require that caller is community admin
-    /// @param communityId Community ID to check  
-    function _requireCommunityAdmin(uint256 communityId) internal view {
-        address caller = msg.sender;
-        
-        // Check if caller is a community admin
-        if (communityAdmins[communityId][caller]) {
-            return; // Authorized
-        }
-
-        // If not an admin, revert
-        revert Errors.NotAuthorized(caller);
+    /// @dev Keys handled by `setModuleAddress` (the `ModuleAddresses` struct fields); set once in the constructor.
+    function _isFixedModuleKey(bytes32 k) internal view returns (bool) {
+        return _fixedModuleKey[k];
     }
-    
 
+    /// @dev Non-zero and (except treasuryVault) deployed code.
+    function _requireModuleAddress(bytes32 moduleKey, address moduleAddress) internal view {
+        if (moduleAddress == address(0)) revert Errors.ZeroAddress();
+        if (moduleKey != keccak256("treasuryVault") && moduleAddress.code.length == 0) {
+            revert Errors.InvalidInput("Module has no code");
+        }
+    }
 
+    /// @dev Batch variant: every non-zero entry of the struct must be a deployed module (zero means "unchanged").
+    ///      The struct is 28 consecutive address words; index 18 is `treasuryVault` (code-exempt, may be a Safe).
+    function _requireBatchModules(ModuleAddresses calldata modules) internal view {
+        for (uint256 i; i < 28; ++i) {
+            address a;
+            assembly {
+                a := calldataload(add(modules, mul(i, 32)))
+            }
+            if (a != address(0) && i != 18 && a.code.length == 0) revert Errors.InvalidInput("Module has no code");
+        }
+    }
+
+    /// @dev The caller must hold ADMIN_ROLE in the AccessManager of the community
+    function _requireCommunityAdmin(uint256 communityId) internal view {
+        _requireAdminOf(communities[communityId].accessManager);
+    }
+
+    function _requireAdminOf(address accessManager) internal view {
+        if (!_holdsRole(accessManager, Roles.ADMIN_ROLE, msg.sender)) revert Errors.NotAuthorized(msg.sender);
+    }
+
+    /// @dev A holder with an execution delay does not count: this contract is not `AccessManaged`, so nothing here could
+    ///      enforce the delay (a scheduled call arrives with the AccessManager as its caller)
+    function _holdsRole(address accessManager, uint64 roleId, address account) internal view returns (bool) {
+        (bool isMember, uint32 executionDelay) = IAccessManager(accessManager).hasRole(roleId, account);
+        return isMember && executionDelay == 0;
+    }
+
+    /// @dev Whoever sets an AccessManager must be admin in it, so a community is never left without one and nobody can
+    ///      take the AccessManager of others. It belongs to one community until that community replaces it.
+    function _setAccessManager(uint256 communityId, address accessManager) internal returns (address oldAccessManager) {
+        _requireModuleAddress(keccak256("accessManager"), accessManager);
+        _requireAdminOf(accessManager);
+        uint256 holder = _communityOfAccessManager[accessManager];
+        if (holder != 0 && holder != communityId) revert Errors.InvalidInput("AccessManager of another community");
+
+        oldAccessManager = communities[communityId].accessManager;
+        delete _communityOfAccessManager[oldAccessManager];
+        _communityOfAccessManager[accessManager] = communityId;
+        communities[communityId].accessManager = accessManager;
+    }
 }

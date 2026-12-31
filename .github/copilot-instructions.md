@@ -168,7 +168,7 @@ Any changes must keep:
 - Foundry is primary for testing:
   - pnpm forge:test
   - pnpm forge:cov
-  - pnpm cov:gate  (local/full validation coverage gate; threshold currently ≥86%)
+  - pnpm cov:gate  (local/full validation coverage gate; every contract ≥86% of lines and ≥95% of branches or at most 2 uncovered)
 - Hardhat is used for deployment/ops:
   - pnpm hh:compile
   - deploy scripts under scripts/
@@ -241,7 +241,7 @@ If you spot a bug outside scope:
 
 ## 8) Known Risk Areas / “Be Extra Careful”
 - apps/marketing lacks strong onboarding signals — don’t refactor without verifying expectations.
-- Coverage gate enforcement (≥86%) must remain intact.
+- Coverage gate enforcement (every contract: ≥86% of lines, ≥95% of branches or at most 2 uncovered) must remain intact.
 - Deployments JSON must stay current; scripts expect it.
 
 ---
@@ -310,7 +310,7 @@ Shift implements a comprehensive **Community Coordination → Work Verification 
 - **VerifierElection**: Governance-controlled verifier set management with power token distribution and slashing capabilities
 - **VerifierManager**: M-of-N juror selection from active verifier sets with configurable weighting and fraud reporting
 - **Engagements**: Work submission and verification workflow with evidence validation and appeals process
-- **ValuableActionSBT** (formerly WorkerSBT): Soulbound tokens minted on approved engagements with WorkerPoints EMA tracking and governance revocation
+- **ValuableActionSBT** (formerly WorkerSBT): Soulbound tokens minted on approved engagements with WorkerPoints EMA tracking
 
 ### Token Economy & Revenue Distribution
 
@@ -328,7 +328,6 @@ Shift implements a comprehensive **Community Coordination → Work Verification 
 
 - **API-Based Community Creation**: Scalable deployment system that deploys complete communities via Next.js backend, avoiding blockchain size limits
 - **CommunityFactory**: Factory pattern for deploying new communities with standardized governance infrastructure (replaced by API system)
-- **Founder Verification**: Bootstrap security mechanism allowing founders to create initial ValuableActions without governance approval
 - **Initial MembershipToken Distribution**: Founders receive governance tokens during community creation to enable initial decision-making
 - **Base Network Deployment**: Ultra-low cost community creation (~$0.19 vs $9,600 on Ethereum mainnet)
 
@@ -352,7 +351,7 @@ pnpm -C packages/hardhat hardhat run scripts/deploy.ts --network base_sepolia
 - **Unit tests**: Individual contract functionality in `packages/foundry/test/`
 - **Integration tests**: Cross-contract interactions
 - **Fuzz tests**: Edge cases and input validation
-- **Coverage target**: ≥86% for local/full validation via `scripts/check-coverage.sh`
+- **Coverage target**: every contract ≥86% of lines and ≥95% of branches (or at most 2 uncovered) for local/full validation via `scripts/check-coverage.sh`
 
 ### Network Deployment Priority
 
@@ -396,8 +395,8 @@ function setStatus(uint256 requestId, Status status) // Moderator-gated
 
 **Moderation Model**:
 
-- **Role-based moderation**: CommunityRegistry-defined moderators can freeze (lock new posts) and archive requests
-- **Governance override**: Community governance can override moderator decisions and revoke moderator status
+- **Role-based moderation**: holders of `COMMUNITY_MODERATOR_ROLE` (25) or `ADMIN_ROLE` in the AccessManager of the community can freeze (lock new posts) and archive requests
+- **Governance override**: Community governance can override moderator decisions and revoke the role in the AccessManager
 - **Spam prevention**: Rate limits, minimum SBT/tenure requirements, refundable stake-to-post mechanism
 
 **Content & Storage**:
@@ -477,9 +476,8 @@ struct Community {
     address valuableActionSBT;
     address treasuryAdapter;
 
-    // Roles & Permissions
-    mapping(address => bool) moderators;
-    mapping(address => bool) curators;
+    // Roles live in the AccessManager of the community; the registry stores none
+    address accessManager;       // unique per community
 
     // Cross-Community Links
     uint256 parentCommunityId;   // Federation/hierarchy support
@@ -489,20 +487,11 @@ struct Community {
 function registerCommunity(CommunityParams params) returns (uint256 communityId)
 function updateParameters(uint256 communityId, ParameterUpdate[] updates) // Governance-gated
 function setModuleAddress(uint256 communityId, bytes32 moduleKey, address moduleAddress)
-function grantRole(uint256 communityId, address user, bytes32 role)
+function hasCommunityRole(uint256 communityId, uint64 roleId, address account) returns (bool) // reads the AccessManager
 function getCommunityModules(uint256 communityId) returns (ModuleAddresses memory)
 ```
 
 ### Integration Workflows
-
-#### **RequestHub → Engagements Integration (Bounty System)**:
-
-```solidity
-// Requests can spawn bounties by linking ValuableActions
-function createBountyRequest(string title, string cid, uint256 valuableActionId, uint256 reward)
-// Workers submit engagements referencing the source request / action type
-function submit(uint256 valuableActionId, string evidenceCID) returns (uint256 engagementId)
-```
 
 #### **DraftsManager ↔ ValuableActionRegistry Integration**:
 
@@ -651,36 +640,26 @@ function castVoteMulti(
 struct ValuableAction {
     // Economic Parameters
     uint32 membershipTokenReward;   // MembershipToken amount minted on completion
-    uint32 communityTokenReward;    // CommunityToken amount earned for period salary calculation
-    uint32 investorSBTReward;      // InvestorSBT minting for investment-type actions
 
     // Verification Parameters
     uint32 jurorsMin;              // M (minimum approvals needed)
     uint32 panelSize;              // N (total jurors selected)
     uint32 verifyWindow;           // Time limit for jury decision
-    uint32 verifierRewardWeight;   // Points earned by accurate verifiers
-    uint32 slashVerifierBps;       // Penalty for inaccurate verification
 
     // Quality Control
     uint32 cooldownPeriod;         // Minimum time between engagements of this type
     uint32 maxConcurrent;          // Maximum active engagements per person
-    bool revocable;                // Can community governance revoke this SBT
-    uint32 evidenceTypes;          // Bitmask of required evidence formats
 
     // Governance Requirements
-    uint256 proposalThreshold;     // Governance tokens needed to propose new Valuable Actions
     address proposer;              // Who proposed this Valuable Action
-    bool requiresGovernanceApproval; // Whether this action needs community vote to activate
 
-    // Metadata & Automation
+    // Metadata
     string evidenceSpecCID;        // IPFS: detailed evidence requirements
     string titleTemplate;          // Template for engagement titles
-    bytes32[] automationRules;     // Integration with external systems (GitHub, etc)
 
     // Time-Based Parameters
     uint64 activationDelay;        // Governance approval → active period
     uint64 deprecationWarning;     // Time before auto-deactivation
-    bool founderVerified;          // Special status for community bootstrapping
 }
 
 // Engagement workflow: submit → verify (M-of-N) → approve → mint SBT + MembershipTokens
@@ -889,7 +868,7 @@ Before considering implementation complete, verify:
 2. ✅ **RequestHub**: Full discussion forum with commenting, moderation, tagging, and spam prevention
 3. ✅ **DraftsManager**: Multi-contributor proposal development with versioning and review cycles
 4. ✅ **API-Based Community Creation**: Scalable deployment system replacing oversized factory contracts
-5. ✅ **Integration workflows**: RequestHub → Engagement bounties, DraftsManager → ValuableAction proposals
+5. ✅ **Integration workflows**: DraftsManager → ValuableAction proposals
 
 #### **Phase 2: Core Governance ✅ COMPLETE**
 
@@ -904,7 +883,7 @@ Before considering implementation complete, verify:
 2. ✅ **VerifierPowerToken1155**: ERC1155 verifier power tokens with timelock governance and community isolation
 3. ✅ **VerifierElection**: Governance-controlled verifier set management with power distribution and slashing
 4. ✅ **VerifierManager**: M-of-N juror selection with configurable parameters and fraud reporting integration
-5. ✅ **Engagements**: Complete end-to-end workflow with VPS integration, appeal windows, and RequestHub integration
+5. ✅ **Engagements**: Complete end-to-end workflow with VPS integration, and appeal windows
 6. ✅ **ValuableActionSBT**: WorkerPoints EMA tracking, discussion privileges, and governance integration
 
 #### **Phase 4: Economic Modules ✅ COMPLETE**

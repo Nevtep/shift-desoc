@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
+import { useAccount, useChainId, usePublicClient } from "wagmi";
 import { Check, Copy } from "lucide-react";
 
+import { useWriteContract } from "../../hooks/useWriteContract";
 import { COMMUNITY_MODULE_ABIS, useCommunityModules } from "../../hooks/useCommunityModules";
 import { CommunityScopeRedirect } from "../routing/community-scope-redirect";
 import { useGraphQLQuery } from "../../hooks/useGraphQLQuery";
@@ -20,7 +21,12 @@ import {
   needsReadinessFallback,
   type ProposalReadiness
 } from "../../lib/governance/proposal-readiness";
+import { parseProposalEnvelope } from "../../lib/governance/proposal-execution";
+import { useProposalSchedule } from "../../hooks/useProposalSchedule";
 import { proposalStatusBadgeLabel } from "../../lib/governance/proposal-status";
+import { ProposalExecutionPanel } from "./proposal-execution-panel";
+import { ProposalAddonActions } from "./proposal-addon-actions";
+import { ProposalTreasuryActions } from "../treasury/proposal-treasury-actions";
 import {
   bpsToPercentLabel,
   isExactTotalBps,
@@ -29,7 +35,12 @@ import {
   toContractWeightsBps,
   TOTAL_BPS
 } from "../../lib/governance/weighted-vote";
+import { formatVotes } from "../../lib/voting/voting";
 import { getI18n } from "../../lib/i18n";
+import { QuorumRule } from "./quorum-rule";
+import { VotingSchedule } from "./voting-schedule";
+import { getChromeI18n } from "../../lib/i18n-chrome";
+import { Button } from "../ui/button";
 
 export type ProposalDetailProps = {
   proposalId: string;
@@ -38,6 +49,7 @@ export type ProposalDetailProps = {
 
 export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDetailProps) {
   const t = getI18n().governance;
+  const pd = getChromeI18n().proposalDetail;
   const normalizedProposalId = useMemo(() => normalizeRouteParam(proposalId), [proposalId]);
   const proposalNumericId = useMemo(() => extractOnchainProposalId(normalizedProposalId), [normalizedProposalId]);
 
@@ -66,7 +78,10 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
   }, [proposal]);
   const actionPayload = useMemo(() => buildActionPayload(proposal, ipfsDoc?.data), [ipfsDoc?.data, proposal]);
 
-  const statusLabel = proposalStatusBadgeLabel(proposal?.state);
+  const schedule = useProposalSchedule(Number(proposal?.communityId ?? 0), onchainProposalId);
+  const indexedStatus = proposalStatusBadgeLabel(proposal?.state);
+  // The indexer marks a proposal active when it is created; the Governor knows that the vote has not opened.
+  const statusLabel = schedule?.pending && indexedStatus === "Active" ? "Pending" : indexedStatus;
   const mismatch =
     proposal &&
     typeof expectedCommunityId === "number" &&
@@ -148,6 +163,7 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
               {formatDistanceToNowSafe(proposal.createdAt)}
             </p>
           </div>
+          <VotingSchedule communityId={Number(proposal.communityId)} proposalId={onchainProposalId} />
           <details className="rounded-xl border border-border bg-background/60 p-3">
             <summary className="cursor-pointer text-sm font-semibold text-primary transition-colors hover:text-primaryDark">
               {t.participantInfoSummary}
@@ -194,7 +210,23 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
 
       <section className="space-y-3">
         <ReadinessPanel proposal={proposal} />
+        <ExecutionSection proposal={proposal} onDone={() => void refetch()} />
       </section>
+
+      <ProposalTreasuryActions
+        communityId={Number(proposal.communityId)}
+        actions={(proposal.targets ?? []).map((target, i) => ({
+          target: target as `0x${string}`,
+          data: (proposal.calldatas?.[i] ?? "0x") as `0x${string}`
+        }))}
+      />
+      <ProposalAddonActions
+        communityId={Number(proposal.communityId)}
+        actions={(proposal.targets ?? []).map((target, i) => ({
+          target: target as `0x${string}`,
+          data: (proposal.calldatas?.[i] ?? "0x") as `0x${string}`
+        }))}
+      />
 
       <section className="space-y-3">
         {actionPayload.length ? (
@@ -210,10 +242,10 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
                 <thead className="text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="py-2">#</th>
-                    <th>Target</th>
-                    <th>Value</th>
-                    <th>Function</th>
-                    <th>Calldata</th>
+                    <th>{pd.colTarget}</th>
+                    <th>{pd.colValue}</th>
+                    <th>{pd.colFunction}</th>
+                    <th>{pd.colCalldata}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -224,7 +256,7 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
                         <CopyableCode value={action.target} />
                       </td>
                       <td className="py-2 text-muted-foreground">{action.value}</td>
-                      <td className="py-2 text-muted-foreground">{action.functionSignature ?? "N/A"}</td>
+                      <td className="py-2 text-muted-foreground">{action.functionSignature ?? pd.notAvailable}</td>
                       <td className="py-2 font-mono text-xs text-muted-foreground">
                         <CopyableCode value={action.calldata} />
                       </td>
@@ -248,10 +280,10 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
             <table className="mt-4 w-full text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
-                  <th className="py-2">Voter</th>
-                  <th>Weight</th>
-                  <th>Option</th>
-                  <th>Cast</th>
+                  <th className="py-2">{pd.colVoter}</th>
+                  <th>{pd.colWeight}</th>
+                  <th>{pd.colOption}</th>
+                  <th>{pd.colCast}</th>
                 </tr>
               </thead>
               <tbody>
@@ -260,8 +292,8 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
                     <td className="py-2 align-top font-medium">
                       <CopyableCode value={vote.voter} />
                     </td>
-                    <td className="py-2 align-top text-muted-foreground">{vote.weight}</td>
-                    <td className="py-2 align-top text-muted-foreground">{formatVoteOption(vote.optionIndex)}</td>
+                    <td className="py-2 align-top text-muted-foreground">{formatVotes(BigInt(vote.weight))}</td>
+                    <td className="py-2 align-top text-muted-foreground">{formatVoteOption(vote.optionIndex, pd)}</td>
                     <td className="py-2 align-top text-muted-foreground">{formatDistanceToNowSafe(vote.castAt)}</td>
                   </tr>
                 ))}
@@ -276,8 +308,42 @@ export function ProposalDetail({ proposalId, expectedCommunityId }: ProposalDeta
   );
 }
 
+function ExecutionSection({
+  proposal,
+  onDone
+}: {
+  proposal: NonNullable<ProposalQueryResult["proposal"]>;
+  onDone: () => void;
+}) {
+  const chainId = useChainId();
+  const { modules } = useCommunityModules({ communityId: Number(proposal.communityId), chainId, enabled: true });
+  const onchainProposalId = useMemo(
+    () => parseOnchainProposalId(proposal.proposalId ?? proposal.id),
+    [proposal.id, proposal.proposalId]
+  );
+  const envelope = useMemo(
+    () =>
+      parseProposalEnvelope({
+        targets: proposal.targets,
+        values: proposal.values,
+        calldatas: proposal.calldatas,
+        descriptionHash: proposal.descriptionHash
+      }),
+    [proposal.calldatas, proposal.descriptionHash, proposal.targets, proposal.values]
+  );
+  return (
+    <ProposalExecutionPanel
+      governorAddress={modules?.governor}
+      onchainProposalId={onchainProposalId}
+      envelope={envelope}
+      onDone={onDone}
+    />
+  );
+}
+
 function ReadinessPanel({ proposal }: { proposal: NonNullable<ProposalQueryResult["proposal"]> }) {
   const t = getI18n().governance;
+  const pd = getChromeI18n().proposalDetail;
   const chainId = useChainId();
   const publicClient = usePublicClient();
   const { modules } = useCommunityModules({ communityId: Number(proposal.communityId), chainId, enabled: true });
@@ -332,12 +398,6 @@ function ReadinessPanel({ proposal }: { proposal: NonNullable<ProposalQueryResul
           abi: COMMUNITY_MODULE_ABIS.governor,
           functionName: "proposalEta",
           args: [onchainProposalId]
-        } as any),
-        fallbackClient.readContract({
-          address: governorAddress,
-          abi: COMMUNITY_MODULE_ABIS.governor,
-          functionName: "proposalNeedsQueuing",
-          args: [onchainProposalId]
         } as any)
       ]);
 
@@ -345,11 +405,11 @@ function ReadinessPanel({ proposal }: { proposal: NonNullable<ProposalQueryResul
 
       const stateRaw = result[0].status === "fulfilled" ? Number(result[0].value) : undefined;
       const etaRaw = result[1].status === "fulfilled" ? BigInt(result[1].value as bigint) : null;
-      const needsQueuingRaw = result[2].status === "fulfilled" ? Boolean(result[2].value) : undefined;
-
-      const queued = needsQueuingRaw === undefined ? indexerReadiness.queued : !needsQueuingRaw;
+      // proposalNeedsQueuing() is a Governor capability, not a live proposal state: queued comes from state() (5).
+      const queued = stateRaw === undefined ? indexerReadiness.queued : stateRaw === 5 || stateRaw === 7;
       const executed = stateRaw === 7 || proposalStatusBadgeLabel(proposal.state) === "Executed";
-      const executableNow = queued && !executed;
+      const executableNow =
+        !executed && stateRaw === 5 && etaRaw !== null && etaRaw <= BigInt(Math.floor(Date.now() / 1000));
 
       setReadiness(
         mergeFallbackReadiness(
@@ -410,7 +470,7 @@ function ReadinessPanel({ proposal }: { proposal: NonNullable<ProposalQueryResul
             {t.readinessExecuted}: {readiness.executed ? t.readinessYes : t.readinessNo}
           </li>
           <li>
-            {t.readinessEta}: {readiness.eta === null ? "N/A" : readiness.eta.toString()}
+            {t.readinessEta}: {readiness.eta === null ? pd.notAvailable : readiness.eta.toString()}
           </li>
         </ul>
       </details>
@@ -444,6 +504,7 @@ function VoteForm({
   onVoteConfirmed: () => void;
 }) {
   const t = getI18n().governance;
+  const pd = getChromeI18n().proposalDetail;
   const chainId = useChainId();
   const { status, address } = useAccount();
   const publicClient = usePublicClient();
@@ -464,8 +525,8 @@ function VoteForm({
 
   const options = useMemo(() => {
     if (multiChoiceOptions.length) return multiChoiceOptions;
-    return ["For", "Against"];
-  }, [multiChoiceOptions]);
+    return [pd.optionFor, pd.optionAgainst];
+  }, [multiChoiceOptions, pd]);
 
   useEffect(() => {
     setWeightsBps(Array.from({ length: Math.max(options.length, 2) }, (_, idx) => (idx === 0 ? TOTAL_BPS : 0)));
@@ -619,6 +680,7 @@ function VoteForm({
 
   return (
     <form onSubmit={handleSubmit} className="card-tight border-primary/10">
+      <QuorumRule communityId={communityId} proposalId={onchainProposalId} multiChoice={isMultiChoiceEnabled} />
       <div className="space-y-1">
         <p className="text-sm text-muted-foreground">{t.castVoteHint}</p>
       </div>
@@ -629,7 +691,7 @@ function VoteForm({
             <span>{option}</span>
             <div className="flex items-center gap-2">
               <input
-                aria-label={`Allocation ${option}`}
+                aria-label={pd.allocationLabel(option)}
                 type="number"
                 step="0.01"
                 min={0}
@@ -670,9 +732,9 @@ function VoteForm({
       </label>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={!isConnected || isPending || !exactTotal || !canVoteNow} className="btn-primary">
+        <Button type="submit" disabled={!isConnected || isPending || !exactTotal || !canVoteNow} >
           {isPending ? t.submitting : t.submitVote}
-        </button>
+        </Button>
         {!isConnected ? <span className="text-xs text-destructive">{t.connectWallet}</span> : null}
         {!exactTotal ? (
           <span className="text-xs text-destructive">
@@ -680,7 +742,7 @@ function VoteForm({
           </span>
         ) : null}
         {!canVoteNow ? <span className="text-xs text-destructive">{t.votingNotOpen}</span> : null}
-        {error ? <span className="text-xs text-destructive">{error.message ?? "Transaction failed"}</span> : null}
+        {error ? <span className="text-xs text-destructive">{error.message ?? pd.transactionFailed}</span> : null}
         {uiMessage ? <span className="text-xs text-muted-foreground">{uiMessage}</span> : null}
         <a className="text-xs underline" href={listHref}>
           {t.backToProposals}
@@ -777,14 +839,14 @@ function CopyableCode({ value }: { value: string }) {
   );
 }
 
-function formatVoteOption(optionIndex?: number | null) {
+function formatVoteOption(optionIndex: number | null | undefined, pd: ReturnType<typeof getChromeI18n>["proposalDetail"]) {
   if (optionIndex === null || optionIndex === undefined) {
-    return "N/A";
+    return pd.notAvailable;
   }
-  if (optionIndex === 0) return "Against";
-  if (optionIndex === 1) return "For";
-  if (optionIndex === 2) return "Abstain";
-  return `Option ${optionIndex}`;
+  if (optionIndex === 0) return pd.optionAgainst;
+  if (optionIndex === 1) return pd.optionFor;
+  if (optionIndex === 2) return pd.optionAbstain;
+  return pd.optionN(optionIndex);
 }
 
 function formatVoteError(err: unknown, t: ReturnType<typeof getI18n>["governance"]) {

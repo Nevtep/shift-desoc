@@ -3,7 +3,7 @@
  *
  * Features:
  * - Create communities (registry + module wiring)
- * - Grant community roles (moderator/curator)
+ * - Grant the moderator role of a community (on its AccessManager)
  * - Set parameters via ParamController (explicit inputs only)
  * - Manage TimelockController roles (proposer/executor/canceller/admin)
  *
@@ -19,6 +19,8 @@ import * as dotenv from "dotenv";
 import fs from "fs";
 import path from "path";
 import hre from "hardhat";
+import { assertStrictStagingMode } from "./hardhat/community-deploy-lib";
+import { Roles } from "./roles";
 
 const { ethers } = hre;
 dotenv.config();
@@ -37,7 +39,6 @@ interface AddressBook {
   valuableActionRegistry: string;
   engagements: string;
   valuableActionSBT: string;
-  communityToken: string;
   revenueRouter?: string;
   cohortRegistry?: string;
   investmentCohortManager?: string;
@@ -49,6 +50,9 @@ interface AddressBook {
   commerceDisputes?: string;
   housingManager?: string;
   marketplace?: string;
+  storeCatalog?: string;
+  sbtPermissions?: string;
+  positionSanctions?: string;
   projectFactory?: string;
 }
 
@@ -81,7 +85,6 @@ function loadDeploymentAddresses(network: string): AddressBook {
       valuableActionRegistry: process.env.VALUABLE_ACTION_REGISTRY_ADDRESS || "",
       engagements: process.env.ENGAGEMENTS_ADDRESS || "",
       valuableActionSBT: process.env.VALUABLE_ACTION_SBT_ADDRESS || "",
-      communityToken: process.env.COMMUNITY_TOKEN_ADDRESS || "",
       revenueRouter: process.env.REVENUE_ROUTER_ADDRESS || "",
       cohortRegistry: process.env.COHORT_REGISTRY_ADDRESS || "",
       investmentCohortManager: process.env.INVESTMENT_COHORT_MANAGER_ADDRESS || "",
@@ -93,6 +96,9 @@ function loadDeploymentAddresses(network: string): AddressBook {
       commerceDisputes: process.env.COMMERCE_DISPUTES_ADDRESS || "",
       housingManager: process.env.HOUSING_MANAGER_ADDRESS || "",
       marketplace: process.env.MARKETPLACE_ADDRESS || "",
+      storeCatalog: process.env.STORE_CATALOG_ADDRESS || "",
+      sbtPermissions: process.env.SBT_PERMISSIONS_ADDRESS || "",
+      positionSanctions: process.env.POSITION_SANCTIONS_ADDRESS || "",
       projectFactory: process.env.PROJECT_FACTORY_ADDRESS || "",
     };
   }
@@ -133,7 +139,6 @@ class CommunityAdmin {
     requireAddress(this.addresses.valuableActionRegistry, "valuableActionRegistry");
     requireAddress(this.addresses.engagements, "engagements");
     requireAddress(this.addresses.valuableActionSBT, "valuableActionSBT");
-    requireAddress(this.addresses.communityToken, "communityToken");
     requireAddress(this.addresses.treasuryAdapter, "treasuryAdapter");
     requireAddress(this.addresses.requestHub, "requestHub");
     requireAddress(this.addresses.draftsManager, "draftsManager");
@@ -162,12 +167,14 @@ class CommunityAdmin {
     metadataURI: string,
     parentId: number,
   ): Promise<number> {
+    requireAddress(this.addresses.accessManager ?? "", "accessManager");
     console.log(`\n🏠 Creating community '${name}' on ${this.network}`);
     const tx = await this.contracts.registry.registerCommunity(
       name,
       description,
       metadataURI,
       parentId,
+      this.addresses.accessManager,
     );
     const receipt = await tx.wait();
 
@@ -211,10 +218,12 @@ class CommunityAdmin {
       revenueRouter: this.addresses.revenueRouter || ethers.ZeroAddress,
       treasuryVault: ethers.ZeroAddress,
       treasuryAdapter: this.addresses.treasuryAdapter,
-      communityToken: this.addresses.communityToken,
       paramController: this.addresses.paramController,
       commerceDisputes: this.addresses.commerceDisputes || ethers.ZeroAddress,
       marketplace: this.addresses.marketplace || ethers.ZeroAddress,
+      storeCatalog: this.addresses.storeCatalog || ethers.ZeroAddress,
+      sbtPermissions: this.addresses.sbtPermissions || ethers.ZeroAddress,
+      positionSanctions: this.addresses.positionSanctions || ethers.ZeroAddress,
       housingManager: this.addresses.housingManager || ethers.ZeroAddress,
       projectFactory: this.addresses.projectFactory || ethers.ZeroAddress,
     };
@@ -227,7 +236,7 @@ class CommunityAdmin {
     await modTx.wait();
     console.log("✅ Module addresses set");
 
-    console.log("👑 Founder/admin:", this.deployer.address);
+    console.log("👑 Registered by an admin of its AccessManager:", this.deployer.address);
     return communityId;
   }
 
@@ -236,22 +245,13 @@ class CommunityAdmin {
     roleName: string,
     user: string,
   ): Promise<void> {
-    const role = await this.resolveCommunityRole(roleName);
+    if (roleName.toLowerCase() !== "moderator") throw new Error(`Unsupported role '${roleName}'. Use moderator.`);
     console.log(`\n🎟️ Granting ${roleName} to ${user} in community ${communityId}`);
-    const tx = await this.contracts.registry.grantCommunityRole(
-      communityId,
-      user,
-      role,
-    );
+    const { accessManager } = await this.contracts.registry.getCommunityModules(communityId);
+    const manager = await ethers.getContractAt("ShiftAccessManager", accessManager);
+    const tx = await manager.grantRole(Roles.COMMUNITY_MODERATOR_ROLE, user, 0);
     await tx.wait();
     console.log("✅ Role granted");
-  }
-
-  private async resolveCommunityRole(roleName: string): Promise<string> {
-    const lowered = roleName.toLowerCase();
-    if (lowered === "moderator") return await this.contracts.registry.MODERATOR_ROLE();
-    if (lowered === "curator") return await this.contracts.registry.CURATOR_ROLE();
-    throw new Error(`Unsupported role '${roleName}'. Use moderator|curator.`);
   }
 
   async setGovernanceParams(
@@ -270,41 +270,13 @@ class CommunityAdmin {
     console.log("✅ Governance params updated");
   }
 
-  async setEligibilityParams(
-    communityId: number,
-    minSeniority: number,
-    minSBTs: number,
-    proposalThreshold: bigint,
-  ): Promise<void> {
-    const tx = await this.contracts.paramController.setEligibilityParams(
-      communityId,
-      minSeniority,
-      minSBTs,
-      proposalThreshold,
-    );
-    await tx.wait();
-    console.log("✅ Eligibility params updated");
-  }
-
-  async setRevenuePolicy(
-    communityId: number,
-    minWorkersBps: number,
-    treasuryBps: number,
-    investorsBps: number,
-    spilloverTarget: number,
-  ): Promise<void> {
-    const total = minWorkersBps + treasuryBps + investorsBps;
-    if (total !== 10000) {
-      throw new Error("Revenue split must sum to 10000 bps");
+  /** SHI-333: investor cap per sale and the work share of the rest (the treasury takes the remainder), both in bps. */
+  async setRevenuePolicy(communityId: number, investorShareCapBps: number, workShareBps: number): Promise<void> {
+    for (const bps of [investorShareCapBps, workShareBps]) {
+      if (!Number.isInteger(bps) || bps < 0 || bps > 10000) throw new Error("Basis points must be 0-10000");
     }
 
-    const tx = await this.contracts.paramController.setRevenuePolicy(
-      communityId,
-      minWorkersBps,
-      treasuryBps,
-      investorsBps,
-      spilloverTarget,
-    );
+    const tx = await this.contracts.paramController.setRevenuePolicy(communityId, investorShareCapBps, workShareBps);
     await tx.wait();
     console.log("✅ Revenue policy updated");
   }
@@ -361,6 +333,7 @@ class CommunityAdmin {
 }
 
 async function main() {
+  assertStrictStagingMode(hre.network.name);
   // Use ADMIN_CMD environment variable when run via package scripts
   const command = process.env.ADMIN_CMD || process.argv[2];
   const network = process.env.HARDHAT_NETWORK || "hardhat";
@@ -394,7 +367,7 @@ async function main() {
         const role = process.env.COMMUNITY_ROLE || process.argv[4];
         const user = process.env.COMMUNITY_USER || process.argv[5];
         if (!communityId || !role || !user) {
-          console.log("Usage: grant-role <communityId> <moderator|curator> <address>");
+          console.log("Usage: grant-role <communityId> <moderator> <address>");
           return;
         }
         await admin.grantCommunityRole(communityId, role, user);
@@ -416,53 +389,15 @@ async function main() {
             await admin.setGovernanceParams(communityId, debate, vote, execution);
             break;
           }
-          case "eligibility": {
-            const communityId = Number(process.env.COMMUNITY_ID || process.argv[4]);
-            const minSeniority = Number(process.env.ELIGIBILITY_MIN_SENIORITY || process.argv[5]);
-            const minSBTs = Number(process.env.ELIGIBILITY_MIN_SBTS || process.argv[6]);
-            const proposalThreshold = process.env.ELIGIBILITY_PROPOSAL_THRESHOLD || process.argv[7]
-              ? BigInt(process.env.ELIGIBILITY_PROPOSAL_THRESHOLD || process.argv[7])
-              : undefined;
-            if (
-              !communityId ||
-              Number.isNaN(minSeniority) ||
-              Number.isNaN(minSBTs) ||
-              proposalThreshold === undefined
-            ) {
-              console.log("Usage: set-params eligibility <communityId> <minSeniority> <minSBTs> <proposalThresholdWei>");
-              return;
-            }
-            await admin.setEligibilityParams(
-              communityId,
-              minSeniority,
-              minSBTs,
-              proposalThreshold,
-            );
-            break;
-          }
           case "revenue": {
             const communityId = Number(process.env.COMMUNITY_ID || process.argv[4]);
-            const workers = Number(process.env.REVENUE_WORKERS_BPS || process.argv[5]);
-            const treasury = Number(process.env.REVENUE_TREASURY_BPS || process.argv[6]);
-            const investors = Number(process.env.REVENUE_INVESTORS_BPS || process.argv[7]);
-            const spillover = Number(process.env.REVENUE_SPILLOVER_TARGET || process.argv[8]);
-            if (
-              !communityId ||
-              Number.isNaN(workers) ||
-              Number.isNaN(treasury) ||
-              Number.isNaN(investors) ||
-              Number.isNaN(spillover)
-            ) {
-              console.log("Usage: set-params revenue <communityId> <workersBps> <treasuryBps> <investorsBps> <spilloverTarget 0|1>");
+            const cap = Number(process.env.INVESTOR_SHARE_CAP_BPS || process.argv[5]);
+            const work = Number(process.env.WORK_SHARE_BPS || process.argv[6]);
+            if (!communityId || Number.isNaN(cap) || Number.isNaN(work)) {
+              console.log("Usage: set-params revenue <communityId> <investorShareCapBps> <workShareBps>");
               return;
             }
-            await admin.setRevenuePolicy(
-              communityId,
-              workers,
-              treasury,
-              investors,
-              spillover,
-            );
+            await admin.setRevenuePolicy(communityId, cap, work);
             break;
           }
           case "verifier": {
@@ -498,7 +433,7 @@ async function main() {
             break;
           }
           default:
-            console.log("set-params subcommands: governance | eligibility | revenue | verifier");
+            console.log("set-params subcommands: governance | revenue | verifier");
         }
         break;
       }
@@ -533,10 +468,9 @@ function printHelp() {
   console.log("Shift DeSoc Community Admin CLI");
   console.log("Commands:");
   console.log("  create <name> <description> <metadataURI> [parentId]");
-  console.log("  grant-role <communityId> <moderator|curator> <address>");
+  console.log("  grant-role <communityId> <moderator> <address>");
   console.log("  set-params governance <communityId> <debateWindow> <voteWindow> <executionDelay>");
-  console.log("  set-params eligibility <communityId> <minSeniority> <minSBTs> <proposalThresholdWei>");
-  console.log("  set-params revenue <communityId> <workersBps> <treasuryBps> <investorsBps> <spilloverTarget0or1>");
+  console.log("  set-params revenue <communityId> <investorShareCapBps> <workShareBps>");
   console.log("  set-params verifier <communityId> <panelSize> <minApprovals> <maxPanels> <useWeighting> <maxWeight> <cooldown>");
   console.log("  timelock-roles <grant|renounce> <proposer|executor|canceller|admin> [address]");
 }

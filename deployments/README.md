@@ -23,8 +23,8 @@ Each deployment creates two files:
   },
   "configuration": {
     "communityName": "...",
-    "votingDelay": 7200,
-    "votingPeriod": 86400,
+    "votingDelay": 86400,
+    "votingPeriod": 432000,
     "executionDelay": 21600,
     "revenueSplit": [60, 30, 10]
   }

@@ -1,12 +1,14 @@
 "use client";
 
 import type { ValuableActionFormValue } from "./valuable-action-form";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 type Props = {
   payload: ValuableActionFormValue;
 };
 
 export function ValuableActionSubmitPreview({ payload }: Props) {
+  const t = getEngagementsUiI18n().valuableActions.preview;
   const requiredEvidenceCount = payload.evidenceRequirements
     .split("\n")
     .map((entry) => entry.trim())
@@ -14,21 +16,18 @@ export function ValuableActionSubmitPreview({ payload }: Props) {
 
   return (
     <section className="card space-y-2 p-3" aria-label="valuable-action-submit-preview">
-      <h3 className="text-sm font-semibold">Submit Preview</h3>
-      <p className="text-xs text-muted-foreground">Title: {payload.title || "-"}</p>
-      <p className="text-xs text-muted-foreground">Metadata CID: {payload.metadataCid || "-"}</p>
-      <p className="text-xs text-muted-foreground">Rule Summary: {payload.ruleSummary || "-"}</p>
-      <p className="text-xs text-muted-foreground">Evidence Summary: {payload.evidenceSummary || "-"}</p>
-      <p className="text-xs text-muted-foreground">Required Evidence Items: {requiredEvidenceCount}</p>
-      <p className="text-xs text-muted-foreground">Category: {payload.category}</p>
-      <p className="text-xs text-muted-foreground">Verifier policy: {payload.verifierPolicy}</p>
-      <p className="text-xs text-muted-foreground">Panel: {payload.jurorsMin} of {payload.panelSize}</p>
-      <p className="text-xs text-muted-foreground">Verify window: {payload.verifyWindow}s</p>
-      <p className="text-xs text-muted-foreground">Cooldown: {payload.cooldownPeriod}s</p>
-      <p className="text-xs text-muted-foreground">Membership reward: {payload.membershipTokenReward}</p>
-      <p className="text-xs text-muted-foreground">Community reward: {payload.communityTokenReward}</p>
-      <p className="text-xs text-muted-foreground">Revocable: {payload.revocable ? "yes" : "no"}</p>
-      <p className="text-xs text-muted-foreground">Proposal threshold: {payload.proposalThreshold || "0"}</p>
+      <h3 className="text-sm font-semibold">{t.title}</h3>
+      <p className="text-xs text-muted-foreground">{t.titleLabel}: {payload.title || "-"}</p>
+      <p className="text-xs text-muted-foreground">{t.metadataCid}: {payload.metadataCid || "-"}</p>
+      <p className="text-xs text-muted-foreground">{t.ruleSummary}: {payload.ruleSummary || "-"}</p>
+      <p className="text-xs text-muted-foreground">{t.evidenceSummary}: {payload.evidenceSummary || "-"}</p>
+      <p className="text-xs text-muted-foreground">{t.requiredItems}: {requiredEvidenceCount}</p>
+      <p className="text-xs text-muted-foreground">{t.category}: {payload.category}</p>
+      <p className="text-xs text-muted-foreground">{t.verifierPolicy}: {payload.verifierPolicy}</p>
+      <p className="text-xs text-muted-foreground">{t.panel}: {payload.jurorsMin} {t.of} {payload.panelSize}</p>
+      <p className="text-xs text-muted-foreground">{t.verifyWindow}: {payload.verifyWindow}s</p>
+      <p className="text-xs text-muted-foreground">{t.cooldown}: {payload.cooldownPeriod}s</p>
+      <p className="text-xs text-muted-foreground">{t.membershipReward}: {payload.membershipTokenReward}</p>
     </section>
   );
 }

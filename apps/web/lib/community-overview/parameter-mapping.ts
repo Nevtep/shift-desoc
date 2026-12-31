@@ -4,12 +4,9 @@ export type ParameterMappingId =
   | "governance.debateWindow"
   | "governance.votingWindow"
   | "governance.executionDelay"
-  | "eligibility.proposalThreshold"
-  | "economics.revenueSplit.workersBps"
-  | "economics.revenueSplit.treasuryBps"
-  | "economics.revenueSplit.investorsBps"
-  | "verifier.panelSize"
-  | "verifier.minimumApprovals";
+  | "economics.investorShareCapBps"
+  | "economics.revenueSplit.workBps"
+  | "economics.revenueSplit.treasuryBps";
 
 export type ParameterMapping = {
   id: ParameterMappingId;
@@ -21,10 +18,7 @@ export const OVERVIEW_PARAMETER_MAPPINGS: ParameterMapping[] = [
   { id: "governance.debateWindow", label: "Governance debate window", unit: "seconds" },
   { id: "governance.votingWindow", label: "Governance voting window", unit: "seconds" },
   { id: "governance.executionDelay", label: "Execution delay", unit: "seconds" },
-  { id: "eligibility.proposalThreshold", label: "Proposal eligibility threshold", unit: "integer threshold" },
-  { id: "economics.revenueSplit.workersBps", label: "Revenue split workers", unit: "bps" },
-  { id: "economics.revenueSplit.treasuryBps", label: "Revenue split treasury", unit: "bps" },
-  { id: "economics.revenueSplit.investorsBps", label: "Revenue split investors", unit: "bps" },
-  { id: "verifier.panelSize", label: "Verifier panel size", unit: "integer threshold" },
-  { id: "verifier.minimumApprovals", label: "Verifier minimum approvals", unit: "integer threshold" }
+  { id: "economics.investorShareCapBps", label: "Investor share cap (per sale)", unit: "bps" },
+  { id: "economics.revenueSplit.workBps", label: "After investors: work", unit: "bps" },
+  { id: "economics.revenueSplit.treasuryBps", label: "After investors: treasury", unit: "bps" }
 ];

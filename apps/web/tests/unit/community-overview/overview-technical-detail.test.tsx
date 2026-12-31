@@ -13,6 +13,6 @@ describe("TechnicalDetail", () => {
     const details = screen.getByTestId("community-technical-detail") as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(details).toContainElement(screen.getByText("Modules summary"));
-    expect(screen.getByText(/Detalle t[eé]cnico/i)).toBeInTheDocument();
+    expect(screen.getByText(/Technical detail/i)).toBeInTheDocument();
   });
 });

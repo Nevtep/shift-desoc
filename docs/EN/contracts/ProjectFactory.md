@@ -2,303 +2,82 @@
 
 ## 🎯 Purpose & Role
 
-The ProjectFactory contract enables **decentralized project creation and crowdfunding** within Shift DeSoc communities. It provides infrastructure for launching community projects, managing ERC-1155 crowdfunding campaigns, and coordinating milestone-based development with investor protection mechanisms.
+ProjectFactory is a **visibility registry for community projects**: it gives a project (for example a community hen house or a shared workshop) a public record with its content, its goal, its status and a link to the valuable-action collection that belongs to it. Investor cohorts and store offers point to a project by its id; the project does not point back.
+
+It holds **no funds, no escrow and no milestone logic**. Investing in a project goes through cohorts (see [InvestmentCohortManager](InvestmentCohortManager.md) and [CohortRegistry](CohortRegistry.md)), and nothing here promises returns. One ProjectFactory is deployed per community (constructor `(manager, communityId)`, `communityId` is immutable).
+
+Status: implemented (code: `contracts/modules/ProjectFactory.sol`). Not a crowdfunding contract.
 
 ## 🏗️ Core Architecture
 
-### Project Management Structure
-
 ```solidity
+enum ProjectStatus { Draft, Active, Completed, Cancelled }
+
 struct Project {
-    address creator;             // Project initiator
-    string cid;                 // IPFS content identifier
-    address token1155;          // ERC-1155 crowdfunding token
-    bool active;                // Project status
+    address creator;        // the caller that registered it (admin or timelock)
+    string cid;             // IPFS content identifier of the project description
+    address token1155;      // optional valuable-action / NFT collection, address(0) = none
+    bool active;            // always equals status == Active
+    uint256 communityId;
+    uint256 goal;           // informational target in the payment token's smallest unit, 0 = unspecified
+    ProjectStatus status;
 }
 
-mapping(uint256 => Project) public projects;
+mapping(uint256 => Project) public projects;   // getter returns the 7 fields (the first five keep their positions)
 uint256 public lastId;
+// up to 8 links per project (MAX_LINKS), each at most 256 bytes (MAX_LINK_BYTES), via getProject
 ```
 
-**Current Design**: The contract implements a minimal viable project registry with basic IPFS metadata linking and ERC-1155 token association for future crowdfunding integration.
+`goal` is informational; nothing tracks funding against it.
 
 ## ⚙️ Key Functions & Logic
 
-### Project Creation
+All writes are `restricted` (AccessManager ADMIN): the admin in Admin-managed mode, the community timelock in Governance-managed mode. A random wallet reverts with `AccessManagedUnauthorized`. There is no new role.
 
-```solidity
-function create(string calldata cid, address token1155)
-    external returns (uint256 id) {
-
-    id = ++lastId;
-    projects[id] = Project(msg.sender, cid, token1155, true);
-
-    emit ProjectCreated(id, msg.sender, cid, token1155);
-}
-```
-
-**Current Functionality**:
-
-- ✅ Project registration with IPFS metadata
-- ✅ ERC-1155 token association for crowdfunding
-- ✅ Creator attribution and project tracking
-- ✅ Unique project ID generation
-
-**Missing Functionality** (Planned for Future Enhancement):
-
-- ❌ Milestone management and validation
-- ❌ Crowdfunding mechanics and investor protection
-- ❌ Progress tracking and reporting systems
-- ❌ Revenue distribution to investors
+- `create(cid, token1155, goal, links, initialStatus)`: registers a project; `initialStatus` must be `Draft` or `Active`. The old two-argument `create(cid, token1155)` no longer exists. Requires a non-empty `cid`, a `token1155` that is zero or a contract, and valid links. Emits `ProjectCreated(id, creator, cid, token1155, communityId)` and `ProjectDetailsSet(id, cid, token1155, goal, links, status)`.
+- `updateProject(id, cid, token1155, goal, links)`: only for `Draft` or `Active` projects; emits `ProjectDetailsSet`.
+- `setProjectStatus(id, next)`: allowed transitions are `Draft -> Active`, `Draft -> Cancelled`, `Active -> Completed`, `Active -> Cancelled`; `Completed` and `Cancelled` are terminal (`InvalidInput("Invalid status transition")` otherwise). Emits `ProjectStatusChanged(id, old, new)`.
+- `getProject(id)`: returns the project and its links; an unknown id reverts `InvalidInput("Unknown project")`.
 
 ## 🛡️ Security Features
 
-### Access Control
+- Only the community authority path can register or change projects; the registry cannot move funds.
+- Bounded storage: at most 8 links of 256 bytes each.
+- The status machine prevents reopening a completed or cancelled project; project history stays visible through events.
+- The deploy access matrix lists ProjectFactory as not explicitly wired, so its restricted functions use the AccessManager default (ADMIN); see [Access Role Matrix](../guides/Access-Role-Matrix.md).
 
-- **Creator Attribution**: Each project is permanently linked to its creator
-- **Project Status**: Active/inactive status prevents unauthorized modifications
-- **Immutable Records**: Project creation records are permanent on-chain
-
-### Data Integrity
-
-- **IPFS Integration**: Decentralized metadata storage prevents censorship
-- **Event Logging**: Complete audit trail of project creation and updates
-- **Token Association**: Clear linking between projects and their funding mechanisms
+ProjectFactory is not part of the pause switch (SHI-284): it handles no funds.
 
 ## 🔗 Integration Points
 
-### IPFS Metadata Structure
+- **Cohorts**: a cohort declares a `projectId` when its round is created, or none when it covers the whole venture. A project can have several cohorts. Funding, recovery and release rules live in the cohort contracts.
+- **Store offers**: an offer in StoreCatalog carries a `projectId`; its sales pay that project's cohorts and the general ones. Closing or cancelling a project does not change what its investors are owed.
+- **Valuable actions / collections**: `token1155` links an optional collection of the project.
+- **Indexer and Manager**: the indexer projects `ProjectCreated`, `ProjectDetailsSet` and `ProjectStatusChanged`; the Manager projects panel creates projects with the five-argument `create` and changes status with `setProjectStatus`. The Manager has no form for `updateProject`.
 
-```json
-{
-  "name": "Community Solar Project",
-  "description": "Installing solar panels for community energy independence",
-  "category": "Infrastructure",
-  "fundingGoal": "50000",
-  "timeline": "6 months",
-  "milestones": [
-    {
-      "name": "Planning and Permits",
-      "description": "Obtain necessary permits and finalize installation plan",
-      "funding": "10000",
-      "duration": "1 month"
-    },
-    {
-      "name": "Equipment Procurement",
-      "description": "Purchase solar panels and installation equipment",
-      "funding": "30000",
-      "duration": "2 months"
-    },
-    {
-      "name": "Installation and Testing",
-      "description": "Install panels and test system functionality",
-      "funding": "10000",
-      "duration": "3 months"
-    }
-  ],
-  "team": [
-    {
-      "role": "Project Manager",
-      "address": "0x...",
-      "experience": "5 years renewable energy projects"
-    }
-  ],
-  "images": ["QmHash1...", "QmHash2..."],
-  "documents": ["QmHash3..."]
-}
-```
+> **Not built:** projects do not automatically spawn store offers, housing units or cohorts. One governance proposal can create a project and open its round.
 
-### ERC-1155 Crowdfunding Integration
+> **Funds:** milestone-based release of invested capital exists in the rounds of [InvestmentCohortManager](InvestmentCohortManager.md), not in this registry. Nothing in ProjectFactory holds or releases funds.
+
+## 🎛️ Configuration Example
 
 ```solidity
-// Planned integration with ERC-1155 crowdfunding tokens
-interface IProjectToken {
-    function mint(address to, uint256 id, uint256 amount, bytes calldata data) external;
-    function balanceOf(address account, uint256 id) external view returns (uint256);
-    function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes calldata data) external;
-}
+// Governance proposal, or the admin in Admin-managed mode
+string[] memory links = new string[](1);
+links[0] = "ipfs://<project-site>";
 
-// Example: Milestone-based funding
-// Token ID 1: Funding for Milestone 1 (Planning)
-// Token ID 2: Funding for Milestone 2 (Equipment)
-// Token ID 3: Funding for Milestone 3 (Installation)
-```
-
-### CommunityToken Integration
-
-```solidity
-// Projects can accept community tokens for funding
-function fundProject(uint256 projectId, uint256 milestoneId, uint256 amount) external {
-    // Transfer community tokens to project escrow
-    // Mint corresponding ERC-1155 investor tokens
-    // Update project funding status
-}
-```
-
-## 📊 Use Case Flows
-
-### 1. Community Infrastructure Project Flow
-
-```
-Community Need Identified → Project Proposal Created →
-IPFS Metadata Published → ProjectFactory.create() →
-ERC-1155 Crowdfunding Launch → Milestone Funding →
-Progress Validation → Completion & Revenue Distribution
-```
-
-### 2. Collaborative Product Development Flow
-
-```
-Product Idea → Team Formation → Project Registration →
-Crowdfunding Campaign → Development Milestones →
-Product Launch → Revenue Sharing with Backers
-```
-
-### 3. Research and Development Flow
-
-```
-Research Proposal → Community Review → Project Creation →
-Milestone-Based Funding → Research Execution →
-Results Publication → IP Management
-```
-
-## 🎛️ Configuration Examples
-
-### Infrastructure Project Setup
-
-```solidity
-// Community solar installation project
-string memory cid = "QmSolarProjectMetadata...";
-address token1155 = deployCrowdfundingToken(
-    "Community Solar Crowdfunding",
-    "SOLAR",
-    3  // 3 milestones
+uint256 id = projectFactory.create(
+    "ipfs://<project-description>",   // cid
+    address(0),                       // no collection
+    50_000e6,                         // informational goal in USDC units
+    links,
+    ProjectFactory.ProjectStatus.Draft
 );
 
-uint256 projectId = projectFactory.create(cid, token1155);
+projectFactory.setProjectStatus(id, ProjectFactory.ProjectStatus.Active);
 ```
 
-### Product Development Project
+## 📈 What this registry is not
 
-```solidity
-// Community mobile app development
-string memory cid = "QmMobileAppProject...";
-address token1155 = deployCrowdfundingToken(
-    "Community App Crowdfunding",
-    "APP",
-    4  // 4 development phases
-);
-
-uint256 projectId = projectFactory.create(cid, token1155);
-```
-
-## 🚀 Planned Enhancements
-
-### Milestone Management System
-
-```solidity
-// Planned: Advanced milestone tracking
-struct Milestone {
-    string name;
-    string description;
-    uint256 fundingRequired;
-    uint256 fundingReceived;
-    uint256 deadline;
-    bool completed;
-    bool validated;
-    address[] validators;
-    uint256 validationThreshold;
-}
-
-mapping(uint256 => mapping(uint256 => Milestone)) public projectMilestones;
-```
-
-### Investor Protection Mechanisms
-
-```solidity
-// Planned: Refund and dispute resolution
-struct InvestorProtection {
-    uint256 refundWindow;        // Time limit for refund requests
-    uint256 disputeThreshold;    // Percentage of investors needed for dispute
-    address arbitrator;          // Community governance or third party
-    uint256 escrowReleaseDelay;  // Delay before milestone funding release
-}
-```
-
-### Revenue Distribution System
-
-```solidity
-// Planned: Project revenue sharing
-function distributeProjectRevenue(uint256 projectId, uint256 revenue) external {
-    // Distribute revenue proportionally to ERC-1155 token holders
-    // Account for different milestone contribution levels
-    // Handle creator rewards and community treasury share
-}
-```
-
-### Cross-Community Project Federation
-
-```solidity
-// Planned: Multi-community project collaboration
-struct FederatedProject {
-    uint256[] participatingCommunities;
-    mapping(uint256 => uint256) communityContributions;
-    mapping(uint256 => uint256) communityRevenueShares;
-}
-```
-
-## 💡 Innovation Opportunities
-
-### Decentralized Venture Capital
-
-- Community-driven project evaluation and funding
-- Reputation-based project creator verification
-- Cross-community investment syndication
-
-### Sustainable Development Focus
-
-- Carbon footprint tracking for funded projects
-- Environmental impact assessment requirements
-- Renewable energy and sustainability project prioritization
-
-### Open Source Integration
-
-- Mandatory open source requirements for community-funded projects
-- IP sharing models for collaborative development
-- Community ownership of project outcomes
-
-### Integration with Work Verification System
-
-```solidity
-// Link project work to ValuableAction completion
-function validateMilestoneWork(uint256 projectId, uint256 milestoneId, uint256[] calldata engagementIds) external {
-    // Validate that required work engagements have been approved
-    // Release milestone funding based on verified work completion
-    // Mint ValuableActionSBT tokens for project contributors
-}
-```
-
-## 📈 Economic Model
-
-### Funding Flow
-
-1. **Community Investment**: Members fund projects with community tokens
-2. **Milestone Release**: Funds released upon milestone completion validation
-3. **Revenue Distribution**: Project income shared with investors proportionally
-4. **Community Treasury**: Percentage of project success flows to treasury
-
-### Risk Management
-
-- **Escrow System**: Funds held until milestone validation
-- **Community Oversight**: Governance can intervene in disputed projects
-- **Refund Mechanisms**: Investor protection for failed or abandoned projects
-
-### Success Incentives
-
-- **Creator Rewards**: Project creators receive success bonuses
-- **Community Benefits**: Successful projects enhance community reputation
-- **Reinvestment Cycle**: Project profits fund future community initiatives
-
----
-
-The ProjectFactory contract establishes the foundation for **community-driven innovation and development**, enabling transparent, milestone-based project funding while maintaining investor protection and community oversight. Its integration with the broader Shift DeSoc ecosystem creates sustainable incentive alignment between project creators, community investors, and long-term community development goals.
+- It is not a funding vehicle: there is no deposit, no investor token minted here and no revenue sharing.
+- It is not a guarantee of any outcome: a project's `goal` and `status` are data published by the community, not promises of return. Capital placed in cohorts is at risk.

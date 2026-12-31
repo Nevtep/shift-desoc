@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRequestCreate } from "../../hooks/useRequestCreate";
 import { getI18n } from "../../lib/i18n";
 import { useToast } from "../ui/toaster";
+import { Input } from "../ui/input";
+import { Select } from "../ui/select";
 
 const TOTAL_STEPS = 3;
 
@@ -46,13 +48,6 @@ export function RequestCreateWizard(props: WizardInnerProps) {
     setBody,
     tags,
     setTags,
-    requestType,
-    setRequestType,
-    selectedValuableActionId,
-    setSelectedValuableActionId,
-    isFetchingModules,
-    isFetchingVas,
-    activeVaIds,
     requestHubAddress,
     communityIdNum,
     error,
@@ -108,10 +103,6 @@ export function RequestCreateWizard(props: WizardInnerProps) {
         setLocalError(tw.moduleMissing.replace("{id}", String(communityIdNum)));
         return false;
       }
-      if (requestType === "execution" && !selectedValuableActionId.trim()) {
-        setLocalError(tw.valuableAction);
-        return false;
-      }
       return true;
     }
     if (from === 1) {
@@ -144,9 +135,6 @@ export function RequestCreateWizard(props: WizardInnerProps) {
       if (variant === "modal") onDismiss?.();
     });
   }
-
-  const requestTypeReview =
-    requestType === "execution" ? tw.typeExecution : tw.typeGovernance;
 
   const panelClass =
     variant === "modal"
@@ -201,34 +189,6 @@ export function RequestCreateWizard(props: WizardInnerProps) {
       <form className="mt-6 space-y-5" onSubmit={stepIndex === TOTAL_STEPS - 1 ? onConfirmSubmit : (e) => e.preventDefault()}>
         {stepIndex === 0 ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            <fieldset className="sm:col-span-2">
-              <legend className="mb-2 text-sm font-medium text-foreground">{tw.requestType}</legend>
-              <div className="flex flex-col gap-3 sm:flex-row sm:gap-6">
-                <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-border bg-background/80 p-3 ring-primary/20 has-[:checked]:ring-2">
-                  <input
-                    type="radio"
-                    name="request-type"
-                    value="governance"
-                    checked={requestType === "governance"}
-                    onChange={() => setRequestType("governance")}
-                    className="mt-1"
-                  />
-                  <span className="text-sm leading-snug">{tw.typeGovernance}</span>
-                </label>
-                <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-border bg-background/80 p-3 ring-primary/20 has-[:checked]:ring-2">
-                  <input
-                    type="radio"
-                    name="request-type"
-                    value="execution"
-                    checked={requestType === "execution"}
-                    onChange={() => setRequestType("execution")}
-                    className="mt-1"
-                  />
-                  <span className="text-sm leading-snug">{tw.typeExecution}</span>
-                </label>
-              </div>
-            </fieldset>
-
             <label className="flex flex-col gap-1 text-sm sm:col-span-2">
               <span className="text-muted-foreground">{isFixedCommunity ? tw.communityFixed : tw.communityId}</span>
               {isFixedCommunity ? (
@@ -236,7 +196,7 @@ export function RequestCreateWizard(props: WizardInnerProps) {
                   #{communityId}
                 </div>
               ) : (
-                <input
+                <Input
                   value={communityId}
                   onChange={(e) => setCommunityId(e.target.value)}
                   className="rounded-xl border border-border bg-background px-3 py-2.5"
@@ -246,35 +206,6 @@ export function RequestCreateWizard(props: WizardInnerProps) {
                 />
               )}
             </label>
-
-            {requestType === "execution" ? (
-              <label className="flex flex-col gap-2 text-sm sm:col-span-2">
-                <span className="text-muted-foreground">{tw.valuableAction}</span>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-                  <select
-                    value={selectedValuableActionId}
-                    onChange={(e) => setSelectedValuableActionId(e.target.value)}
-                    className="grow rounded-xl border border-border bg-background px-3 py-2.5"
-                    disabled={isFetchingModules || isFetchingVas || activeVaIds.length === 0}
-                  >
-                    <option value="">{isFetchingVas ? tw.loadingActions : tw.selectAction}</option>
-                    {activeVaIds.map((id) => (
-                      <option key={id} value={id}>
-                        {tw.reviewExecution} {id}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    value={selectedValuableActionId}
-                    onChange={(e) => setSelectedValuableActionId(e.target.value)}
-                    className="grow rounded-xl border border-border bg-background px-3 py-2.5 font-mono text-sm"
-                    placeholder={tw.actionManual}
-                    aria-label={tw.actionManual}
-                  />
-                </div>
-                <span className="text-xs text-muted-foreground">{tw.actionHelp}</span>
-              </label>
-            ) : null}
           </div>
         ) : null}
 
@@ -282,7 +213,7 @@ export function RequestCreateWizard(props: WizardInnerProps) {
           <div className="grid gap-4">
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-muted-foreground">{tw.title}</span>
-              <input
+              <Input
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -293,7 +224,7 @@ export function RequestCreateWizard(props: WizardInnerProps) {
             </label>
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-muted-foreground">{tw.tags}</span>
-              <input
+              <Input
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
                 className="rounded-xl border border-border bg-background px-3 py-2.5"
@@ -316,19 +247,9 @@ export function RequestCreateWizard(props: WizardInnerProps) {
         {stepIndex === 2 ? (
           <dl className="grid gap-3 rounded-xl border border-primary/10 bg-gradient-to-br from-[rgba(246,240,225,0.5)] via-background to-background px-4 py-4 text-sm">
             <div className="flex flex-wrap justify-between gap-2 border-b border-border/70 pb-2">
-              <dt className="text-muted-foreground">{tw.reviewType}</dt>
-              <dd className="font-medium text-foreground">{requestTypeReview}</dd>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2 border-b border-border/70 pb-2">
               <dt className="text-muted-foreground">{tw.reviewCommunity}</dt>
               <dd className="font-mono font-medium">#{communityIdNum}</dd>
             </div>
-            {requestType === "execution" && selectedValuableActionId ? (
-              <div className="flex flex-wrap justify-between gap-2 border-b border-border/70 pb-2">
-                <dt className="text-muted-foreground">{tw.reviewExecution}</dt>
-                <dd className="font-mono font-medium">{selectedValuableActionId}</dd>
-              </div>
-            ) : null}
             <div className="flex flex-wrap justify-between gap-2 border-b border-border/70 pb-2">
               <dt className="text-muted-foreground">{tw.reviewTitle}</dt>
               <dd className="max-w-[min(100%,20rem)] text-right font-medium">{title.trim() || "—"}</dd>

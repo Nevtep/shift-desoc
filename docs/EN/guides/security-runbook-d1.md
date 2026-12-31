@@ -1,11 +1,11 @@
-# Security Runbook D-1: Mint + Deposit Atomic Governance Operation
+# Security Runbook D-1: Store Escrow Check
 
 ## Objective
-Prevent temporary under-collateralization windows by ensuring governance-triggered mint and reserve-deposit operations are executed atomically (or in a strictly controlled sequence with explicit pre/post checks).
+Confirm that the Marketplace holds enough money for every open order, and respond if it does not. Each order is paid into escrow and leaves it once, when it is settled, refunded or cancelled. This runbook checks that rule from the outside.
 
 ## Scope
-- Contracts: `CommunityToken`, `TreasuryAdapter`, `RevenueRouter` (read-only cross-checks)
-- Applies to staging and production governance operations involving supply increases.
+- Contracts: `Marketplace` (primary), `CommerceDisputes` and `RevenueRouter` (read-only cross-checks)
+- Applies to staging and production.
 
 ## Owners
 - Primary: Protocol Operations
@@ -13,55 +13,60 @@ Prevent temporary under-collateralization windows by ensuring governance-trigger
 - Approval Authority: Timelock-governed community governance
 
 ## Monitoring Signal
-- **Backing Ratio** = `USDC reserves in CommunityToken / CommunityToken totalSupply`
-- Healthy baseline: `>= 1.00`
-- Warning threshold: `< 1.00`
-- Critical threshold: `< 0.995` or persistent `< 1.00` for > 15 minutes
+Make one check per currency the store has used.
+
+- **Open orders**: the sum of `amount` of the orders in `ESCROWED` (1), `FULFILLED` (2) or `DISPUTED` (3) with that `currency`.
+- **Balance**: what the Marketplace holds in that currency.
+- Healthy: balance `>=` open orders. A direct transfer to the contract can only raise the balance.
+- Critical: balance `<` open orders.
 
 ## Required Tooling
-- Script: `scripts/check-balance.ts`
-- Network deployment registry: `deployments/latest.json` or `deployments/<network>.json`
+- Foundry `cast` and an RPC endpoint.
+- Network deployment registry: `deployments/latest.json` or `deployments/<network>.json`.
+
+There is no script for this check yet. `scripts/check-balance.ts` does not read the Marketplace.
 
 ## Procedure
 
-### 1) Pre-Execution Checks
-1. Confirm intended governance action bundle includes reserve deposit before/with mint impact.
-2. Verify target contract addresses from deployments JSON.
-3. Run:
-   - `npx hardhat run scripts/check-balance.ts --network <network>`
-4. Record baseline:
-   - `totalSupply`
-   - `usdcReserves`
-   - backing ratio
+### 1) Routine Check
 
-### 2) Governance Execution Window
-1. Queue and execute through `ShiftGovernor -> TimelockController`.
-2. Ensure no manual/operator direct mutation is used.
-3. Immediately re-run backing check script.
+```bash
+export MARKETPLACE=$(jq -r .addresses.marketplace deployments/base_sepolia.json)
+CURRENCY=$(cast call $MARKETPLACE "usdc()(address)" --rpc-url $RPC_URL)
 
-### 3) Post-Execution Verification
-1. Confirm backing ratio remains `>= 1.00`.
-2. Confirm no unexpected reserve drift vs expected operation delta.
-3. Log operation details and ratio snapshots in ops channel/change ticket.
+# Orders are numbered from 1 to nextOrderId - 1
+cast call $MARKETPLACE "nextOrderId()(uint256)" --rpc-url $RPC_URL
+
+# Balance to compare with the sum of the open orders in this currency
+cast call $CURRENCY "balanceOf(address)(uint256)" $MARKETPLACE --rpc-url $RPC_URL
+```
+
+Read the orders from the indexer, or one by one with `getOrder(uint256)`. Record the balance, the sum and the block number.
+
+### 2) When They Differ
+1. Repeat both reads at the same block. An order that changed between the two reads explains most differences.
+2. Compare the orders of the indexer with the contract. The contract is the source of truth.
+3. Look for an order closed with `OrderSettled`, `OrderRefunded` or `OrderCancelled` whose refund plus routed amount is not its payment.
 
 ## Incident Response
 
 ### Trigger Conditions
-- Backing ratio `< 1.00`
-- Sudden reserve drop not explained by approved redemption/withdrawal flow
+- Balance below the open orders at the same block.
+- A currency whose balance changes by itself, for example a token that charges a fee or rebases.
 
 ### Immediate Actions
-1. Pause affected mint-like operation paths via governance-authorized emergency controls when available.
-2. Freeze new discretionary treasury outflows until ratio restored.
-3. Execute reserve top-up through approved governance path.
-4. Re-run `check-balance` every 5 minutes until stable for 3 consecutive checks.
+1. Pause the Marketplace with `pause()` (ADMIN). It stops purchases, settlements and refunds.
+2. Pause the `RevenueRouter` too if the cause is not clear, and use the guardian pause of the treasury Safe if money is leaving it (see the [Treasury Emergency Runbook](Treasury-Emergency-Runbook.md)).
+3. Find the cause before unpausing. If it is a currency, stop accepting it with `removeCurrency`; the investment currency cannot be removed.
+4. A verified shortfall is covered by sending that currency to the Marketplace, approved as a treasury spend. It cannot be withdrawn again.
+5. Repeat the check until the result is stable.
 
 ### Escalation
-- Escalate to Security Lead if ratio remains `< 1.00` for > 15 minutes.
-- Prepare post-incident report with timeline, root cause, and compensating controls.
+- Escalate to the Security Lead as soon as a shortfall is confirmed.
+- Write a report with the timeline, the root cause and the corrective actions.
 
 ## Verification Drill (Monthly)
-1. Simulate governance operation in staging.
-2. Capture pre/post ratio values.
-3. Verify alerting and owner acknowledgement within SLA.
-4. Update this runbook if contract interfaces or thresholds change.
+1. In staging, buy an order and confirm that the balance and the open orders grow by the same amount.
+2. Settle or refund it and confirm that both go down by the same amount.
+3. Verify the alert and the acknowledgement of the owner.
+4. Update this runbook if the contract interfaces change.

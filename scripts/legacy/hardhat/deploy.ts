@@ -10,8 +10,10 @@ const {
   DEFAULT_CONFIG,
   NETWORK_CONFIGS,
 } = require("../deploy-complete");
+const { assertStrictStagingMode } = require("../../hardhat/community-deploy-lib");
 
 async function main() {
+  assertStrictStagingMode(require("hardhat").network.name);
   const networkName = process.env.HARDHAT_NETWORK || "hardhat";
   console.log(`\n🌐 Hardhat deployment to network: ${networkName}`);
 

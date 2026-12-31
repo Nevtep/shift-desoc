@@ -38,6 +38,8 @@ export default async function CommunityDirectProposalCreatePage({ params, search
 
       <DirectProposalCreateContainer
         communityId={safeCommunityId}
+        moduleCallTemplate={template === "module_call"}
+        treasurySpendTemplate={template === "treasury_spend"}
         valuableActionTemplate={
           template === "valuable_action"
             ? {

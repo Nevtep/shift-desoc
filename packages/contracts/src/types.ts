@@ -18,9 +18,9 @@ export type Deployment = z.infer<typeof deploymentSchema>;
 export type AddressBook = Deployment["addresses"];
 
 export type DeploymentLoadOptions = {
-  /** Network key, e.g. "base" or "base_sepolia" */
+  /** Network key, a key of config/networks.json */
   network?: string;
-  /** Chain ID override (8453 → base, 84532 → base_sepolia) */
+  /** Chain id of the network, instead of its key */
   chainId?: number;
   /**
    * Absolute path to deployments directory. Defaults to

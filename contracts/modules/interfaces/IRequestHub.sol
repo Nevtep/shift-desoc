@@ -19,11 +19,6 @@ interface IRequestHub {
         uint64 lastActivity;
         string[] tags;
         uint256 commentCount;
-        address bountyToken;
-        uint256 bountyAmount;
-        uint256 linkedValuableAction;
-        bool consumed;
-        address winner;
     }
 
     /// @notice Get request details (reverts if request is missing)

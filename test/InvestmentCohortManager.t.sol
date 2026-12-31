@@ -1,171 +1,447 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
-import {AccessManager} from "@openzeppelin/contracts/access/manager/AccessManager.sol";
-import {IAccessManaged} from "@openzeppelin/contracts/access/manager/IAccessManaged.sol";
+import {CohortStack} from "test/mocks/CohortStack.sol";
 import {InvestmentCohortManager} from "contracts/modules/InvestmentCohortManager.sol";
 import {CohortRegistry} from "contracts/modules/CohortRegistry.sol";
-import {ValuableActionRegistry} from "contracts/modules/ValuableActionRegistry.sol";
 import {ValuableActionSBT} from "contracts/modules/ValuableActionSBT.sol";
-import {CommunityRegistry} from "contracts/modules/CommunityRegistry.sol";
-import {Types} from "contracts/libs/Types.sol";
 import {Errors} from "contracts/libs/Errors.sol";
-import {Roles} from "contracts/libs/Roles.sol";
 
-contract CommunityRegistryMock is CommunityRegistry {
-    constructor() CommunityRegistry(address(1)) {}
-}
+/// @notice SHI-333 S10-S19: rounds escrow, close, refunds, milestones and the ERC-792 jury
+contract InvestmentCohortManagerTest is CohortStack {
+    address internal alice = makeAddr("alice");
+    address internal bob = makeAddr("bob");
+    address internal anyone = makeAddr("anyone");
 
-contract InvestmentCohortManagerTest is Test {
-    CohortRegistry cohortRegistry;
-    ValuableActionRegistry registry;
-    ValuableActionSBT sbt;
-    InvestmentCohortManager manager;
-    AccessManager accessManager;
-    CommunityRegistryMock communityRegistry;
-
-    address governance = makeAddr("governance");
-    address moderator = makeAddr("moderator");
-    address investor = makeAddr("investor");
-
-    uint256 constant COMMUNITY_ID = 1;
-    uint16 constant TARGET_ROI = 15000;
-    uint32 constant PRIORITY = 100;
-    bytes32 constant TERMS_HASH = keccak256("ipfs://cohort-1");
-    uint64 constant MOD_ROLE = 1;
+    event Invested(uint256 indexed cohortId, address indexed investor, uint256 indexed tokenId, uint256 amount);
+    event TrancheReleased(uint256 indexed cohortId, uint256 indexed tranche, uint256 amount, address treasury);
+    event MilestoneSubmitted(uint256 indexed cohortId, uint256 indexed tranche, bytes32 evidenceHash, uint64 windowEnd);
+    event MilestoneResolved(
+        uint256 indexed cohortId, uint256 indexed tranche, InvestmentCohortManager.MilestoneStatus status
+    );
+    event RefundOpened(uint256 indexed cohortId);
+    event Withdrawn(uint256 indexed cohortId, address indexed investor, uint256 amount);
 
     function setUp() public {
-        accessManager = new AccessManager(governance);
-        communityRegistry = new CommunityRegistryMock();
-        cohortRegistry = new CohortRegistry(address(accessManager), COMMUNITY_ID);
-        registry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), governance, COMMUNITY_ID);
-        sbt = new ValuableActionSBT(address(accessManager), COMMUNITY_ID);
-        manager = new InvestmentCohortManager(address(accessManager), address(cohortRegistry), address(registry), address(sbt), COMMUNITY_ID);
+        _deployStack();
+        arbitrator.setCost(1 ether);
+    }
 
-        vm.startPrank(governance);
-        // CohortRegistry admin and ops wiring
-        bytes4[] memory cohortAdminSelectors = new bytes4[](2);
-        cohortAdminSelectors[0] = cohortRegistry.createCohort.selector;
-        cohortAdminSelectors[1] = cohortRegistry.setCohortActive.selector;
-        accessManager.setTargetFunctionRole(address(cohortRegistry), cohortAdminSelectors, accessManager.ADMIN_ROLE());
-        accessManager.grantRole(accessManager.ADMIN_ROLE(), address(manager), 0);
+    /*//////////////////////////////////////////////////////////////
+                                 HELPERS
+    //////////////////////////////////////////////////////////////*/
 
-        // Investment recording restricted to recorder role
-        bytes4[] memory cohortRecorderSelectors = new bytes4[](1);
-        cohortRecorderSelectors[0] = cohortRegistry.addInvestment.selector;
-        accessManager.setTargetFunctionRole(address(cohortRegistry), cohortRecorderSelectors, Roles.COHORT_INVESTMENT_RECORDER_ROLE);
+    /// @dev Three tranches (50/30/20), target 1000 fully raised by alice (600) and bob (400), closed: 500 released
+    function _funded() internal returns (uint256 id) {
+        id = _round(0, 1000, 1000e6, 100e6, _three());
+        _invest(alice, id, 600e6);
+        _invest(bob, id, 400e6);
+        vm.prank(anyone);
+        manager.closeRound(id);
+    }
 
-        // Revenue recovery restricted to router role
-        bytes4[] memory cohortRouterSelectors = new bytes4[](1);
-        cohortRouterSelectors[0] = cohortRegistry.markRecovered.selector;
-        accessManager.setTargetFunctionRole(address(cohortRegistry), cohortRouterSelectors, Roles.COHORT_REVENUE_ROUTER_ROLE);
+    function _status(uint256 id, uint256 k) internal view returns (InvestmentCohortManager.MilestoneStatus) {
+        return manager.getMilestone(id, k).status;
+    }
 
-        // Configure SBT manager selector and grant role
-        bytes4[] memory sbtSelectors = new bytes4[](2);
-        sbtSelectors[0] = sbt.mintInvestment.selector;
-        sbtSelectors[1] = sbt.updateTokenURI.selector; // allow updates if used
-        accessManager.setTargetFunctionRole(address(sbt), sbtSelectors, Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE);
+    function _due(uint256 id, uint256 k) internal view returns (uint64) {
+        (InvestmentCohortManager.RoundTerms memory t,,,,,) = manager.getRound(id);
+        return t.dueDates[k - 1];
+    }
 
-        bytes4[] memory registryAdminSelectors = new bytes4[](2);
-        registryAdminSelectors[0] = registry.setValuableActionSBT.selector;
-        registryAdminSelectors[1] = registry.setIssuanceModule.selector;
-        accessManager.setTargetFunctionRole(address(registry), registryAdminSelectors, accessManager.ADMIN_ROLE());
+    function _submit(uint256 id) internal {
+        manager.submitMilestone(id, keccak256("evidence"));
+    }
 
-        registry.setValuableActionSBT(address(sbt));
+    function _passWindow() internal {
+        vm.warp(block.timestamp + WINDOW + 1);
+    }
 
-        accessManager.grantRole(Roles.VALUABLE_ACTION_SBT_MANAGER_ROLE, address(registry), 0);
-        accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(manager), 0);
-        registry.setIssuanceModule(address(manager), true);
-        accessManager.grantRole(Roles.COHORT_INVESTMENT_RECORDER_ROLE, address(manager), 0);
+    function _objectAndRequest(uint256 id) internal returns (uint256 disputeId) {
+        vm.prank(alice);
+        manager.objectMilestone(id);
+        vm.deal(alice, 1 ether);
+        vm.prank(alice);
+        manager.requestArbitration{value: 1 ether}(id);
+        disputeId = manager.getMilestone(id, 1).disputeId;
+    }
+
+    function _withdraw(address who, uint256 id) internal returns (uint256 got) {
+        uint256 before = usdc.balanceOf(who);
+        vm.prank(who);
+        manager.withdraw(id);
+        got = usdc.balanceOf(who) - before;
+    }
+
+    function _endedAt(uint256 tokenId) internal view returns (uint64) {
+        return sbt.getTokenData(tokenId).endedAt;
+    }
+
+    function _assertRefundsOpenWithUnreleased(uint256 id) internal {
+        (,,, bool refundOpen,,) = manager.getRound(id);
+        assertTrue(refundOpen);
+        assertTrue(cohortRegistry.getCohort(id).releasesStopped);
+        assertEq(_withdraw(alice, id), 300e6, "600 of 1000 of the 500 not released");
+        assertEq(_withdraw(bob, id), 200e6);
+        assertEq(manager.escrowOf(id), 0);
+        assertEq(usdc.balanceOf(address(manager)), 0);
+        // A partial refund keeps the investment collecting on the released part
+        assertEq(_endedAt(manager.tokensOf(id, alice)[0]), 0);
+        assertEq(cohortRegistry.owedTotal(id), 750e6);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                  ROUNDS
+    //////////////////////////////////////////////////////////////*/
+
+    function testInvestEscrowsTheMoneyAndMintsTheSbtAtInvestment() public {
+        uint256 id = _round(0, 1000, 1000e6, 100e6, _one());
+        usdc.mint(alice, 400e6);
+        bytes32 h = cohortRegistry.getCohort(id).termsHash;
+        vm.startPrank(alice);
+        usdc.approve(address(manager), 400e6);
+        vm.expectEmit(true, true, false, true, address(manager));
+        emit Invested(id, alice, 1, 400e6);
+        uint256 tokenId = manager.invest(id, 400e6, h, "");
         vm.stopPrank();
 
-        vm.startPrank(governance);
-        accessManager.grantRole(MOD_ROLE, moderator, 0);
-        accessManager.grantRole(MOD_ROLE, governance, 0);
-        bytes4[] memory selectors = new bytes4[](3);
-        selectors[0] = manager.createCohort.selector;
-        selectors[1] = manager.setCohortActive.selector;
-        selectors[2] = manager.issueInvestment.selector;
-        accessManager.setTargetFunctionRole(address(manager), selectors, MOD_ROLE);
+        assertEq(usdc.balanceOf(address(manager)), 400e6);
+        assertEq(usdc.balanceOf(safe), 0, "nothing reaches the community before close");
+        assertEq(sbt.ownerOf(tokenId), alice);
+        ValuableActionSBT.TokenData memory d = sbt.getTokenData(tokenId);
+        assertEq(uint8(d.kind), uint8(ValuableActionSBT.TokenKind.INVESTMENT));
+        assertEq(d.cohortId, id);
+        assertEq(d.weight, 400e6);
+        assertEq(cohortRegistry.investedBy(id, alice), 400e6);
+        assertEq(cohortRegistry.getInvestmentAmountByToken(tokenId), 400e6);
+        assertEq(manager.tokensOf(id, alice).length, 1);
+        assertEq(manager.escrowOf(id), 400e6);
+    }
+
+    function testInvestRejectsWrongTermsAndAmountsAboveTheTarget() public {
+        uint256 id = _round(0, 1000, 1000e6, 100e6, _one());
+        usdc.mint(alice, 2000e6);
+        vm.startPrank(alice);
+        usdc.approve(address(manager), type(uint256).max);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Terms mismatch"));
+        manager.invest(id, 100e6, keccak256("other terms"), "");
+        bytes32 h = cohortRegistry.getCohort(id).termsHash;
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Above target"));
+        manager.invest(id, 1000e6 + 1, h, "");
         vm.stopPrank();
     }
 
-    function testCreateCohort() public {
-        vm.prank(governance);
-        uint256 cohortId = manager.createCohort(TARGET_ROI, PRIORITY, TERMS_HASH, 0, 0, true);
-
-        CohortRegistry.Cohort memory cohort = cohortRegistry.getCohort(cohortId);
-        assertEq(cohort.communityId, COMMUNITY_ID);
-        assertEq(cohort.targetRoiBps, TARGET_ROI);
-        assertEq(cohort.priorityWeight, PRIORITY);
-        assertEq(cohort.termsHash, TERMS_HASH);
-        assertTrue(cohort.active);
+    function testNobodyClosesBeforeTargetOrDeadline() public {
+        uint256 id = _round(0, 1000, 1000e6, 100e6, _one());
+        _invest(alice, id, 500e6);
+        vm.warp(block.timestamp + 10 days);
+        vm.prank(anyone);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Round still open"));
+        manager.closeRound(id);
+        assertEq(usdc.balanceOf(safe), 0);
     }
 
-    function testIssueInvestmentRecordsCohort() public {
-        vm.prank(governance);
-        uint256 cohortId = manager.createCohort(TARGET_ROI, PRIORITY, TERMS_HASH, 0, 0, true);
+    function testAnyoneClosesOnceTheTargetIsReached() public {
+        uint256 id = _round(0, 1000, 1000e6, 100e6, _one());
+        _invest(alice, id, 1000e6);
+        vm.expectEmit(true, true, false, true, address(manager));
+        emit TrancheReleased(id, 0, 1000e6, safe);
+        vm.prank(anyone);
+        manager.closeRound(id);
 
-        vm.prank(moderator);
-        uint256 tokenId = manager.issueInvestment(investor, cohortId, 500, bytes("meta"));
-
-        ValuableActionSBT.TokenData memory data = sbt.getTokenData(tokenId);
-        assertEq(uint256(data.kind), uint256(ValuableActionSBT.TokenKind.INVESTMENT));
-        assertEq(data.communityId, COMMUNITY_ID);
-        assertEq(data.cohortId, cohortId);
-        assertEq(data.weight, 500);
-        assertEq(data.endedAt, 0);
-        assertGt(data.issuedAt, 0);
-
-        assertEq(cohortRegistry.getInvestmentAmount(cohortId, investor), 500);
-        assertEq(cohortRegistry.getInvestmentAmountByToken(tokenId), 500);
+        assertEq(uint8(cohortRegistry.getCohort(id).status), uint8(CohortRegistry.Status.COLLECTING));
+        assertEq(usdc.balanceOf(safe), 1000e6, "a direct investment is released whole at close");
+        assertEq(cohortRegistry.collectingBps(id), 1000);
+        assertEq(manager.escrowOf(id), 0);
     }
 
-    function testSetCohortActive() public {
-        vm.prank(governance);
-        uint256 cohortId = manager.createCohort(TARGET_ROI, PRIORITY, TERMS_HASH, 0, 0, true);
+    function testAnyoneClosesAfterTheDeadlineAboveTheMinimum() public {
+        uint256 id = _round(0, 1000, 1000e6, 100e6, _one());
+        _invest(alice, id, 600e6);
+        vm.warp(block.timestamp + 10 days + 1);
 
-        vm.prank(governance);
-        manager.setCohortActive(cohortId, false);
-        assertFalse(cohortRegistry.isCohortActive(cohortId));
+        usdc.mint(bob, 1e6);
+        bytes32 h = cohortRegistry.getCohort(id).termsHash;
+        vm.startPrank(bob);
+        usdc.approve(address(manager), 1e6);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Round not open"));
+        manager.invest(id, 1e6, h, "");
+        vm.stopPrank();
 
-        vm.prank(moderator);
-        manager.setCohortActive(cohortId, true);
-        assertTrue(cohortRegistry.isCohortActive(cohortId));
+        vm.prank(anyone);
+        manager.closeRound(id);
+        assertEq(usdc.balanceOf(safe), 600e6);
+        assertEq(cohortRegistry.collectingBps(id), 600, "60% raised, 60% of the share");
+        assertEq(cohortRegistry.reservedBps(id), 600);
     }
 
-    function testIssueInvestmentRespectsExpiry() public {
-        uint64 endAt = uint64(block.timestamp + 1);
+    function testBelowTheMinimumTheRoundFailsAndEveryoneWithdrawsAll() public {
+        uint256 id = _round(0, 1000, 1000e6, 500e6, _three());
+        uint256 ta = _invest(alice, id, 200e6);
+        _invest(bob, id, 100e6);
+        vm.warp(block.timestamp + 10 days + 1);
+        vm.prank(anyone);
+        manager.closeRound(id);
 
-        vm.prank(governance);
-        uint256 cohortId = manager.createCohort(TARGET_ROI, PRIORITY, TERMS_HASH, 0, endAt, true);
+        assertEq(uint8(cohortRegistry.getCohort(id).status), uint8(CohortRegistry.Status.FAILED));
+        assertEq(usdc.balanceOf(safe), 0);
+        assertEq(cohortRegistry.reservedFor(0), 0, "the reservation is freed");
 
-        vm.warp(endAt + 1);
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cohort expired"));
-        vm.prank(governance);
-        manager.issueInvestment(investor, cohortId, 1, "");
+        vm.expectEmit(true, true, false, true, address(manager));
+        emit Withdrawn(id, alice, 200e6);
+        assertEq(_withdraw(alice, id), 200e6);
+        assertEq(_withdraw(bob, id), 100e6);
+        assertEq(_endedAt(ta), block.timestamp, "a full refund ends the investment");
+        assertEq(usdc.balanceOf(address(manager)), 0);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already withdrawn"));
+        manager.withdraw(id);
+        vm.prank(anyone);
+        vm.expectRevert(abi.encodeWithSelector(Errors.NotAuthorized.selector, anyone));
+        manager.withdraw(id);
     }
 
-    function testIssueInvestmentRejectsInactiveCohort() public {
-        vm.prank(governance);
-        uint256 cohortId = manager.createCohort(TARGET_ROI, PRIORITY, TERMS_HASH, 0, 0, false);
-
-        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Cohort inactive"));
-        vm.prank(governance);
-        manager.issueInvestment(investor, cohortId, 1, "");
+    function testNothingToWithdrawFromAHealthyRound() public {
+        uint256 id = _funded();
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Nothing to withdraw"));
+        manager.withdraw(id);
     }
 
-    function testUnauthorizedReverts() public {
-        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, investor));
-        vm.prank(investor);
-        manager.createCohort(TARGET_ROI, PRIORITY, TERMS_HASH, 0, 0, true);
+    function testARoundWithMilestonesNeedsAnArbitrator() public {
+        manager.setArbitrator(address(0), "");
+        InvestmentCohortManager.RoundTerms memory t = _terms(0, 1000, 1000e6, 100e6, _three());
+        vm.expectRevert(InvestmentCohortManager.NoArbitrator.selector);
+        manager.createRound(t);
+        _round(0, 1000, 1000e6, 100e6, _one()); // a direct investment needs none
+    }
 
-        vm.prank(governance);
-        uint256 cohortId = manager.createCohort(TARGET_ROI, PRIORITY, TERMS_HASH, 0, 0, true);
+    function testRoundTermsAreValidated() public {
+        uint16[] memory bad = _three();
+        bad[2] = 1000;
+        InvestmentCohortManager.RoundTerms memory t = _terms(0, 1000, 1000e6, 100e6, bad);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Tranches must sum to 10000"));
+        manager.createRound(t);
 
-        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, investor));
-        vm.prank(investor);
-        manager.issueInvestment(investor, cohortId, 1, "");
+        t = _terms(0, 1000, 1000e6, 100e6, _three());
+        t.dueDates[1] = t.dueDates[0];
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Due dates must increase"));
+        manager.createRound(t);
+    }
+
+    function testFirstTrancheIsReleasedAtClose() public {
+        uint256 id = _funded();
+        assertEq(usdc.balanceOf(safe), 500e6);
+        assertEq(manager.escrowOf(id), 500e6);
+        assertEq(cohortRegistry.collectingBps(id), 500);
+        assertEq(cohortRegistry.payableNow(id), 750e6);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                MILESTONES
+    //////////////////////////////////////////////////////////////*/
+
+    function testWithoutObjectionTheMilestoneIsMetAndReleasesTheNextTranche() public {
+        uint256 id = _funded();
+        vm.expectEmit(true, true, false, true, address(manager));
+        emit MilestoneSubmitted(id, 1, keccak256("evidence"), uint64(block.timestamp + WINDOW));
+        _submit(id);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                InvestmentCohortManager.InvalidMilestoneStatus.selector, InvestmentCohortManager.MilestoneStatus.SUBMITTED
+            )
+        );
+        manager.finalizeMilestone(id);
+
+        _passWindow();
+        vm.expectEmit(true, true, false, true, address(manager));
+        emit MilestoneResolved(id, 1, InvestmentCohortManager.MilestoneStatus.MET);
+        vm.prank(anyone);
+        manager.finalizeMilestone(id);
+
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.MET));
+        assertEq(usdc.balanceOf(safe), 800e6);
+        assertEq(cohortRegistry.collectingBps(id), 800, "a release raises the share the cohort collects");
+    }
+
+    function testAMinorityObjectionDoesNotStopTheMilestone() public {
+        uint256 id = _funded();
+        _submit(id);
+        vm.prank(bob);
+        manager.objectMilestone(id);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.SUBMITTED));
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Already objected"));
+        manager.objectMilestone(id);
+        _passWindow();
+        manager.finalizeMilestone(id);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.MET));
+    }
+
+    function testAMajorityObjectionGoesToTheJuryAtTheRequestersCost() public {
+        uint256 id = _funded();
+        _submit(id);
+        vm.prank(alice);
+        manager.objectMilestone(id);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.OBJECTED));
+
+        vm.deal(alice, 2 ether);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InsufficientBalance.selector, alice, 1 ether, 0.5 ether));
+        manager.requestArbitration{value: 0.5 ether}(id);
+
+        vm.prank(alice);
+        manager.requestArbitration{value: 1.5 ether}(id);
+        assertEq(alice.balance, 1 ether, "the excess is returned");
+        assertEq(address(arbitrator).balance, 1 ether);
+        assertEq(address(manager).balance, 0);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.DISPUTED));
+        assertEq(arbitrator.lastChoices(), 2);
+    }
+
+    function testRulingForTheInvestorsOpensRefundsOfWhatWasNotReleased() public {
+        uint256 id = _funded();
+        _submit(id);
+        uint256 disputeId = _objectAndRequest(id);
+        vm.expectEmit(true, false, false, false, address(manager));
+        emit RefundOpened(id);
+        arbitrator.giveRuling(disputeId, 2);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.NOT_MET));
+        assertEq(usdc.balanceOf(safe), 500e6, "no further tranche");
+        _assertRefundsOpenWithUnreleased(id);
+    }
+
+    function testRulingForTheCommunityReleases() public {
+        uint256 id = _funded();
+        _submit(id);
+        arbitrator.giveRuling(_objectAndRequest(id), 1);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.MET));
+        assertEq(usdc.balanceOf(safe), 800e6);
+    }
+
+    function testRefusalToRuleCountsForTheCommunity() public {
+        uint256 id = _funded();
+        _submit(id);
+        arbitrator.giveRuling(_objectAndRequest(id), 0);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.MET));
+        assertEq(usdc.balanceOf(safe), 800e6);
+    }
+
+    function testOnlyTheRoundsArbitratorRules() public {
+        uint256 id = _funded();
+        _submit(id);
+        uint256 disputeId = _objectAndRequest(id);
+        vm.prank(anyone);
+        vm.expectRevert(abi.encodeWithSelector(InvestmentCohortManager.NotArbitrator.selector, anyone));
+        manager.rule(disputeId, 2);
+    }
+
+    function testAnObjectionNobodyTakesToTheJuryIsMet() public {
+        uint256 id = _funded();
+        _submit(id);
+        vm.prank(alice);
+        manager.objectMilestone(id);
+        vm.warp(block.timestamp + 30 days + 1);
+
+        vm.deal(alice, 1 ether);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Too late to request"));
+        manager.requestArbitration{value: 1 ether}(id);
+
+        vm.prank(anyone);
+        manager.finalizeMilestone(id);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.MET));
+        assertEq(usdc.balanceOf(safe), 800e6);
+    }
+
+    function testAJuryThatDoesNotRuleInTimeCountsForTheCommunity() public {
+        uint256 id = _funded();
+        _submit(id);
+        uint256 disputeId = _objectAndRequest(id);
+        vm.warp(block.timestamp + 90 days);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                InvestmentCohortManager.InvalidMilestoneStatus.selector, InvestmentCohortManager.MilestoneStatus.DISPUTED
+            )
+        );
+        manager.finalizeMilestone(id);
+        vm.warp(block.timestamp + 1);
+        manager.finalizeMilestone(id);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.MET));
+
+        // A late ruling changes nothing: the round moved on to the next milestone, which has no dispute
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                InvestmentCohortManager.InvalidMilestoneStatus.selector, InvestmentCohortManager.MilestoneStatus.NONE
+            )
+        );
+        arbitrator.giveRuling(disputeId, 2);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.MET));
+        assertEq(usdc.balanceOf(safe), 800e6);
+    }
+
+    function testAMilestoneNotSubmittedByItsDueDateOpensRefunds() public {
+        uint256 id = _funded();
+        vm.warp(_due(id, 1) + 1);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "Due date passed"));
+        _submit(id);
+
+        vm.prank(anyone); // nobody's permission needed
+        manager.finalizeMilestone(id);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.LATE));
+        _assertRefundsOpenWithUnreleased(id);
+
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No milestone pending"));
+        _submit(id);
+    }
+
+    function testAMilestoneSubmittedOnTimeStaysValidAfterItsDueDate() public {
+        uint256 id = _funded();
+        vm.warp(_due(id, 1));
+        _submit(id);
+        _passWindow();
+        assertGt(block.timestamp, _due(id, 1));
+        manager.finalizeMilestone(id);
+        assertEq(uint8(_status(id, 1)), uint8(InvestmentCohortManager.MilestoneStatus.MET));
+    }
+
+    function testTheLastTrancheReleasesTheExactRest() public {
+        uint256 id = _round(0, 1000, 1000e6, 100e6, _three());
+        uint256 raised = 999_999_999;
+        _invest(alice, id, raised);
+        vm.warp(block.timestamp + 10 days + 1);
+        manager.closeRound(id);
+        assertEq(usdc.balanceOf(safe), 499_999_999);
+
+        _submit(id);
+        _passWindow();
+        manager.finalizeMilestone(id);
+        assertEq(usdc.balanceOf(safe), 499_999_999 + 299_999_999);
+
+        _submit(id);
+        _passWindow();
+        vm.expectEmit(true, true, false, true, address(manager));
+        emit TrancheReleased(id, 2, 200_000_001, safe);
+        manager.finalizeMilestone(id);
+
+        assertEq(usdc.balanceOf(safe), raised);
+        assertEq(usdc.balanceOf(address(manager)), 0);
+        assertEq(manager.escrowOf(id), 0);
+        assertEq(cohortRegistry.getCohort(id).released, raised);
+        vm.expectRevert(abi.encodeWithSelector(Errors.InvalidInput.selector, "No milestone pending"));
+        _submit(id);
+    }
+
+    function testReleasedMilestonesLetTheCohortCollectMoreFromSales() public {
+        uint256 id = _funded();
+        _routeSale(1000e6, 0);
+        assertEq(cohortRegistry.getCohort(id).recovered, 50e6, "5% while half is released");
+        _submit(id);
+        _passWindow();
+        manager.finalizeMilestone(id);
+        _routeSale(1000e6, 0);
+        assertEq(cohortRegistry.getCohort(id).recovered, 50e6 + 80e6);
     }
 }

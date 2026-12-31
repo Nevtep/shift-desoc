@@ -50,7 +50,7 @@ vs a Governor that needs the counter), while a role is granted after both exist,
 so deploy the dependency first and wire it by constructor; (2) the grant is
 visible, revocable and fits the staged authority lifecycle. Before proposing
 a contract design, grep for `msg.sender ==` and `onlyX` modifiers: they are
-the outliers (CountingMultiChoice is the known one, SHI-174). Also check that
+the outliers (the former CountingMultiChoice circular dependency was removed by SHI-174). Also check that
 every state-changing external function is `restricted` or otherwise
 guarded; a caller-supplied `voter`/`weight` with no guard is a vulnerability.
 Do not reach for CREATE address prediction to break a cycle when a role

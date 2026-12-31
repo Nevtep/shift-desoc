@@ -48,4 +48,21 @@ describe("preflight", () => {
     expect(assessment.blockingReasons.join(" ")).toContain("supported network");
     expect(assessment.blockingReasons.join(" ")).not.toContain("Shared infrastructure");
   });
+
+  it("SHI-348: blocks a supported network that has no Chainlink VRF wrapper", () => {
+    const ok = { hasCode: true, abiProbePassed: true };
+    const reasons = (chainId: number) =>
+      buildPreflightAssessment({
+        walletConnected: true,
+        chainId,
+        supportedChainIds: [84532, 10],
+        sharedInfra: {
+          addressesPresent: true, paramController: ok, communityRegistry: ok, governanceLayerFactory: ok,
+          verificationLayerFactory: ok, economicLayerFactory: ok, commerceLayerFactory: ok, coordinationLayerFactory: ok, isUsable: true
+        },
+        funding: estimateFunding({ estimatedTxCount: 1, estimatedGasPerTx: 1n, maxFeePerGasWei: 1n, currentBalanceWei: 10n ** 18n })
+      }).blockingReasons;
+    expect(reasons(84532)).toEqual([]);
+    expect(reasons(10)).toEqual([expect.stringMatching(/10 .*Chainlink VRF/)]);
+  });
 });

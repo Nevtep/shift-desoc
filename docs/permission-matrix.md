@@ -2,7 +2,7 @@
 
 ## Scope
 - Feature: 010-wizard-permission-parity
-- Canonical source: apps/web/lib/deploy/factory-step-executor.ts selectorRoleAssignments
+- Canonical source: apps/web/lib/deploy/access-matrix.json (single source, see docs/EN/guides/Access-Role-Matrix.md)
 - Validation baseline: apps/web/abis/*.json
 - Authority-mode scope: this report describes the `Governance-managed` staging profile where `ADMIN_ROLE` is handed to Timelock after deploy.
 
@@ -10,8 +10,8 @@
 - specs/010-wizard-permission-parity/contracts/permission-matrix.json
 - specs/010-wizard-permission-parity/contracts/timelock-surface.json
 - specs/010-wizard-permission-parity/contracts/signature-not-found.json
-- apps/web/lib/actions/allowlists/base-sepolia-v1.json
-- apps/web/lib/actions/allowlists/base-sepolia-v1.meta.json
+- apps/web/lib/actions/allowlists/timelock-v1.json
+- apps/web/lib/actions/allowlists/timelock-v1.meta.json
 
 ## Current Results
 - Permission matrix entries: 78
@@ -31,11 +31,11 @@
 - If the composer or verifier pipeline needs to support both modes explicitly, this report should evolve into a broader authority-surface artifact rather than assuming Timelock end-state universally.
 
 ## Handoff Conclusion
-Static handoff evidence confirms the required sequence in executeHandoffAdminToTimelock:
-1. grantRole(adminRole, timelock, 0)
-2. revokeRole(adminRole, bootstrapCoordinator) when present
-3. revokeRole(adminRole, handoffFrom)
-4. post-condition checks enforce timelock admin true and deployer admin false
+`BootstrapCoordinator.finishGovernanceManaged` does the whole handoff in one transaction (SHI-443):
+1. gives the Governor its proposer, executor and canceller roles in the timelock, and leaves the timelock as its own only admin
+2. grants ADMIN_ROLE to the timelock
+3. revokes ADMIN_ROLE from the wallet and from the coordinator
+4. post-condition checks of the wizard enforce timelock admin true and deployer admin false
 
 ## Notes
 - ABI mismatch behavior is fail-closed: generator writes signature-not-found.json and exits non-zero.

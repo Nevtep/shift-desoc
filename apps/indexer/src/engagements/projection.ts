@@ -1,9 +1,10 @@
 import { eq } from "@ponder/core";
 
 import { engagementAppeals, engagements } from "../../ponder.schema";
+import { findRow } from "../store/find-row";
 
-// Indexer vocabulary; index matches Types.EngagementStatus (Pending, Approved, Rejected, Revoked).
-export const engagementStatuses = ["PENDING", "APPROVED", "REJECTED", "REVOKED"] as const;
+// Indexer vocabulary; index matches Types.EngagementStatus (Pending, Approved, Rejected).
+export const engagementStatuses = ["PENDING", "APPROVED", "REJECTED"] as const;
 
 export type EventEvidence = {
   eventName: string;
@@ -45,7 +46,6 @@ export async function projectEngagementSubmitted(db: Db, input: SubmittedInput) 
     resolvedAt: null,
     approvalsCount: null,
     rejectionsCount: null,
-    revokedBy: null,
     resolvedTxHash: null,
     ...evidenceColumns(input.evidence),
   };
@@ -82,25 +82,6 @@ export async function projectEngagementResolved(db: Db, input: ResolvedInput) {
     });
 }
 
-export type RevokedInput = {
-  communityId: number;
-  engagementId: number;
-  revoker: string;
-  resolvedAt: Date;
-  evidence: EventEvidence;
-};
-
-export async function projectEngagementRevoked(db: Db, input: RevokedInput) {
-  await db
-    .update(engagements, { id: buildEngagementProjectionId(input.communityId, input.engagementId) })
-    .set({
-      status: engagementStatuses[3],
-      resolvedAt: input.resolvedAt,
-      revokedBy: input.revoker,
-      ...evidenceColumns(input.evidence),
-    });
-}
-
 export type AppealSubmittedInput = {
   communityId: number;
   appealId: number;
@@ -129,6 +110,11 @@ export async function projectAppealSubmitted(db: Db, input: AppealSubmittedInput
       appealId: input.appealId,
       status: "PENDING",
       resolvedAt: null,
+      panelDrawnAt: null,
+      panelTxHash: null,
+      approvalsCount: 0,
+      rejectionsCount: 0,
+      lastVoteTxHash: null,
       ...fields,
     })
     .onConflictDoUpdate(fields);
@@ -151,8 +137,8 @@ export type AppealResolvedInput = {
  */
 export async function projectAppealResolved(db: Db, input: AppealResolvedInput) {
   const id = buildAppealProjectionId(input.communityId, input.appealId);
-  const rows = await db.select().from(engagementAppeals).where(eq(engagementAppeals.id, id)).limit(1);
-  if (rows.length === 0) return false;
+  const existing = await findRow(db, engagementAppeals, id);
+  if (!existing) return false;
   await db.update(engagementAppeals, { id }).set({
     status: engagementStatuses[input.statusIndex] ?? engagementStatuses[0],
     resolvedAt: input.resolvedAt,

@@ -1,4 +1,5 @@
-import { ethers } from "hardhat";
+import { ethers, network } from "hardhat";
+import { assertStrictStagingMode } from "../hardhat/community-deploy-lib";
 
 /**
  * Submit Engagement Script - Base Sepolia
@@ -31,6 +32,7 @@ function formatStatus(status: bigint): string {
 }
 
 async function main() {
+  assertStrictStagingMode(network.name);
   console.log("📋 Submit Engagement - Base Sepolia");
   console.log("============================================================");
 

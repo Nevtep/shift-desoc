@@ -86,8 +86,8 @@ async function main() {
       "   │   ├── Proposal Threshold:",
       ethers.formatEther(proposalThreshold),
     );
-    console.log("   │   ├── Voting Delay:", votingDelay.toString(), "blocks");
-    console.log("   │   └── Voting Period:", votingPeriod.toString(), "blocks");
+    console.log("   │   ├── Voting Delay:", votingDelay.toString(), "seconds");
+    console.log("   │   └── Voting Period:", votingPeriod.toString(), "seconds");
     console.log("   └── MembershipToken: ✅ Accessible");
     console.log("       └── Total Supply:", ethers.formatEther(totalSupply));
 

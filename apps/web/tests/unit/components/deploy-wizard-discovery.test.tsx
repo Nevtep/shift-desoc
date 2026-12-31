@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DeployWizard } from "../../../components/home/deploy-wizard";
 import { mockWagmiHooks, renderWithProviders } from "../utils";
 
-type Discovery = { hasCommunities: boolean; isLoading: boolean; refetch: () => void };
+type Discovery = { hasCommunities: boolean; isLoading: boolean; readError?: string; refetch: () => void };
 
 const store = vi.hoisted(() => {
   let current: Discovery = { hasCommunities: false, isLoading: true, refetch: () => {} };
@@ -55,6 +55,13 @@ describe("DeployWizard while community discovery is running", () => {
     renderWithProviders(<DeployWizard />);
 
     expect(await screen.findByRole("button", { name: /Create community/i })).toBeTruthy();
+  });
+
+  it("says why the communities of the wallet could not be read, and still offers to create one", async () => {
+    store.set({ hasCommunities: false, isLoading: false, readError: "Set NEXT_PUBLIC_RPC_X", refetch: () => {} });
+    renderWithProviders(<DeployWizard />);
+    expect(await screen.findByText("Set NEXT_PUBLIC_RPC_X")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Create community/i })).toBeTruthy();
   });
 
   it("opens the wizard while discovery is still loading", async () => {

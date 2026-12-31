@@ -4,13 +4,24 @@ const STORAGE_KEY = "shift.manager.deploy.sessions.v1";
 
 type SessionMap = Record<string, DeploymentWizardSession>;
 
+/**
+ * SHI-303: the EOA-treasury opt-in must be passed explicitly on every start, never inherited from storage, so it is
+ * stripped both when a session is written and when an older one is read.
+ */
+function withoutEoaOptIn(session: DeploymentWizardSession): DeploymentWizardSession {
+  if (!session.deploymentConfig || !("allowEoaTreasury" in session.deploymentConfig)) return session;
+  const { allowEoaTreasury: _ignored, ...config } = session.deploymentConfig;
+  return { ...session, deploymentConfig: config };
+}
+
 function readStore(): SessionMap {
   if (typeof window === "undefined") return {};
   const raw = window.localStorage.getItem(STORAGE_KEY);
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw) as SessionMap;
-    return parsed && typeof parsed === "object" ? parsed : {};
+    if (!parsed || typeof parsed !== "object") return {};
+    return Object.fromEntries(Object.entries(parsed).map(([id, session]) => [id, withoutEoaOptIn(session)]));
   } catch {
     return {};
   }
@@ -23,10 +34,10 @@ function writeStore(store: SessionMap): void {
 
 export function saveSession(session: DeploymentWizardSession): void {
   const store = readStore();
-  store[session.sessionId] = {
+  store[session.sessionId] = withoutEoaOptIn({
     ...session,
     updatedAt: new Date().toISOString()
-  };
+  });
   writeStore(store);
 }
 

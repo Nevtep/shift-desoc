@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 
+import { currentFactoryCode } from "./lib/deploy/factory-code";
 import { server } from "./server";
 import { wagmiMockState, buildMockedHooks } from "./mocks/wagmiMock";
 
@@ -14,10 +15,14 @@ const mockedPublicClient = {
   }),
   estimateContractGas: async () => 300000n,
   readContract: async () => 1n,
-  getBytecode: async () => "0x1234",
+  getBytecode: async ({ address }: { address: string }) => currentFactoryCode[address.toLowerCase()] ?? "0x1234",
   getBalance: async () => 10_000_000_000_000_000_000n,
   getTransactionCount: async () => 0n,
   getBlockNumber: async () => 38_600_000n,
+  getBlock: async (args?: { blockNumber?: bigint }) => {
+    const number = args?.blockNumber ?? 38_600_000n;
+    return { number, timestamp: number * 2n };
+  },
   getLogs: async () => []
 };
 
@@ -64,7 +69,7 @@ vi.mock("wagmi", async () => {
     useDisconnect: () => buildMockedHooks().disconnect,
     useSwitchChain: () => buildMockedHooks().switchChain,
     useWriteContract: () => buildMockedHooks().writeContract,
-    useWalletClient: () => buildMockedHooks().walletClient,
+    useDeployContract: () => buildMockedHooks().deployContract,
     useReadContract: () => ({ data: undefined, isLoading: false, isError: false }),
     usePublicClient: () => mockedPublicClient
   };

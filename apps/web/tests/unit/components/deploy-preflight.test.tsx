@@ -33,6 +33,9 @@ describe("Deploy preflight gating", () => {
     await userEvent.click(screen.getByRole("button", { name: /Next/i }));
     await userEvent.click(screen.getByRole("radio", { name: /Governance-managed/i }));
     await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+    await userEvent.type(screen.getByLabelText(/Founder wallets/i), "0x1111111111111111111111111111111111111111");
+    await userEvent.type(screen.getByLabelText(/Initial token amount/i), "100");
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
 
     expect(await screen.findByText(/Preflight check/i)).toBeInTheDocument();
     expect(await screen.findByText(/All checks passed\. You can deploy\./i)).toBeInTheDocument();
@@ -66,6 +69,9 @@ describe("Deploy preflight gating", () => {
     await userEvent.click(screen.getByRole("button", { name: /USDC \(Base Sepolia\)/i }));
     await userEvent.click(screen.getByRole("button", { name: /Next/i }));
     await userEvent.click(screen.getByRole("radio", { name: /Governance-managed/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+    await userEvent.type(screen.getByLabelText(/Founder wallets/i), "0x1111111111111111111111111111111111111111");
+    await userEvent.type(screen.getByLabelText(/Initial token amount/i), "100");
     await userEvent.click(screen.getByRole("button", { name: /Next/i }));
 
     expect(await screen.findByText(/Switch to a supported network/i)).toBeInTheDocument();

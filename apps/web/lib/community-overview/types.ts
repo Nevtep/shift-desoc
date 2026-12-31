@@ -68,10 +68,3 @@ export type ActivityPanelState = {
   create: OverviewActionState;
 };
 
-export type SectionTabState = {
-  key: "overview" | "coordination" | "governance" | "verification" | "economy" | "commerce";
-  label: string;
-  href: string;
-  enabled: boolean;
-  comingSoon: boolean;
-};

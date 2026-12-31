@@ -168,8 +168,6 @@ async function main() {
             revocable: true,
             evidenceTypes: 1,
             proposer: deployerAddress,
-            activationDelay: 0,
-            deprecationWarning: 0,
           };
 
       console.log("   🚀 Attempting to propose action...");

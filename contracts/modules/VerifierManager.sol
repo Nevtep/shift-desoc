@@ -43,7 +43,30 @@ contract VerifierManager is IVerifierManager, AccessManaged {
         bool completed;
     }
     
-    mapping(uint256 => JurorSelection) public selections; // engagementId => selection
+    /// @dev A selection id is the engagement id for the first jury, or Engagements' APPEAL_SELECTION_BASE + appealId for
+    ///      the jury of an appeal. Where this contract says `engagementId` it means a selection id; the name stays so
+    ///      that the ABI does not change.
+    mapping(uint256 => JurorSelection) public selections; // selection id => selection
+
+    /// @notice What decides a jury, fixed before its random number is requested
+    struct FrozenJury {
+        address list;        // Contract whose code holds the eligible verifiers
+        uint32 panelSize;
+        bool weighted;
+        uint256 maxWeight;   // Cap of a single weight (0 = no cap)
+        uint256[3] excluded; // One bit per position of the list
+    }
+
+    /// @notice Longest list of eligible verifiers that can be frozen: what fits in the code of a contract (24,576
+    ///         bytes), with 32 bytes per verifier
+    uint256 public constant MAX_CANDIDATES = 767;
+
+    mapping(uint256 => FrozenJury) public frozenJuries; // selection id => frozen jury
+    /// @dev Hash of a list => contract that stores it. Each distinct list is stored once and shared by its juries
+    mapping(bytes32 => address) internal lists;
+
+    error TooManyCandidates(uint256 candidates, uint256 max);
+    error ListNotStored();
     
     /// @notice Events
     event JurorsSelected(
@@ -81,87 +104,127 @@ contract VerifierManager is IVerifierManager, AccessManaged {
         communityId = _communityId;
     }
     
-    /// @notice Select M jurors from N available verifiers using VPT eligibility
-    /// @param engagementId Engagement ID requiring verification
-    /// @param panelSize Total number of jurors to select (N)
-    /// @param seed Randomness seed for selection
-    /// @param useWeighting Whether to use VPT amounts as weights in selection
-    /// @param excluded Address that must never be selected (the engagement participant); address(0) excludes nobody
-    /// @return selectedJurors Array of selected juror addresses
-    function selectJurors(
-        uint256 engagementId,
-        uint256 panelSize,
-        uint256 seed,
-        bool useWeighting,
-        address excluded
-    ) external restricted returns (address[] memory selectedJurors) {
-        return _selectJurors(engagementId, panelSize, seed, useWeighting, excluded);
-    }
-
-    function _selectJurors(
-        uint256 engagementId,
-        uint256 panelSize,
-        uint256 seed,
-        bool useWeighting,
-        address excluded
-    ) internal returns (address[] memory selectedJurors) {
+    /// @inheritdoc IVerifierManager
+    function freezeJury(uint256 selectionId, uint256 panelSize, address[] calldata excluded)
+        external
+        restricted
+        returns (uint256 candidates)
+    {
         if (panelSize == 0) revert Errors.InvalidInput("Panel size cannot be zero");
-        if (selections[engagementId].completed) {
-            revert Errors.InvalidInput("Jurors already selected for engagement");
-        }
-        
-        // Get eligible verifiers from VerifierElection
-        (address[] memory eligibleVerifiers, uint256[] memory eligiblePowers) = 
-            verifierElection.getEligibleVerifiers();
-        (eligibleVerifiers, eligiblePowers) = _withoutExcluded(eligibleVerifiers, eligiblePowers, excluded);
-        
-        if (eligibleVerifiers.length == 0) {
-            revert Errors.InsufficientVerifiers(0, panelSize);
-        }
-        if (panelSize > eligibleVerifiers.length) {
-            revert Errors.InsufficientVerifiers(eligibleVerifiers.length, panelSize);
-        }
-        
-        // Check community settings for weighting preference
-        bool shouldUseWeighting = useWeighting;
-        if (address(paramController) != address(0)) {
-            try paramController.getBool(communityId, USE_VPT_WEIGHTING) returns (bool configuredWeighting) {
-                shouldUseWeighting = configuredWeighting;
-            // solhint-disable-next-line no-empty-blocks
-            } catch {
-                // Use provided parameter if config retrieval fails
+        FrozenJury storage jury = frozenJuries[selectionId];
+        if (jury.list != address(0)) revert Errors.InvalidInput("Jury already frozen");
+
+        (address[] memory verifiers, uint256[] memory powers) = verifierElection.getEligibleVerifiers();
+        candidates = verifiers.length;
+        if (candidates > MAX_CANDIDATES) revert TooManyCandidates(candidates, MAX_CANDIDATES);
+
+        uint256[3] memory mask;
+        uint256 available = candidates;
+        for (uint256 i = 0; i < candidates; i++) {
+            for (uint256 j = 0; j < excluded.length; j++) {
+                if (verifiers[i] == excluded[j]) {
+                    mask[i / 256] |= 1 << (i % 256);
+                    available--;
+                    break;
+                }
             }
         }
-        
-        // Perform selection
-        uint256 entropySeed = _deriveEntropySeed(seed, engagementId);
-        uint256[] memory selectedPowers;
-        if (shouldUseWeighting) {
-            (selectedJurors, selectedPowers) = _weightedSelection(
-                eligibleVerifiers, eligiblePowers, panelSize, entropySeed
-            );
-        } else {
-            (selectedJurors, selectedPowers) = _uniformSelection(
-                eligibleVerifiers, eligiblePowers, panelSize, entropySeed
-            );
+        if (panelSize > available) revert Errors.InsufficientVerifiers(available, panelSize);
+
+        jury.list = _storeList(verifiers, powers);
+        jury.panelSize = uint32(panelSize); // not above MAX_CANDIDATES
+        if (paramController.getBool(communityId, USE_VPT_WEIGHTING)) {
+            jury.weighted = true;
+            jury.maxWeight = paramController.getUint256(communityId, MAX_WEIGHT_PER_VERIFIER);
         }
-        
-        // Store selection
-        selections[engagementId] = JurorSelection({
+        for (uint256 i = 0; i < mask.length; i++) {
+            if (mask[i] != 0) jury.excluded[i] = mask[i];
+        }
+    }
+
+    /// @inheritdoc IVerifierManager
+    function drawJury(uint256 selectionId, uint256 seed)
+        external
+        restricted
+        returns (address[] memory selectedJurors)
+    {
+        if (selections[selectionId].completed) {
+            revert Errors.InvalidInput("Jurors already selected for engagement");
+        }
+        FrozenJury storage jury = frozenJuries[selectionId];
+        address list = jury.list;
+        if (list == address(0)) revert Errors.InvalidInput("Jury not frozen");
+        uint256 panelSize = jury.panelSize;
+        bool weighted = jury.weighted;
+
+        uint256[] memory candidates = _loadCandidates(list, jury.excluded);
+        uint256 entropySeed = _deriveEntropySeed(seed, selectionId);
+        uint256[] memory selectedPowers;
+        (selectedJurors, selectedPowers) = weighted
+            ? _weightedSelection(candidates, panelSize, entropySeed, jury.maxWeight)
+            : _uniformSelection(candidates, panelSize, entropySeed);
+
+        selections[selectionId] = JurorSelection({
             selectedJurors: selectedJurors,
             selectedPowers: selectedPowers,
             seed: entropySeed,
             selectedAt: uint64(block.timestamp),
             completed: true
         });
-        
-        emit JurorsSelected(engagementId, communityId, selectedJurors, selectedPowers, seed, shouldUseWeighting);
-        return selectedJurors;
+
+        emit JurorsSelected(selectionId, communityId, selectedJurors, selectedPowers, seed, weighted);
     }
-    
+
+    /// @dev Keeps the list as the code of a contract, with the address and the power of a verifier in each word. It
+    ///      costs a third of storage to write, and reading it costs almost the same for one verifier or for hundreds.
+    ///      Powers above 2^96 - 1 count as 2^96 - 1.
+    function _storeList(address[] memory verifiers, uint256[] memory powers) internal returns (address list) {
+        uint256[] memory words = new uint256[](verifiers.length);
+        for (uint256 i = 0; i < words.length; i++) {
+            uint256 power = powers[i] > type(uint96).max ? type(uint96).max : powers[i];
+            words[i] = (uint256(uint160(verifiers[i])) << 96) | power;
+        }
+        bytes memory data = abi.encodePacked(words);
+        bytes32 id = keccak256(data);
+        list = lists[id];
+        if (list != address(0)) return list;
+
+        // Deploys the bytes after this prefix. The leading zero (STOP) keeps the list from running as code
+        data = abi.encodePacked(hex"63", uint32(data.length + 1), hex"80600e6000396000f3", hex"00", data);
+        assembly ("memory-safe") {
+            list := create(0, add(data, 32), mload(data))
+        }
+        if (list == address(0)) revert ListNotStored();
+        lists[id] = list;
+    }
+
+    /// @dev The frozen list without the excluded verifiers, each one packed as in `_storeList`
+    function _loadCandidates(address list, uint256[3] storage excluded)
+        internal
+        view
+        returns (uint256[] memory candidates)
+    {
+        uint256 total = list.code.length / 32; // the leading zero is the remainder
+        candidates = new uint256[](total);
+        assembly ("memory-safe") {
+            extcodecopy(list, add(candidates, 32), 1, mul(total, 32))
+        }
+        uint256 kept;
+        uint256 mask;
+        unchecked {
+            for (uint256 i = 0; i < total; i++) {
+                if (i % 256 == 0) mask = excluded[i / 256];
+                if ((mask >> (i % 256)) & 1 == 0) candidates[kept++] = candidates[i];
+            }
+        }
+        assembly ("memory-safe") {
+            mstore(candidates, kept)
+        }
+    }
+
     /// @notice Report fraud and initiate governance process for banning
     /// @dev This replaces the old bond slashing mechanism
-    /// @param engagementId Engagement ID where fraud was detected
+    /// @param engagementId Selection id of the jury where fraud was detected
     /// @param offenders Array of juror addresses that voted incorrectly
     /// @param evidenceCID IPFS hash with fraud evidence
     function reportFraud(
@@ -241,14 +304,14 @@ contract VerifierManager is IVerifierManager, AccessManaged {
     }
     
     /// @notice Get juror selection details
-    /// @param engagementId Engagement ID
+    /// @param engagementId Selection id of the jury
     /// @return selection JurorSelection struct
     function getJurorSelection(uint256 engagementId) external view returns (JurorSelection memory selection) {
         return selections[engagementId];
     }
     
-    /// @notice Get selected jurors for an engagement
-    /// @param engagementId Engagement ID
+    /// @notice Get the jurors selected for an engagement or an appeal
+    /// @param engagementId Selection id of the jury
     /// @return jurors Array of selected juror addresses
     /// @return powers Array of corresponding verifier powers
     function getSelectedJurors(uint256 engagementId) external view returns (
@@ -261,135 +324,81 @@ contract VerifierManager is IVerifierManager, AccessManaged {
 
 
     /// @notice Weighted selection based on VPT amounts
+    /// @param candidates Verifiers packed as in `_storeList`
+    /// @param maxWeight Cap of a single weight (0 = no cap)
     function _weightedSelection(
-        address[] memory verifiers,
-        uint256[] memory powers,
+        uint256[] memory candidates,
         uint256 panelSize,
-        uint256 seed
-    ) internal view returns (address[] memory selected, uint256[] memory selectedPowers) {
-        selected = new address[](panelSize);
-        selectedPowers = new uint256[](panelSize);
-        
-        // Get max weight limit from parameters
-        uint256 maxWeight = type(uint256).max;
-        if (address(paramController) != address(0)) {
-            try paramController.getUint256(communityId, MAX_WEIGHT_PER_VERIFIER) returns (uint256 configuredMax) {
-                if (configuredMax > 0) maxWeight = configuredMax;
-            // solhint-disable-next-line no-empty-blocks
-            } catch {
-                // Use unlimited weight if config retrieval fails
-            }
-        }
-        
-        // Normalize weights and calculate total
-        uint256[] memory weights = new uint256[](verifiers.length);
-        uint256 totalWeight = 0;
-        
-        for (uint256 i = 0; i < verifiers.length; i++) {
-            // Cap individual weights at maxWeight
-            weights[i] = powers[i] > maxWeight ? maxWeight : powers[i];
-            if (weights[i] == 0) weights[i] = 1; // Minimum weight
-            totalWeight += weights[i];
-        }
-        
-        // Select without replacement
-        bool[] memory used = new bool[](verifiers.length);
-        
-        for (uint256 j = 0; j < panelSize; j++) {
-            uint256 randomValue = uint256(keccak256(abi.encode(seed, j, "weighted"))) % totalWeight;
-            uint256 currentWeight = 0;
-            
-            for (uint256 k = 0; k < verifiers.length; k++) {
-                if (used[k]) continue;
-                
-                currentWeight += weights[k];
-                if (randomValue < currentWeight) {
-                    selected[j] = verifiers[k];
-                    selectedPowers[j] = powers[k];
-                    used[k] = true;
-                    totalWeight -= weights[k];
-                    break;
-                }
-            }
-        }
-        
-        return (selected, selectedPowers);
-    }
-    
-    /// @notice Uniform selection (all verifiers have equal probability)
-    function _uniformSelection(
-        address[] memory verifiers,
-        uint256[] memory powers,
-        uint256 panelSize,
-        uint256 seed
+        uint256 seed,
+        uint256 maxWeight
     ) internal pure returns (address[] memory selected, uint256[] memory selectedPowers) {
         selected = new address[](panelSize);
         selectedPowers = new uint256[](panelSize);
-        
-        // Create array of available indices
-        uint256[] memory availableIndices = new uint256[](verifiers.length);
-        for (uint256 i = 0; i < verifiers.length; i++) {
-            availableIndices[i] = i;
+        uint256 total = candidates.length;
+        uint256[] memory weights = new uint256[](total);
+        uint256 totalWeight = 0;
+        if (maxWeight == 0) maxWeight = type(uint256).max;
+
+        // A weight fits in 96 bits and a list in a contract: the sums cannot overflow
+        unchecked {
+            for (uint256 i = 0; i < total; i++) {
+                uint256 weight = uint96(candidates[i]);
+                // Cap individual weights at maxWeight
+                if (weight > maxWeight) weight = maxWeight;
+                if (weight == 0) weight = 1; // Minimum weight
+                weights[i] = weight;
+                totalWeight += weight;
+            }
+
+            // Select without replacement: a selected verifier is left with no weight
+            for (uint256 j = 0; j < panelSize; j++) {
+                uint256 randomValue = uint256(keccak256(abi.encode(seed, j, "weighted"))) % totalWeight;
+                uint256 currentWeight = 0;
+
+                for (uint256 k = 0; k < total; k++) {
+                    currentWeight += weights[k];
+                    if (randomValue < currentWeight) {
+                        (selected[j], selectedPowers[j]) = _unpack(candidates[k]);
+                        totalWeight -= weights[k];
+                        weights[k] = 0;
+                        break;
+                    }
+                }
+            }
         }
-        
-        uint256 remaining = verifiers.length;
-        
+    }
+
+    /// @notice Uniform selection (all verifiers have equal probability)
+    /// @param candidates Verifiers packed as in `_storeList`; their order changes
+    function _uniformSelection(uint256[] memory candidates, uint256 panelSize, uint256 seed)
+        internal
+        pure
+        returns (address[] memory selected, uint256[] memory selectedPowers)
+    {
+        selected = new address[](panelSize);
+        selectedPowers = new uint256[](panelSize);
+        uint256 remaining = candidates.length;
+
         for (uint256 j = 0; j < panelSize; j++) {
             // Select random index from remaining
             uint256 randomIndex = uint256(keccak256(abi.encode(seed, j, "uniform"))) % remaining;
-            uint256 selectedIndex = availableIndices[randomIndex];
-            
-            selected[j] = verifiers[selectedIndex];
-            selectedPowers[j] = powers[selectedIndex];
-            
-            // Remove selected index by swapping with last
-            availableIndices[randomIndex] = availableIndices[remaining - 1];
+            (selected[j], selectedPowers[j]) = _unpack(candidates[randomIndex]);
+
+            // Remove the selected one by replacing it with the last
+            candidates[randomIndex] = candidates[remaining - 1];
             remaining--;
         }
-        
-        return (selected, selectedPowers);
     }
 
-    /// @notice Drop `excluded` from the eligible pool so size checks and selection see the post-exclusion set
-    function _withoutExcluded(
-        address[] memory verifiers,
-        uint256[] memory powers,
-        address excluded
-    ) internal pure returns (address[] memory filteredVerifiers, uint256[] memory filteredPowers) {
-        if (excluded == address(0)) return (verifiers, powers);
-
-        uint256 kept = 0;
-        for (uint256 i = 0; i < verifiers.length; i++) {
-            if (verifiers[i] != excluded) kept++;
-        }
-        if (kept == verifiers.length) return (verifiers, powers);
-
-        filteredVerifiers = new address[](kept);
-        filteredPowers = new uint256[](kept);
-        uint256 idx = 0;
-        for (uint256 i = 0; i < verifiers.length; i++) {
-            if (verifiers[i] == excluded) continue;
-            filteredVerifiers[idx] = verifiers[i];
-            filteredPowers[idx] = powers[i];
-            idx++;
-        }
+    function _unpack(uint256 candidate) internal pure returns (address verifier, uint256 power) {
+        return (address(uint160(candidate >> 96)), uint96(candidate));
     }
 
-    /// @notice Build a stronger, domain-separated entropy seed for juror selection
+    /// @notice Domain-separate the caller-provided seed
+    /// @dev The seed is the random number requested after the jury was frozen. Mixing current-block data here would
+    ///      let whoever finishes a pending draw choose its result by choosing when to execute it.
     function _deriveEntropySeed(uint256 seed, uint256 engagementId) internal view returns (uint256) {
-        return uint256(
-            keccak256(
-                abi.encode(
-                    seed,
-                    engagementId,
-                    communityId,
-                    block.prevrandao,
-                    blockhash(block.number - 1),
-                    address(this),
-                    msg.sender
-                )
-            )
-        );
+        return uint256(keccak256(abi.encode(seed, engagementId, communityId, address(this))));
     }
 
 }

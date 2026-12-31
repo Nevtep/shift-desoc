@@ -1,232 +1,114 @@
 # Contrato ValuableActionSBT
 
-## 🎯 Propósito y Función
+## 🎯 Propósito y rol
 
-El **ValuableActionSBT** (Soulbound Token de Acción Valiosa) implementa un sistema de reputación no transferible que rastrea contribuciones de trabajo verificado y establece elegibilidad para participación en gobernanza. Como un NFT soulbound (vinculado al alma), el token representa la reputación de trabajo del portador dentro de la comunidad, permitiendo la participación ponderada en las discusiones y decisiones de gobernanza.
+El **ValuableActionSBT** es el registro ERC-721 soulbound y tipado de las contribuciones de la comunidad. Una instancia sirve a una comunidad (`communityId` es inmutable y se fija en el despliegue). Almacena cinco tipos de tokens en un solo contrato: `WORK`, `ROLE`, `CREDENTIAL`, `POSITION` e `INVESTMENT`. Es un registro, no un libro de puntos: en este contrato no hay saldo de WorkerPoints, ni decaimiento temporal, ni sistema de logros.
 
-## 🏗️ Arquitectura Central
+Los usuarios nunca acuñan tokens directamente. ValuableActionRegistry es la puerta de emisión: Engagements, CredentialManager, PositionManager y los módulos de inversión llaman al registro, y el registro llama al SBT.
 
-### Estructuras de Datos
+## 🏗️ Arquitectura principal
 
-```solidity
-struct WorkerData {
-    uint256 totalWorkerPoints;      // Puntos de trabajo acumulados de por vida
-    uint256 effectivePoints;        // Puntos efectivos después de la decadencia
-    uint256 lastActiveTimestamp;    // Última vez que se acumularon puntos
-    uint256 communityId;            // ID de comunidad asociado
-    uint256[] engagementIds;        // Compromisos de trabajo aprobados
-    uint256 mintedAt;               // Timestamp de creación del token
-}
-
-struct DecayParameters {
-    uint256 decayRate;              // Tasa de decadencia por período (puntos base)
-    uint256 decayPeriod;            // Duración del período de decadencia (segundos)
-    uint256 minEffectivePoints;     // Piso mínimo de puntos efectivos
-}
-```
-
-### Gestión del Estado
-
-- **Datos por Token**: Mapeo de tokenId a WorkerData para rastrear métricas individuales
-- **Búsqueda por Propietario**: Mapeo inverso de dirección de propietario a tokenId
-- **Parámetros de Decadencia**: Configuración global para cálculos de decadencia de reputación
-- **Lista Blanca de Minters**: Control de acceso para acuñación de tokens (típicamente contratos Compromisos)
-
-## ⚙️ Funciones y Lógica Clave
-
-### Acuñación de Tokens
+### Datos del token
 
 ```solidity
-function mintValuableActionSBT(address to, uint256 communityId, uint256 initialPoints)
-    external onlyMinter returns (uint256 tokenId)
-```
+enum TokenKind { WORK, ROLE, CREDENTIAL, POSITION, INVESTMENT }
 
-**Propósito**: Crea un nuevo ValuableActionSBT para un trabajador después de su primera contribución verificada.
-
-**Lógica Clave**:
-
-- Un propietario = un token (enforce unicidad 1:1)
-- Establece puntos iniciales de trabajo y timestamp de acuñación
-- Vincula el token a una comunidad específica
-- Emite evento `ValuableActionSBTMinted` para indexación
-
-### Sistema de Puntos de Trabajo
-
-```solidity
-function addWorkerPoints(address worker, uint256 points, uint256 engagementId)
-    external onlyMinter
-```
-
-**Propósito**: Agrega puntos de trabajo después de verificación exitosa de reclamos.
-
-**Lógica de Acumulación**:
-
-- Actualiza `totalWorkerPoints` (nunca decae, registro histórico)
-- Recalcula `effectivePoints` incorporando decadencia y nuevos puntos
-- Actualiza `lastActiveTimestamp` para preservar actividad reciente
-- Rastrea `engagementIds` para auditoría y verificación
-
-### Cálculo de Decadencia
-
-```solidity
-function calculateEffectivePoints(uint256 tokenId) public view returns (uint256)
-```
-
-**Modelo de Decadencia Exponencial**:
-
-```solidity
-uint256 timeSinceMint = block.timestamp - workerData.mintedAt;
-uint256 decayPeriods = timeSinceMint / decayParameters.decayPeriod;
-uint256 decayFactor = (10000 - decayParameters.decayRate) ** decayPeriods;
-uint256 decayedPoints = (totalPoints * decayFactor) / (10000 ** decayPeriods);
-```
-
-**Propósito de la Decadencia**:
-
-- Incentiva contribución continua vs acumulación pasiva
-- Previene dominación a largo plazo de trabajadores inactivos
-- Mantiene relevancia contemporánea de la reputación
-- Proporciona `minEffectivePoints` como red de seguridad
-
-## 🛡️ Características de Seguridad
-
-### Propiedades Soulbound
-
-```solidity
-function transferFrom(address from, address to, uint256 tokenId) public pure override {
-    revert SoulboundToken();
-}
-
-function safeTransferFrom(address from, address to, uint256 tokenId, bytes memory data)
-    public pure override {
-    revert SoulboundToken();
+struct TokenData {
+    TokenKind kind;
+    uint256 communityId;
+    bytes32 actionTypeId;   // WORK/CREDENTIAL: la acción o el tipo de credencial; ROLE: 0
+    bytes32 roleTypeId;     // ROLE/POSITION: el tipo de rol o de posición
+    uint256 cohortId;       // INVESTMENT: la cohorte
+    uint32 points;          // POSITION/ROLE: puntos usados para el enrutamiento de ingresos y el historial
+    uint128 weight;         // INVESTMENT: peso usado para la participación en ingresos de la cohorte
+    uint64 issuedAt;
+    uint64 endedAt;         // 0 mientras está activo; se fija al cerrar/revocar
+    uint64 expiry;          // reservado, siempre 0 hoy
+    uint8 closeOutcome;     // posiciones/roles: 0 success, 1 neutral, 2 negative
+    address verifier;       // se fija solo en tokens ROLE acuñados desde una posición cerrada (el llamante que acuña)
 }
 ```
 
-**Garantías de No Transferibilidad**:
+`getTokenData(tokenId)` devuelve el struct; los bytes de metadatos sin procesar pasados al acuñar se almacenan por separado, y `tokenURI` puede actualizarse con `updateTokenURI`.
 
-- Los tokens no pueden ser transferidos, vendidos o cedidos
-- La reputación permanece vinculada a la identidad original del trabajador
-- Previene mercados secundarios y manipulación de reputación
-
-### Mecanismo de Revocación
+### Cumplimiento del carácter soulbound
 
 ```solidity
-function revokeValuableActionSBT(uint256 tokenId) external onlyGovernor
-```
-
-**Controles de Gobernanza**:
-
-- Solo la gobernanza comunitaria puede revocar tokens
-- Permite corrección de fraude o comportamiento malicioso
-- Mantiene integridad del sistema de reputación
-- Proporciona recurso para controversias
-
-## 🔗 Puntos de Integración
-
-### Con Sistema de Compromisos
-
-```solidity
-// El contrato Compromisos llama después de verificación exitosa
-function addWorkerPoints(address worker, uint256 points, uint256 engagementId) external onlyMinter {
-    if (balanceOf(worker) == 0) {
-        // Acuñar primer SBT para nuevo trabajador
-        mintValuableActionSBT(worker, communityId, points);
-    } else {
-        // Agregar puntos a SBT existente
-        _addPointsToExisting(worker, points, engagementId);
-    }
+function _update(address to, uint256 tokenId, address auth) internal override returns (address) {
+    address from = _ownerOf(tokenId);
+    if (from != address(0) && to != address(0)) revert Soulbound(); // solo se permiten las rutas de acuñación y quema
+    return super._update(to, tokenId, auth);
 }
+// approve() y setApprovalForAll() siempre revierten con Soulbound()
 ```
 
-### Con Gobernanza (Elegibilidad de Votación)
+## ⚙️ Funciones y lógica clave
 
-```solidity
-// ShiftGovernor consulta elegibilidad de votantes
-function hasVotingEligibility(address voter) external view returns (bool) {
-    if (balanceOf(voter) == 0) return false;
-    uint256 tokenId = tokenOfOwnerByIndex(voter, 0);
-    return calculateEffectivePoints(tokenId) >= MIN_VOTING_POINTS;
-}
-```
+Todas las funciones que cambian el estado son `restricted` a través del AccessManager de la comunidad. El rol `VALUABLE_ACTION_SBT_MANAGER_ROLE` (véase `apps/web/lib/deploy/access-matrix.json`) se otorga a ValuableActionRegistry (acuñación y cierre de posiciones), Engagements y CredentialManager (`setEndedAt` al revocar), PositionManager e InvestmentCohortManager.
 
-## 📊 Modelo Económico
+| Función | Propósito |
+|----------|---------|
+| `mintEngagement(to, subtype, actionTypeId, metadata)` | Acuñar un token WORK, ROLE o CREDENTIAL (el tipo se asigna a partir del subtipo del engagement) |
+| `mintPosition(to, positionTypeId, points, metadata)` | Acuñar un token POSITION |
+| `mintRoleFromPosition(to, roleTypeId, points, issuedAt, endedAt, closeOutcome, metadata)` | Acuñar el registro ROLE derivado de una posición cerrada |
+| `mintInvestment(to, cohortId, weight, metadata)` | Acuñar un token INVESTMENT (se acuña al invertir; usa una acuñación simple para que un inversor contrato que revierta no pueda bloquearlo). El reembolso total de una ronda fracasada lo marca como terminado (`setEndedAt`) |
+| `setEndedAt(tokenId, endedAt)` | Registrar la hora de fin (revocación de credenciales) |
+| `closePositionToken(tokenId, outcome)` | Cerrar un token POSITION con un resultado |
+| `updateTokenURI(tokenId, newURI)` | Actualizar la URI de metadatos |
 
-### Estructura de Incentivos
+Cada acuñación emite `TokenIssued(tokenId, kind, communityId, subject)`. Los destinatarios con dirección cero y los ids de tipo vacíos revierten.
 
-**Acumulación de Puntos**:
+## 🧩 Add-ons
 
-- Los puntos se otorgan basándose en el peso de ActionType (complejidad del trabajo)
-- Los trabajadores de mayor contribución obtienen más influencia de gobernanza
-- La actividad continua mantiene altos puntos efectivos
+Una comunidad puede registrar contratos propios para que reciban un aviso cuando se emite o termina un SBT, sin cambiar el protocolo. El conector es `SBTAddons`, parte de este contrato porque todos los SBT de la comunidad se emiten aquí.
 
-**Incentivos de Decadencia**:
+| Función | Quién | Propósito |
+|---------|-------|-----------|
+| `addAddon(addon)` | `ADMIN_ROLE` del AccessManager (el administrador durante la puesta en marcha, el timelock después del traspaso) | Registrar un contrato que declara `IShiftAddon` mediante ERC-165; como máximo `MAX_ADDONS` (4) |
+| `removeAddon(addon)` | El mismo | Dejar de avisarle |
+| `addons()` | Cualquiera | Listar los add-ons registrados |
 
-```solidity
-// Configuración de ejemplo
-DecayParameters({
-    decayRate: 500,          // 5% de decadencia por período
-    decayPeriod: 90 days,    // Períodos trimestrales
-    minEffectivePoints: 10   // Piso de 10 puntos para miembros veteranos
-});
-```
+Un add-on implementa `IShiftAddon`:
 
-## 🎛️ Ejemplos de Configuración
+- `onTokenIssued(tokenId, subject)`: después de emitir un SBT de cualquier tipo.
+- `onTokenEnded(tokenId, subject)`: un SBT sin fecha de fin recibe una (credencial revocada, posición cerrada, inversión reembolsada por completo).
 
-### Configuración de Parámetros de Reputación
+Una acción puede dar dos avisos: cerrar una posición con resultado exitoso termina la posición y emite un registro de rol que ya nace terminado. Un add-on que premia la emisión debe comprobar el tipo y `endedAt`, o paga por los dos. Si alguna vez se borra una fecha de fin y se vuelve a poner, el SBT termina dos veces; hoy ningún módulo lo hace.
 
-```solidity
-// Para comunidad de desarrollo de software activa
-DecayParameters memory devParams = DecayParameters({
-    decayRate: 250,          // 2.5% decadencia/período (más lenta para retener talento)
-    decayPeriod: 120 days,   // Períodos de 4 meses
-    minEffectivePoints: 25   // Piso más alto para desarrolladores senior
-});
+El aviso lleva solo el id del token y su titular; el add-on lee el resto de `getTokenData`. Dentro del aviso no puede saber de qué engagement salió el SBT (`Engagements.engagementSbtId` se escribe justo después), ni distinguir un crédito de revisor de un trabajo común enviado para la misma acción. Un add-on debe comprobar que quien lo llama es el ValuableActionSBT de la comunidad.
 
-// Para comunidad de contenido con alta rotación
-DecayParameters memory contentParams = DecayParameters({
-    decayRate: 750,          // 7.5% decadencia/período (más rápida para frescura)
-    decayPeriod: 60 days,    // Períodos de 2 meses
-    minEffectivePoints: 5    // Piso más bajo para nuevos contribuyentes
-});
-```
+**Un add-on que falla no frena un SBT.** Cada aviso recibe como máximo `ADDON_GAS` (200.000). Si el add-on revierte, se queda sin gas o ya no tiene código, el SBT se emite o termina igual y se emite `AddonCallFailed(addon, tokenId, notice)`; el aviso no se repite. El Manager lista los últimos 50 avisos fallidos en la configuración de la comunidad, y el indexer permite recorrerlos todos (`/communities/:communityId/addon-failures`), para que la comunidad lo corrija con las funciones del propio add-on. Una transacción enviada sin el gas que corresponde a los add-ons revierte con `NotEnoughGasForAddons`, de modo que nadie puede hacer que un add-on pierda un aviso enviando poco gas.
 
-## 🚀 Características Avanzadas
+El límite es una transacción que termina muchos SBT: retirar de una ronda fallida termina todas las inversiones que el inversor tiene en ella. Con cuatro add-ons que gastan todo su gas, 19 inversiones entran en el tope de 2^24 de gas de EIP-7825 y 20 no. No se pierde nada: al quitar los add-ons que fallan, el retiro pasa.
 
-### Análisis de Patrones de Actividad
+Durante un aviso solo `getTokenData` es confiable: el módulo que emitió o terminó el SBT puede no haber terminado de actualizar sus propios registros. Un add-on no puede emitir ni terminar otro SBT dentro de un aviso, porque el gas que recibe no alcanza; debe hacerlo en otra transacción.
 
-**Métricas de Trabajador**:
+**Un add-on no tiene permisos en el core por estar registrado.** Si necesita llamar a un contrato del core, la gobernanza le otorga un rol en el AccessManager como a cualquier otro. Revise su código antes de agregarlo: corre dentro de las transacciones de la comunidad.
 
-- Frecuencia de contribución (reclamos por período de tiempo)
-- Tipos de trabajo diversidad (múltiples ActionTypes)
-- Tasa de retención (tiempo entre primera y última contribución)
-- Consistencia de calidad (tasa de aprobación de verificación)
+## 🛡️ Características de seguridad
 
-### Capacidades de Consulta
+- **Soulbound**: sin transferencias ni aprobaciones, nunca.
+- **Única puerta de emisión**: solo el registro (a través del rol del AccessManager) puede acuñar tokens, y el interruptor `issuancePaused` del registro detiene la emisión controlada por el registro, incluidos los engagements verificados.
+- **La revocación es un cierre**: revocar una credencial establece `endedAt`; el token se conserva como historial y los consumidores leen `endedAt` para saber que ya no cuenta. La gobernanza no elimina tokens.
+- **Sin poder en el SBT**: la membresía de la comunidad es la credencial de Miembro de la Comunidad (CredentialManager), que por sí misma no otorga poder de voto. El peso de gobernanza proviene de MembershipToken, no de los SBT. Un SBT INVESTMENT no acuña tokens de membresía por defecto.
 
-```solidity
-// Obtener trabajadores top por puntos efectivos
-function getTopWorkers(uint256 limit) external view returns (address[] memory)
+## 🔗 Puntos de integración
 
-// Calcular distribución de reputación de comunidad
-function getReputationDistribution() external view returns (uint256[] memory)
+- **ValuableActionRegistry**: único emisor; véase su documento para las funciones de emisión.
+- **Engagements**: los engagements aprobados y los créditos de verificación se convierten en tokens WORK (CREDENTIAL para una acción de categoría CREDENTIAL) a través del registro.
+- **CredentialManager**: tokens CREDENTIAL; la revocación llama a `setEndedAt`.
+- **PositionManager**: tokens POSITION y el registro ROLE al cerrar con éxito.
+- **RevenueRouter**: lee los puntos del token POSITION y la comunidad del token para la contabilidad de ingresos.
+- **Cohortes de inversión**: los tokens INVESTMENT llevan `cohortId` y `weight`.
 
-// Rastrear progreso de trabajador a lo largo del tiempo
-function getWorkerHistory(address worker) external view returns (WorkerSnapshot[] memory)
-```
+## 📈 Lectura de reputación
 
-### Elegibilidad Dinámica de Gobernanza
+La reputación entre comunidades es legible hoy porque el SBT de cada comunidad es público en la cadena: los tokens de una wallet en cada comunidad pueden leerse a partir de los eventos y `getTokenData`.
 
-**Votación Ponderada por Reputación**:
+> **Perfil entre comunidades:** el indexador y el Manager agregan la reputación de SBT, WORK y verificador de una wallet entre comunidades (`GET /wallets/:address/reputation`, `/profile/[address]`). Es un modelo de lectura, no un cambio de protocolo.
 
-- El poder de voto escala con puntos efectivos (límite superior configurado)
-- Los trabajadores más activos obtienen más influencia en la toma de decisiones
-- Los patrones de contribución reciente tienen prioridad sobre la historia antigua
+> **Planificado ([SHI-279](https://linear.app/phantom-cortex/issue/SHI-279)):** la reputación acumulada del trabajador de engagements por comunidad (puntos WORK) está especificada pero no implementada; hoy los tokens WORK llevan `points = 0`.
 
-**Umbrales de Participación**:
+---
 
-- Umbrales mínimos de puntos efectivos para crear propuestas
-- Requisitos escalonados para diferentes tipos de propuestas (parámetros vs presupuesto)
-- Períodos de carencia para nuevos trabajadores
-
-El ValuableActionSBT forma la columna vertebral del sistema de reputación meritocrático de Shift DeSoc, asegurando que la influencia de gobernanza refleje contribuciones verificadas de trabajo mientras incentiva participación continua.
+ValuableActionSBT es un libro mayor mínimo y auditable: tipado, soulbound, cerrable y emitido únicamente a través del registro.

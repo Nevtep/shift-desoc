@@ -10,10 +10,9 @@ interface IGovernorLike {
     ) external returns (uint256);
     
     function proposeMultiChoice(
-        address[] memory t, 
-        uint256[] memory v, 
-        bytes[] memory c, 
-        string memory d, 
-        uint8 numOptions
+        address[][] calldata t,
+        uint256[][] calldata v,
+        bytes[][] calldata c,
+        string calldata d
     ) external returns (uint256);
 }

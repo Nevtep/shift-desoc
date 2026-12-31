@@ -22,6 +22,13 @@ library Errors {
     error MultiChoiceAlreadyEnabled(uint256 proposalId);
     error MultiChoiceNotEnabled(uint256 proposalId);
     error InvalidWeightsLength(uint256 provided, uint8 expected);
+    error InvalidWeightsSum(uint256 sum);
+    error MultiChoiceAlreadyVoted(uint256 proposalId, address voter);
+    error WrongVotingMode(uint256 proposalId);
+    error InvalidMultiChoiceBundle(uint256 option);
+    error MultiChoiceSelfTarget(uint256 option);
+    error MultiChoiceEnvelopeNotExecutable();
+    error NoMultiChoiceWinner(uint256 proposalId);
     error ExcessiveWeightAllocation(uint256 total);
     
     // Engagement verification errors

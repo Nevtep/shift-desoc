@@ -29,7 +29,7 @@ describe("community routing allowlist", () => {
     }
   });
 
-  it("renders proposals view-all and create as enabled links while parameters remain disabled", () => {
+  it("renders proposals view-all and create as enabled links while a disabled parameters action renders as a plain disabled button", () => {
     render(
       createElement(
         Fragment,
@@ -82,7 +82,7 @@ describe("community routing allowlist", () => {
       "href",
       "/communities/9/governance/proposals/new"
     );
-    expect(screen.getByRole("button", { name: /view parameters.*coming soon/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /view parameters|ver parámetros/i })).toBeDisabled();
     expect(screen.getByRole("link", { name: /valuable actions/i })).toHaveAttribute(
       "href",
       "/community/9/valuable-actions"

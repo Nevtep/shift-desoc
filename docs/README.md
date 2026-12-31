@@ -30,9 +30,9 @@ Documentación completa en español incluyendo:
 
 **🚧 Early Beta (Base Sepolia Testnet)**
 
-- 24 contracts deployed on Base Sepolia testnet (Community ID 1 operational)
+- Contract suite deployed on Base Sepolia testnet for staging
 - API-based deployment system (~$0.19 per community on testnet)
-- Full documentation coverage in EN/ES (Architecture, Layers, Tokenomics, 24 contracts)
+- Full documentation coverage in EN/ES (Architecture, Layers, Tokenomics, per-contract pages)
 - Mainnet readiness: in progress; no mainnet deployment yet
 
 **For latest status**: Check [Project Management Hub](../.github/project-management/)
@@ -55,7 +55,7 @@ Documentación completa en español incluyendo:
 ### For Communities | Para Comunidades
 
 - **EN**: [How to Get Started](./EN/Whitepaper.md#how-to-get-started-from-idea-to-thriving-community-node)
-- **ES**: [Cómo Empezar](./ES/Whitepaper.md#cómo-empezar-de-la-idea-a-un-nodo-comunitario-próspero)
+- **ES**: [Cómo Empezar](./ES/Whitepaper.md#cómo-comenzar-de-la-idea-a-un-nodo-comunitario-próspero)
 
 ### For Developers | Para Desarrolladores
 

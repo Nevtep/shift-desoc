@@ -1,12 +1,14 @@
-import { ethers } from "hardhat";
+import { ethers, network as hardhatNetwork } from "hardhat";
 import { readFileSync } from "fs";
 import { join } from "path";
+import { assertStrictStagingMode } from "../../hardhat/community-deploy-lib";
 
 /**
  * Final Community Setup - Using correct contract interfaces
  */
 
 async function main() {
+  assertStrictStagingMode(hardhatNetwork.name);
   const addresses = JSON.parse(
     readFileSync(join(__dirname, "deployed-addresses.json"), "utf8"),
   );

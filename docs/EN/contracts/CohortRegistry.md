@@ -1,265 +1,91 @@
 # CohortRegistry Contract
 
-## 🎯 Purpose & Role
+## Purpose & Role
 
-The CohortRegistry manages investment cohorts with immutable Target ROI guarantees, enabling communities to organize investor groups with guaranteed returns while automatically transitioning revenue to workers as investment targets are met. This creates a sustainable economic model where investors receive predictable returns and workers benefit from long-term value creation.
+The CohortRegistry stores a community's **investment cohorts**. Investor cohorts are revenue-based financing: each cohort buys a **fixed share of sales** (`shareBps`) until it recovers its **return target** (`targetRoiBps`, basis points of the invested capital, for example 15000 = 150%). The target is **not a guarantee**: investors recover only what sales in the investment currency produce, may recover less than the target, can lose the whole amount, and cannot withdraw capital once it was released to the community. See the [cohort investment guide](../guides/Cohort-Based-Investment-Guide.md).
 
-## 🏗️ Core Architecture
+One raise round is one cohort, however many milestones it has. The registry is data only: it holds no funds and splits no sales. Money is held in escrow and released by the [InvestmentCohortManager](InvestmentCohortManager.md); sales are split and claims paid by the [RevenueRouter](RevenueRouter.md).
 
-### Data Structures
+One registry serves one community (`communityId` is immutable).
+
+## Core Architecture
+
+### Data Structure
 
 ```solidity
+enum Status { NONE, OPEN, COLLECTING, ENDED, FAILED }
+
 struct Cohort {
-    uint256 id;                 // Unique cohort identifier
-    uint256 communityId;        // Associated community
-    uint16 targetRoiBps;        // Target ROI in basis points (e.g., 15000 = 150%)
-    uint64 createdAt;           // Creation timestamp
-    uint32 priorityWeight;      // Priority weight for distribution (default: 1)
-    uint256 investedTotal;      // Total amount invested in this cohort
-    uint256 recoveredTotal;     // Total revenue paid to this cohort
-    bool active;               // Active until Target ROI reached
-    bytes32 termsHash;         // Immutable hash of cohort terms
+    uint256 projectId;     // ProjectFactory project id, 0 = the whole venture
+    uint16  shareBps;      // share of sales declared for a fully raised target
+    uint16  targetRoiBps;  // return target over invested capital (>= 10000); not a guarantee
+    Status  status;
+    bool    releasesStopped; // unreleased money went back to investors: it no longer counts
+    address manager;       // cohort manager that created it and finishes it
+    bytes32 termsHash;
+    uint256 targetAmount;  // nobody can invest above it
+    uint256 minAmount;     // below it at the deadline the round fails
+    uint256 raised;
+    uint256 released;      // money already delivered to the community
+    uint256 recovered;     // paid to investors so far
 }
 ```
 
-### State Variables
+- `OPEN`: the round is raising. The whole `shareBps` is reserved against the community cap; nothing is collected.
+- `COLLECTING`: the round closed. The cohort collects on what was released.
+- `ENDED`: the cohort recovered its target on everything that will ever be released. Its share goes back to work and treasury.
+- `FAILED`: the round did not reach its minimum by the deadline.
 
-- **Access Control**: `timelock` (cohort creation), `revenueRouter` (recovery marking), `valuableActionSBT` (investment recording)
-- **Cohort Storage**: `cohorts[]` mapping, `nextCohortId` counter
-- **Investment Tracking**: `investedBy[cohortId][investor]`, `cohortInvestors[cohortId][]`
-- **Community Management**: `activeCohorts[communityId][]` for efficient distribution
+State: `investedBy[cohortId][investor]`, `investmentByToken[tokenId]`, `tokenCohort[tokenId]`, the list of active cohorts (OPEN or COLLECTING), `nextCohortId`, and the three addresses that may write: `revenueRouter`, `cohortManager` and `investorApproval`.
 
-## ⚙️ Key Functions & Logic
+### Shares
 
-### Cohort Lifecycle Management
+- `reservedBps(cohortId)`: the share held against the cap. The whole `shareBps` while OPEN; after close, proportional to the money the community keeps (`shareBps x raised / targetAmount`, or `released` instead of `raised` once releases stopped). A cohort that raised half of its target holds half of its share. It is rounded up to whole basis points, so the exact shares cohorts collect never add up past the cap.
+- `collectingBps(cohortId)`: the share collected today, proportional to what was released (`shareBps x released / targetAmount`). Each released tranche raises it. It is floored to whole basis points for display; `collecting(projectId)` returns the exact share (basis points times `SHARE_SCALE` = 1e18), so a small share of a partly released round still collects.
+- `payableNow(cohortId)`: the most the router may pay now, the return target on what was released minus what was paid.
+- `owedTotal(cohortId)`: what is still owed at the return target, counting money not yet released. It is the weight used by [InvestorApproval](InvestorApproval.md).
 
-```solidity
-function createCohort(
-    uint256 communityId,
-    uint16 targetRoiBps,
-    uint32 priorityWeight,
-    string calldata termsURI
-) external onlyTimelock returns (uint256 cohortId)
-```
+### Community cap
 
-**Purpose**: Creates new investment cohort with immutable terms
+`INVESTOR_SHARE_CAP_BPS` (ParamController) caps the total share committed to investors **per sale**: general cohorts (`projectId == 0`) plus the cohorts of the sale's project. `createCohort` reserves the new cohort's whole share and reverts `InvestorShareCapExceeded` when any sale would exceed the cap (a general cohort is checked against the project with the most reserved). What a round did not raise is freed at close; a failed round or stopped releases free the rest. Lowering the cap does not touch cohorts that already exist.
 
-- **Validation**: Community exists, Target ROI ≥ 100%, priority weight > 0
-- **Immutability**: Terms cannot be changed after creation
-- **Integration**: Automatically added to active cohorts list
+## Key Functions & Logic
 
-### Investment Recording
+| Function | Who may call | Purpose |
+| --- | --- | --- |
+| `createCohort(projectId, shareBps, targetRoiBps, targetAmount, minAmount, termsHash)` | `COHORT_INVESTMENT_RECORDER_ROLE` **and** the stored `cohortManager`; `whenNotPaused` | Opens a cohort (OPEN) and reserves its share against the cap. Reverts on a zero share, `targetRoiBps < 10000`, `minAmount > targetAmount`, an empty `termsHash`, the cap, or `MAX_INVESTOR_COHORTS_ACTIVE`. |
+| `addInvestment(cohortId, investor, amount, tokenId)` | Role 2 and the cohort's own manager; `whenNotPaused` | Records an investment held in escrow. Reverts above `targetAmount`. |
+| `closeRound(cohortId)` / `failRound(cohortId)` | Role 2 and the cohort's own manager | OPEN to COLLECTING (raised >= minimum), or OPEN to FAILED. |
+| `release(cohortId, amount)` | Role 2 and the cohort's own manager | A tranche reached the community; the cohort collects on it from now on. |
+| `stopReleases(cohortId)` | Role 2 and the cohort's own manager | A milestone was not met or not submitted: what was not released goes back to investors and stops counting. |
+| `markRecovered(cohortId, amount)` | `COHORT_REVENUE_ROUTER_ROLE` **and** the stored `revenueRouter`; `whenNotPaused` | Records a payment, never above `payableNow`. Ends the cohort when it reached its target on everything that will be released. |
+| `setInvestorApproval(address)` | ADMIN | Set once. |
+| `setRevenueRouter(address)` / `setCohortManager(address)` | ADMIN, plus investor approval | The first setting is free. Later replacements pass only when `InvestorApproval.isApproved` says every owed cohort approved that exact address. |
+| `setParamController(address)` | ADMIN | Policy source for the cap and the active-cohort limit. |
+| `pause()` / `unpause()` | ADMIN | Circuit breaker (below). |
 
-```solidity
-function addInvestment(
-    uint256 cohortId,
-    address investor,
-    uint256 amount
-) external onlyValuableActionSBT
-```
+A role alone is not enough: only the exact router and cohort manager addresses stored here can record payments and investments, and each cohort finishes with the manager that created it, so replacing the manager affects new rounds only. There is no manual deactivation: a funded cohort that is still owed cannot be switched off.
 
-**Purpose**: Records investment in cohort (called by ValuableActionSBT when minting Investment SBTs)
+Views: `getCohort`, `getActiveCohorts`, `reservedFor(projectId)`, `reservedBps`, `collectingBps`, `payableNow`, `owedTotal`, `owedTo(cohortId, investor)`, `collecting(projectId)` (the cohorts a sale of that project pays, with their share, cap and claim divisor), `getInvestmentAmountByToken`.
 
-- **Access Control**: Only ValuableActionSBT contract can record investments
-- **Tracking**: Updates `investedTotal`, `investedBy` mapping, and investor list
-- **Validation**: Cohort active, amount > 0, investor valid
+Events: `CohortCreated`, `InvestmentAdded`, `RoundClosed`, `RoundFailed`, `ShareReleased`, `ReleasesStopped`, `CohortPaid`, `CohortCompleted`, `RevenueRouterUpdated`, `CohortManagerUpdated`, `InvestorApprovalSet`, `ParamControllerUpdated`, plus `Paused`/`Unpaused`.
 
-### Revenue Distribution Integration
+### Active-cohort limit
 
-```solidity
-function markRecovered(uint256 cohortId, uint256 amount) external onlyRevenueRouter
-```
+`MAX_INVESTOR_COHORTS_ACTIVE` (ParamController `setCohortParams`) limits how many cohorts are raising or collecting at the same time. `0` means no limit.
 
-**Purpose**: Records revenue payments and manages cohort completion
+## Pause (SHI-284)
 
-- **Recovery Tracking**: Updates `recoveredTotal` for ROI calculation
-- **Auto-Completion**: Deactivates cohort when Target ROI reached
-- **Integration**: Only RevenueRouter can call during distribution
+`pause()` stops `createCohort`, `addInvestment` and `markRecovered`. While the registry is paused a router `routeRevenue` that has to pay a collecting cohort reverts as a whole.
 
-### Weight-Based Distribution
+## Integration Points
 
-```solidity
-function getCohortWeight(uint256 cohortId, bool useWeights) external view returns (uint256)
-```
+- **InvestmentCohortManager:** creates cohorts, records investments, closes, fails, releases and stops rounds.
+- **RevenueRouter:** reads `collecting(projectId)` and calls `markRecovered`.
+- **InvestorApproval:** reads `owedTotal`, `investedBy` and `raised` to count approvals and objections per cohort.
+- **ValuableActionSBT / ValuableActionRegistry:** the investment SBT carries the cohort id; the registry stores the amount behind each token.
+- **ParamController:** `INVESTOR_SHARE_CAP_BPS` and the active-cohort limit.
 
-**Purpose**: Calculates cohort weight for revenue distribution
+## Implementation Status
 
-- **Formula**: `weight = unrecoveredAmount * (useWeights ? priorityWeight : 1)`
-- **Unrecovered**: `(investedTotal * targetRoiBps / 10000) - recoveredTotal`
-- **Priority System**: Higher weights get proportionally more revenue
-
-## 🛡️ Security Features
-
-### Access Control Matrix
-
-| Role                | Permissions                   | Justification                                       |
-| ------------------- | ----------------------------- | --------------------------------------------------- |
-| `timelock`          | Create cohorts, set addresses | Community governance controls investment terms      |
-| `revenueRouter`     | Mark recovery                 | Only revenue distribution can update payment status |
-| `valuableActionSBT` | Add investments               | Only SBT system can record verified investments     |
-
-### Investment Protection
-
-- **Immutable Terms**: Target ROI and priority weights cannot be changed
-- **Guaranteed Completion**: Automatic deactivation ensures Target ROI is honored
-- **Transparent Tracking**: All investments and payments are publicly verifiable
-
-### Attack Prevention
-
-- **Reentrancy**: No external calls during state changes
-- **Integer Overflow**: Solidity 0.8+ built-in protection
-- **Zero Address**: Comprehensive validation on all addresses
-- **Invalid States**: Cohort existence and activity validation
-
-## 🔗 Integration Points
-
-### RevenueRouter Integration
-
-```solidity
-// Revenue distribution workflow
-uint256[] memory activeCohorts = cohortRegistry.getActiveCohorts(communityId);
-uint256 weight = cohortRegistry.getCohortWeight(cohortId, true);
-cohortRegistry.markRecovered(cohortId, paymentAmount);
-```
-
-### ValuableActionSBT Integration
-
-```solidity
-// Investment SBT minting workflow
-uint256 cohortId = cohortRegistry.createCohort(communityId, targetROI, weight, termsURI);
-cohortRegistry.addInvestment(cohortId, investor, amount);
-valuableActionSBT.mintInvestmentSBT(investor, communityId, cohortId, amount, evidenceURI);
-```
-
-### ParamController Policy Reading
-
-```solidity
-// Community governance controls cohort limits
-(uint256 maxActiveCohorts, uint8 priorityScheme) = paramController.getCohortParams(communityId);
-```
-
-## 📊 Economic Model
-
-### Target ROI System
-
-Investment cohorts guarantee specific returns (e.g., 125%, 150%, 200%) through:
-
-1. **Predictable Revenue**: Weighted distribution based on unrecovered amounts
-2. **Automatic Completion**: Cohorts deactivate when Target ROI reached
-3. **Spillover Benefits**: Excess revenue flows to workers/treasury
-
-### Priority Weighting Schemes
-
-**ProRataByUnrecovered** (`priorityScheme = 0`):
-
-- Weight = `unrecoveredAmount`
-- Equal priority for all cohorts
-- Distribution purely based on remaining investment needs
-
-**ProRataByUnrecoveredWeighted** (`priorityScheme = 1`):
-
-- Weight = `unrecoveredAmount * priorityWeight`
-- Higher priority cohorts get more revenue
-- Enables strategic investment timing
-
-### Revenue Flow Example
-
-```
-Community Revenue: 1000 USDC
-├── Workers Min (30%): 300 USDC
-├── Treasury Base (40%): 400 USDC
-└── Investor Pool (30%): 300 USDC
-    ├── Cohort A (weight: 60%): 180 USDC
-    │   ├── Investor 1 (50% share): 90 USDC
-    │   └── Investor 2 (50% share): 90 USDC
-    └── Cohort B (weight: 40%): 120 USDC
-        └── Investor 3 (100% share): 120 USDC
-```
-
-## 🎛️ Configuration Examples
-
-### Conservative Investment Cohort
-
-```solidity
-targetRoiBps = 11000;        // 110% Target ROI
-priorityWeight = 100;        // Low priority weight
-```
-
-- **Use Case**: Risk-averse investors seeking modest guaranteed returns
-- **Timeline**: Shorter recovery period, lower competition for revenue
-
-### Growth Investment Cohort
-
-```solidity
-targetRoiBps = 20000;        // 200% Target ROI
-priorityWeight = 1000;       // High priority weight
-```
-
-- **Use Case**: Growth investors accepting longer timeline for higher returns
-- **Timeline**: Extended recovery period, higher priority in revenue distribution
-
-### Strategic Partnership Cohort
-
-```solidity
-targetRoiBps = 15000;        // 150% Target ROI
-priorityWeight = 500;        // Medium priority weight
-termsHash = keccak256("Strategic partnership with milestone bonuses");
-```
-
-- **Use Case**: Key strategic investors with additional non-financial value
-- **Features**: Custom terms documented via IPFS, balanced priority
-
-## 🚀 Advanced Features
-
-### Cross-Community Investment Tracking
-
-```solidity
-mapping(address => uint256[]) public investorCohorts;
-```
-
-- Track investor participation across multiple communities
-- Enable reputation-based investment privileges
-- Support for portfolio management tools
-
-### Investment Cohort Analytics
-
-```solidity
-function getCohortROIProgress(uint256 cohortId) external view returns (uint256);
-function hasReachedTargetROI(uint256 cohortId) external view returns (bool);
-```
-
-- Real-time ROI progress tracking
-- Completion status monitoring
-- Investment performance analytics
-
-### Emergency Governance Controls
-
-```solidity
-function setTimelock(address _timelock) external onlyTimelock;
-function setRevenueRouter(address _revenueRouter) external onlyTimelock;
-```
-
-- Community governance can update system addresses
-- Enables upgrades and emergency response
-- Maintains decentralized control over investment terms
-
-## Implementation Notes
-
-### Gas Optimization
-
-- **Active Cohorts Array**: Efficient iteration for revenue distribution
-- **Batch Operations**: Multiple investments can be processed efficiently
-- **View Functions**: Extensive read-only functions minimize transaction costs
-
-### Scalability Considerations
-
-- **Community Isolation**: Each community manages independent cohort sets
-- **Weight Caching**: Priority weights calculated once, used repeatedly
-- **Event-Driven**: Comprehensive event emission for off-chain indexing
-
-### Integration Requirements
-
-- **CommunityRegistry**: Community validation and parameter reading
-- **ParamController**: Cohort limits and priority scheme configuration
-- **ValuableActionSBT**: Investment SBT minting and verification integration
-- **RevenueRouter**: Revenue distribution and recovery marking integration
+Implemented: rounds as cohorts with a fixed share, proportional reservation against the per-sale cap, release-based collection, recovery tracking, exact-address writers, investor-approved replacement of the router and cohort manager, pause.

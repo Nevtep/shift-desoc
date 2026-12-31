@@ -76,13 +76,14 @@ describe("Simple E2E Test - Base Sepolia", function () {
     const proposalThreshold = await governor.proposalThreshold();
     const votingDelay = await governor.votingDelay();
     const votingPeriod = await governor.votingPeriod();
+    const unit = (await governor.CLOCK_MODE()).includes("timestamp") ? "seconds" : "blocks";
 
     console.log(
       "   └── Proposal threshold:",
       ethers.formatEther(proposalThreshold),
     );
-    console.log("   └── Voting delay:", votingDelay.toString(), "blocks");
-    console.log("   └── Voting period:", votingPeriod.toString(), "blocks");
+    console.log("   └── Voting delay:", votingDelay.toString(), unit);
+    console.log("   └── Voting period:", votingPeriod.toString(), unit);
 
     expect(votingDelay).to.be.gt(0);
     expect(votingPeriod).to.be.gt(0);

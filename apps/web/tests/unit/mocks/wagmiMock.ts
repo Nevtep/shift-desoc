@@ -93,14 +93,8 @@ export function buildMockedHooks() {
       status: "idle",
       variables: undefined
     },
-    walletClient: {
-      data: {
-        deployContract: () => Promise.resolve("0x1234" as `0x${string}`)
-      },
-      error: null,
-      isError: false,
-      isLoading: false,
-      isPending: false
+    deployContract: {
+      deployContractAsync: () => Promise.resolve("0x1234" as `0x${string}`)
     }
   };
 }

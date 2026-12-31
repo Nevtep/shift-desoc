@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import type { ValuableActionDto } from "../../lib/graphql/queries";
 import { buildValuableActionProposalHref } from "../../lib/valuable-actions/governance";
+import { getEngagementsUiI18n } from "../../lib/i18n-engagements-ui";
 
 type Props = {
   communityId: number;
@@ -11,11 +12,13 @@ type Props = {
 };
 
 export function ValuableActionDetail({ communityId, action }: Props) {
+  const va = getEngagementsUiI18n().valuableActions;
+  const t = va.detail;
   if (!action) {
     return (
       <section className="space-y-2" aria-label="valuable-action-detail-empty">
-        <p className="text-sm text-muted-foreground">Select a valuable action to inspect details.</p>
-        <p className="text-xs text-muted-foreground">After selecting an item you can propose activation or deactivation from here.</p>
+        <p className="text-sm text-muted-foreground">{t.selectHint}</p>
+        <p className="text-xs text-muted-foreground">{t.afterSelect}</p>
       </section>
     );
   }
@@ -24,23 +27,23 @@ export function ValuableActionDetail({ communityId, action }: Props) {
     <article className="card space-y-3 p-4" aria-label="valuable-action-detail">
       <header>
         <h2 className="text-lg font-semibold">{action.title}</h2>
-        <p className="text-xs text-muted-foreground">Action #{action.actionId}</p>
+        <p className="text-xs text-muted-foreground">{va.actionN(action.actionId)}</p>
       </header>
       <dl className="grid gap-2 text-sm md:grid-cols-2">
         <div>
-          <dt className="text-muted-foreground">Status</dt>
-          <dd>{action.isActive ? "Active" : "Inactive"}</dd>
+          <dt className="text-muted-foreground">{t.status}</dt>
+          <dd>{action.isActive ? va.active : va.inactive}</dd>
         </div>
         <div>
-          <dt className="text-muted-foreground">Evidence Spec CID</dt>
+          <dt className="text-muted-foreground">{t.evidenceSpecCid}</dt>
           <dd>{action.evidenceSpecCid || "-"}</dd>
         </div>
         <div>
-          <dt className="text-muted-foreground">Updated Block</dt>
+          <dt className="text-muted-foreground">{t.updatedBlock}</dt>
           <dd>{action.lifecycle.updatedAtBlock}</dd>
         </div>
         <div>
-          <dt className="text-muted-foreground">Last Event</dt>
+          <dt className="text-muted-foreground">{t.lastEvent}</dt>
           <dd>{action.lifecycle.lastEventName}</dd>
         </div>
       </dl>
@@ -54,7 +57,7 @@ export function ValuableActionDetail({ communityId, action }: Props) {
             nextActive: !action.isActive,
           })}
         >
-          {action.isActive ? "Propose Deactivation" : "Propose Activation"}
+          {action.isActive ? t.proposeDeactivation : t.proposeActivation}
         </Link>
       </div>
     </article>

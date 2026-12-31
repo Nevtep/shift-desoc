@@ -8,6 +8,7 @@ import {
   moduleKeyForTarget,
   type AccessReadResults
 } from "../../../lib/community-overview/access-inspection";
+import { accessMatrixRows, accessRoleId } from "../../../lib/deploy/access-matrix";
 import type { CommunityModules } from "../../../hooks/useCommunityModules";
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
@@ -34,13 +35,18 @@ function healthyReads(modules: CommunityModules): AccessReadResults {
 }
 
 describe("access inspection", () => {
-  it("mirrors the canonical verify-access-wiring.mjs check list", () => {
-    const source = readFileSync(path.resolve(__dirname, "../../../scripts/verify-access-wiring.mjs"), "utf8");
-    const scriptChecks = [...source.matchAll(/\{ targetKey: "(\w+)", signature: "([^"]+)", role: ([\w]+|"ADMIN") \}/g)].map(
-      (m) => `${m[1]}|${m[2]}`
+  it("is derived from the canonical access matrix registry (SHI-233)", () => {
+    expect(ACCESS_WIRING_CHECKS.map((c) => `${c.targetKey}|${c.signature}|${c.role === "ADMIN" ? "ADMIN" : c.role}`)).toEqual(
+      accessMatrixRows().map((r) => `${r.targetKey}|${r.signature}|${r.role === "ADMIN" ? "ADMIN" : accessRoleId(r.role)}`)
     );
-    expect(scriptChecks.length).toBeGreaterThan(50);
-    expect(ACCESS_WIRING_CHECKS.map((c) => `${c.targetKey}|${c.signature}`)).toEqual(scriptChecks);
+    expect(ACCESS_WIRING_CHECKS.length).toBeGreaterThan(50);
+  });
+
+  it("mirrors the verify-access-wiring.mjs check list", async () => {
+    const { loadAccessChecks } = await import("../../../scripts/access-matrix-checks.mjs");
+    const scriptChecks = loadAccessChecks().map((c: { targetKey: string; signature: string; role: "ADMIN" | bigint }) => `${c.targetKey}|${c.signature}|${c.role}`);
+    expect(ACCESS_WIRING_CHECKS.map((c) => `${c.targetKey}|${c.signature}|${c.role}`)).toEqual(scriptChecks);
+    expect(readFileSync(path.resolve(__dirname, "../../../scripts/verify-access-wiring.mjs"), "utf8")).not.toMatch(/targetKey: "/);
   });
 
   it("passes when every selector role matches and timelock holds the roles", () => {

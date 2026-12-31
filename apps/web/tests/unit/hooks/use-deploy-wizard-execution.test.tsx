@@ -1,8 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { usePublicClient } from "wagmi";
+
 import { useDeployWizard } from "../../../hooks/useDeployWizard";
 import { applyAuthorityModeToSteps, createInitialSession, transitionStep } from "../../../lib/deploy/wizard-machine";
+import { listSessions } from "../../../lib/deploy/session-store";
 import { mockWagmiHooks, TestWrapper } from "../utils";
 
 function validConfig() {
@@ -13,9 +16,13 @@ function validConfig() {
     treasuryVault: "0x1111111111111111111111111111111111111111",
     treasuryStableToken: "0x2222222222222222222222222222222222222222",
     supportedTokensCsv: "0x2222222222222222222222222222222222222222",
-    authorityMode: "governance_managed" as const
+    authorityMode: "governance_managed" as const,
+    founderWalletsCsv: "0x3333333333333333333333333333333333333333",
+    initialTokenAmount: "100"
   };
 }
+
+const GOVERNOR_READY = { governorProposer: true, governorExecutor: true, governorCanceller: true, deployerTimelockAdmin: false };
 
 describe("useDeployWizard execution flow", () => {
   it("executes step sequence and completes when verification passes", async () => {
@@ -58,7 +65,6 @@ describe("useDeployWizard execution flow", () => {
               cohortRevenueRouter: true,
               housingMarketplaceCaller: true,
               cohortInvestmentRecorder: true,
-              vaIssuerRequestHub: true,
               vaIssuerPositionManager: true,
               vaIssuerInvestmentCohortManager: true,
               vaIssuerCredentialManager: true,
@@ -66,8 +72,9 @@ describe("useDeployWizard execution flow", () => {
               vaSbtManagerRegistry: true
             },
             marketplaceActive: true,
+            membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
-            authority: { deployer: false, timelock: true, bootstrapCoordinator: false }
+            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
           })
         }),
       { wrapper: TestWrapper }
@@ -81,6 +88,69 @@ describe("useDeployWizard execution flow", () => {
     expect(result.current.session?.status).toBe("completed");
     expect(result.current.session?.deploymentConfig).toEqual(validConfig());
     expect(result.current.session?.steps.every((step) => step.status === "succeeded")).toBe(true);
+  });
+
+  it("keeps addresses published by earlier steps when a later step returns its own address map (PROVISION -> DEPLOY_STACK -> CONFIGURE)", async () => {
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    const SAFE = "0x5555555555555555555555555555555555555555" as const;
+    const HELPER = "0x4444444444444444444444444444444444444444" as const;
+    const GUARD = "0x3333333333333333333333333333333333333333" as const;
+    const seenByConfigure: Array<Record<string, unknown> | undefined> = [];
+    const seenByFinalize: Array<Record<string, unknown> | undefined> = [];
+
+    const { result } = renderHook(
+      () =>
+        useDeployWizard({
+          stepExecutor: async (step, session, context) => {
+            if (step === "PROVISION_TREASURY_SAFE") {
+              context.onDeploymentAddresses?.({ treasurySafe: SAFE, safeHandoffHelper: HELPER });
+              return { txHashes: [] };
+            }
+            if (step === "DEPLOY_STACK") {
+              // like the real executor: returns the layer addresses only
+              return { txHashes: [], deploymentAddresses: { timelock: "0x6666666666666666666666666666666666666666" } as never };
+            }
+            if (step === "CONFIGURE_ACCESS_PERMISSIONS") {
+              seenByConfigure.push(session.deploymentAddresses as Record<string, unknown> | undefined);
+              context.onDeploymentAddresses?.({ treasuryGuard: GUARD });
+              return { txHashes: [], communityId: 77, deploymentAddresses: { accessManager: "0x7777777777777777777777777777777777777777" } as never };
+            }
+            if (step === "FINALIZE_AUTHORITY_MODE") seenByFinalize.push(session.deploymentAddresses as Record<string, unknown> | undefined);
+            return { txHashes: [] };
+          },
+          readVerificationSnapshot: async () => ({ communityId: 77 }) as never
+        }),
+      { wrapper: TestWrapper }
+    );
+
+    await act(async () => {
+      await result.current.run(validConfig());
+    });
+
+    expect(seenByConfigure[0]).toMatchObject({ treasurySafe: SAFE, safeHandoffHelper: HELPER, timelock: "0x6666666666666666666666666666666666666666" });
+    expect(seenByFinalize[0]).toMatchObject({ treasurySafe: SAFE, safeHandoffHelper: HELPER, treasuryGuard: GUARD, accessManager: "0x7777777777777777777777777777777777777777" });
+  });
+
+  it("saves a transaction as soon as the wallet sends it", async () => {
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    const sent = `0x${"5".repeat(64)}` as const;
+    const { result } = renderHook(
+      () =>
+        useDeployWizard({
+          stepExecutor: async (step, _session, context) => {
+            if (step === "DEPLOY_STACK") {
+              context.onTxSent?.(sent);
+              throw new Error("page closed");
+            }
+            return {};
+          },
+        }),
+      { wrapper: TestWrapper },
+    );
+    await act(async () => {
+      await result.current.run(validConfig());
+    });
+    expect(listSessions().map((session) => session.lastSentTx)).toContain(sent);
   });
 
   it("stops and records failure when a step throws", async () => {
@@ -164,7 +234,6 @@ describe("useDeployWizard execution flow", () => {
                 cohortRevenueRouter: verificationCallCount > 1,
                 housingMarketplaceCaller: verificationCallCount > 1,
                 cohortInvestmentRecorder: verificationCallCount > 1,
-                vaIssuerRequestHub: verificationCallCount > 1,
                 vaIssuerPositionManager: verificationCallCount > 1,
                 vaIssuerInvestmentCohortManager: verificationCallCount > 1,
                 vaIssuerCredentialManager: verificationCallCount > 1,
@@ -172,8 +241,9 @@ describe("useDeployWizard execution flow", () => {
                 vaSbtManagerRegistry: verificationCallCount > 1
               },
               marketplaceActive: verificationCallCount > 1,
+              membershipTokenSupply: 10n ** 18n,
               revenueTreasurySet: verificationCallCount > 1,
-              authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false }
+              authority: { deployer: false, timelock: verificationCallCount > 1, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
             };
           }
         }),
@@ -270,7 +340,6 @@ describe("useDeployWizard execution flow", () => {
               cohortRevenueRouter: true,
               housingMarketplaceCaller: true,
               cohortInvestmentRecorder: true,
-              vaIssuerRequestHub: true,
               vaIssuerPositionManager: true,
               vaIssuerInvestmentCohortManager: true,
               vaIssuerCredentialManager: true,
@@ -278,8 +347,9 @@ describe("useDeployWizard execution flow", () => {
               vaSbtManagerRegistry: true
             },
             marketplaceActive: true,
+            membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
-            authority: { deployer: false, timelock: true, bootstrapCoordinator: false }
+            authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: GOVERNOR_READY }
           })
         }),
       { wrapper: TestWrapper }
@@ -355,7 +425,6 @@ describe("useDeployWizard execution flow", () => {
               cohortRevenueRouter: true,
               housingMarketplaceCaller: true,
               cohortInvestmentRecorder: true,
-              vaIssuerRequestHub: true,
               vaIssuerPositionManager: true,
               vaIssuerInvestmentCohortManager: true,
               vaIssuerCredentialManager: true,
@@ -363,8 +432,10 @@ describe("useDeployWizard execution flow", () => {
               vaSbtManagerRegistry: true
             },
             marketplaceActive: true,
+            membershipTokenSupply: 10n ** 18n,
             revenueTreasurySet: true,
-            authority: { deployer: true, timelock: false, bootstrapCoordinator: false }
+            authority: { deployer: true, timelock: false, bootstrapCoordinator: false },
+      adminApprover: { held: true, accessManager: "0x1000000000000000000000000000000000000003", account: "0xabc1230000000000000000000000000000000000" }
           })
         }),
       { wrapper: TestWrapper }
@@ -375,7 +446,7 @@ describe("useDeployWizard execution flow", () => {
     interrupted.communityId = 77;
     interrupted.status = "failed";
     interrupted.deploymentConfig = { ...validConfig(), authorityMode: "admin_managed" };
-    interrupted.steps = ["PRECHECKS", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"].reduce(
+    interrupted.steps = ["PRECHECKS", "PROVISION_TREASURY_SAFE", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"].reduce(
       (steps, key) => transitionStep(steps, key as any, "succeeded"),
       applyAuthorityModeToSteps(interrupted.steps, "admin_managed")
     );
@@ -410,7 +481,6 @@ describe("useDeployWizard execution flow", () => {
           cohortRevenueRouter: true,
           housingMarketplaceCaller: true,
           cohortInvestmentRecorder: true,
-          vaIssuerRequestHub: true,
           vaIssuerPositionManager: true,
           vaIssuerInvestmentCohortManager: true,
           vaIssuerCredentialManager: true,
@@ -418,6 +488,7 @@ describe("useDeployWizard execution flow", () => {
           vaSbtManagerRegistry: true
         },
         marketplaceActive: true,
+        membershipTokenSupply: 10n ** 18n,
         revenueTreasurySet: true,
         authority: holders
       };
@@ -453,7 +524,7 @@ describe("useDeployWizard execution flow", () => {
       interrupted.status = "failed";
       interrupted.deploymentConfig = { ...validConfig(), authorityMode: "admin_managed" };
       (interrupted as any).bootstrapCoordinator = ORIGINAL;
-      interrupted.steps = ["PRECHECKS", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"].reduce(
+      interrupted.steps = ["PRECHECKS", "PROVISION_TREASURY_SAFE", "DEPLOY_STACK", "CONFIGURE_ACCESS_PERMISSIONS"].reduce(
         (steps, key) => transitionStep(steps, key as any, "succeeded"),
         applyAuthorityModeToSteps(interrupted.steps, "admin_managed")
       );
@@ -487,5 +558,62 @@ describe("useDeployWizard execution flow", () => {
 
       expect((result.current.session as any)?.bootstrapCoordinator).toBe(ORIGINAL);
     });
+  });
+});
+
+describe("SHI-337: outdated layer factories", () => {
+  const client = usePublicClient() as unknown as { getBytecode: (args: { address: string }) => Promise<string> };
+  const current = client.getBytecode;
+  afterEach(() => {
+    client.getBytecode = current;
+    window.localStorage.clear();
+  });
+
+  it("runs no step of a new deploy, and lets one with its contracts already deployed continue", async () => {
+    mockWagmiHooks({ connected: true, address: "0xabc1230000000000000000000000000000000000", chainId: 84532 });
+    window.localStorage.clear();
+    client.getBytecode = async () => "0x1234";
+    const ran: string[] = [];
+    const { result } = renderHook(
+      () =>
+        useDeployWizard({
+          stepExecutor: async (step) => {
+            ran.push(step);
+            throw new Error("stop here");
+          }
+        }),
+      { wrapper: TestWrapper }
+    );
+    await act(() => result.current.run(validConfig()));
+    expect(result.current.session?.status).toBe("preflight-blocked");
+    expect(ran).toEqual([]);
+
+    const started = createInitialSession("0xabc1230000000000000000000000000000000000", 84532);
+    let steps = started.steps;
+    for (const { key } of started.steps) {
+      steps = transitionStep(steps, key, "succeeded");
+      if (key === "DEPLOY_STACK") break;
+    }
+    await act(() => result.current.run(validConfig(), { ...started, communityId: 77, steps }));
+    expect(ran).toHaveLength(1);
+    expect(ran[0]).not.toBe("DEPLOY_STACK");
+  });
+});
+
+describe("useDeployWizard preflight identity", () => {
+  it("keeps runPreflight stable across re-renders so effects depending on it do not loop", () => {
+    mockWagmiHooks({
+      connected: true,
+      address: "0xabc1230000000000000000000000000000000000",
+      chainId: 84532
+    });
+
+    const { result, rerender } = renderHook(() => useDeployWizard(), { wrapper: TestWrapper });
+    const first = result.current.runPreflight;
+
+    rerender();
+    rerender();
+
+    expect(result.current.runPreflight).toBe(first);
   });
 });

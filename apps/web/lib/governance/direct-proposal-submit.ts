@@ -105,6 +105,10 @@ export async function submitDirectProposal(input: DirectProposalSubmitInput): Pr
     });
 
     const receipt = await input.publicClient.waitForTransactionReceipt({ hash: txHash });
+    // A mined-but-reverted transaction resolves the wait: never return a creation/routing result for it.
+    if (receipt.status !== "success") {
+      throw new Error("Proposal transaction reverted on-chain.");
+    }
 
     const recovered = await recoverProposalId({
       publicClient: input.publicClient,
