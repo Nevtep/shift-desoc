@@ -179,7 +179,12 @@ const readBlockTogether = async (context: any, event: any, input: Registration) 
     if (module !== ZERO && !(await everCounted(context.db, module))) fresh.push(module);
   }
   if (fresh.length < 2) return;
-  await Promise.allSettled(fresh.flatMap((module) => [communityOf(context, module), pastOf(context, module, input.blockNumber)]));
+  await Promise.allSettled(
+    fresh.map(async (module) => {
+      // The past of a contract of another community is never read: its registration is refused
+      if ((await communityOf(context, module)) === input.communityId) await pastOf(context, module, input.blockNumber);
+    })
+  );
 };
 
 /** `ModuleAddressUpdated`: the registry gave a role of a community to a contract. */

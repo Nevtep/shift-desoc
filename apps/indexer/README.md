@@ -173,7 +173,8 @@ that is only kept) counts for the first time, in any community and role, its log
 up to the registration are read and given to the handlers of that role,
 each at its own block (`src/discovery/catch-up.ts`). Live indexing never receives them and a reindex ignores them, so
 both give the same rows. That first block is not the exact one: the code is looked for 1,000 blocks before the
-registration, then 4,000, 16,000 and so on, down to `COMMUNITY_REGISTRY_START_BLOCK`. The registrations of one block are
+registration, then 4,000, 16,000 and so on, down to `COMMUNITY_REGISTRY_START_BLOCK`, and at most 16,000
+blocks before the creation are read. The registrations of one block are
 read together, so a new community does not hold the events of the others (SHI-449). A contract that counted before is never read again: its logs were indexed then. The ParamController
 is read once, at its first registration; the Safe is left out (its registration reads its state). `eth_getLogs` is asked
 in ranges below `PONDER_RPC_MAX_BLOCK_RANGE`, one range at a time: each range is read, given to the handlers and dropped

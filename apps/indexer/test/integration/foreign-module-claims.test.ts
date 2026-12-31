@@ -313,8 +313,29 @@ describe.each(["realtime", "historical"] as const)("%s", (mode) => {
       expect((await windowsOf(1)).map((window) => window.emitterAddress)).toContain(MANAGER);
     });
 
+    test("an old module: the read starts at most 16,000 blocks before its creation, so empty ranges do not spend its requests", async () => {
+      vi.stubEnv("COMMUNITY_REGISTRY_START_BLOCK", "1");
+      chain.mine(1_200_000);
+      const { at } = chain.deploy(MODULE, { communityId: 1n });
+      await request(chain, 1n, { deliver: false });
+      chain.mine(257_000);
+      await chain.register("requestHub", 1n, MODULE);
+      expect((await requestsOf()).map(([, id]) => id)).toEqual([1]);
+      const [window] = await windowsOf(1);
+      expect(Number(window.activeFromBlock)).toBeLessThanOrEqual(at);
+      expect(Number(window.activeFromBlock)).toBeGreaterThan(at - 16_000);
+    });
+
+    test("modules of another community in the record of a community: their past is not searched", async () => {
+      const foreign = [0xe0, 0xe1, 0xe2].map((n) => `0x${n.toString(16).padStart(40, "0")}`);
+      for (const module of [...foreign, MODULE]) chain.deploy(module, { communityId: 2n });
+      chain.record(1n, { draftsManager: foreign[0]!, engagementsManager: foreign[1]!, verifierManager: foreign[2]! });
+      await chain.register("requestHub", 1n, MODULE);
+      expect(chain.codeReads.map(({ address }) => address)).toEqual([MODULE]); // only whether the registered one has code
+    });
+
     test("a node that fails while they are read together changes nothing: each registration asks again", async () => {
-      let failures = 3;
+      let failures = 2; // one for each module of the community read together
       ({ store, chain } = await newChain({
         beforeCode: async () => {
           if (failures-- > 0) throw new Error("fetch failed");

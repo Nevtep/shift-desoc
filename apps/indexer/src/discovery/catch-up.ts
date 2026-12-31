@@ -60,6 +60,8 @@ const hasCode = async (context: any, address: string, blockNumber: bigint) => {
  */
 const FIRST_LOOK_BLOCKS = 1_000n;
 const LOOK_FACTOR = 4n;
+/** The most blocks read before the creation of an old contract: ranges without logs spend its `maxRequests` too. */
+const MAX_EMPTY_BLOCKS = 16_000n;
 
 /**
  * A block from which every log of the contract is read, for a contract registered at `blockNumber`: one at or before its
@@ -75,10 +77,21 @@ export const pastOf = async (context: any, address: string, blockNumber: bigint)
   if (first >= blockNumber) return { fromBlock: blockNumber, tooFar: false };
   const pastLimit = blockNumber - catchUpMaxBlocks() - 1n; // code here: more than the limit of blocks before
   const last = pastLimit > first ? pastLimit : first;
+  let withCode = blockNumber;
   for (let distance = FIRST_LOOK_BLOCKS; ; distance *= LOOK_FACTOR) {
     const look = blockNumber - distance > last ? blockNumber - distance : last;
-    if (!(await hasCode(context, address, look))) return { fromBlock: look + 1n, tooFar: false };
-    if (look === last) return { fromBlock: first, tooFar: look === pastLimit };
+    if (await hasCode(context, address, look)) {
+      if (look === last) return { fromBlock: first, tooFar: look === pastLimit };
+      withCode = look;
+      continue;
+    }
+    let without = look;
+    while (withCode - without > MAX_EMPTY_BLOCKS) {
+      const middle = (without + withCode) / 2n;
+      if (await hasCode(context, address, middle)) withCode = middle;
+      else without = middle;
+    }
+    return { fromBlock: without + 1n, tooFar: false };
   }
 };
 
