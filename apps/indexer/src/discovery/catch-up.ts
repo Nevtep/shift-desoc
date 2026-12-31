@@ -11,7 +11,7 @@ import { writeUnmappedEmitterTelemetry } from "./unmapped-emitter-telemetry";
 /**
  * Catch-up (SHI-359): what a module said before its registration counted. Ponder learns a contract at its registration,
  * so live indexing never receives its earlier logs, and a reindex receives some of them and ignores them (nobody had
- * registered the contract yet). Both read them here instead, from the block where the contract got its code up to the
+ * registered the contract yet). Both read them here instead, from a block before the contract got its code up to the
  * registration, and give them to the handlers of its role in order. So a reindex gives the same rows as live indexing.
  *
  * It runs only for a contract that proved its community and that no community registered before (src/discovery/
@@ -54,19 +54,45 @@ const hasCode = async (context: any, address: string, blockNumber: bigint) => {
   }
 };
 
-/** The first block at which the contract has code, from the start block of the indexer. Undefined if it has none now. */
-export const creationBlock = async (context: any, address: string, blockNumber: bigint): Promise<bigint | undefined> => {
+/**
+ * How far back the code of a contract is looked for first, and how much further each time. The wizard and the scripts
+ * register the modules minutes after they deploy them, so the first look is nearly always enough (SHI-449).
+ */
+const FIRST_LOOK_BLOCKS = 1_000n;
+const LOOK_FACTOR = 4n;
+/** The most blocks read before the creation of an old contract: ranges without logs spend its `maxRequests` too. */
+const MAX_EMPTY_BLOCKS = 16_000n;
+
+/**
+ * A block from which every log of the contract is read, for a contract registered at `blockNumber`: one at or before its
+ * creation, but not the exact one. The exact block took about 17 reads in a row for each module, and a new community held
+ * the indexer for minutes (SHI-449). It depends only on the chain and the settings of the indexer, so live indexing and a
+ * reindex get the same one.
+ *
+ * `tooFar`: the contract got its code more than `catchUpMaxBlocks` before. Undefined if it has no code now.
+ */
+export const pastOf = async (context: any, address: string, blockNumber: bigint): Promise<{ fromBlock: bigint; tooFar: boolean } | undefined> => {
   if (!(await hasCode(context, address, blockNumber))) return undefined;
-  let low = catchUpFromBlock();
-  if (low >= blockNumber) return blockNumber;
-  if (await hasCode(context, address, low)) return low;
-  let high = blockNumber; // code at `high`, none at `low`
-  while (high - low > 1n) {
-    const middle = (low + high) / 2n;
-    if (await hasCode(context, address, middle)) high = middle;
-    else low = middle;
+  const first = catchUpFromBlock();
+  if (first >= blockNumber) return { fromBlock: blockNumber, tooFar: false };
+  const pastLimit = blockNumber - catchUpMaxBlocks() - 1n; // code here: more than the limit of blocks before
+  const last = pastLimit > first ? pastLimit : first;
+  let withCode = blockNumber;
+  for (let distance = FIRST_LOOK_BLOCKS; ; distance *= LOOK_FACTOR) {
+    const look = blockNumber - distance > last ? blockNumber - distance : last;
+    if (await hasCode(context, address, look)) {
+      if (look === last) return { fromBlock: first, tooFar: look === pastLimit };
+      withCode = look;
+      continue;
+    }
+    let without = look;
+    while (withCode - without > MAX_EMPTY_BLOCKS) {
+      const middle = (without + withCode) / 2n;
+      if (await hasCode(context, address, middle)) withCode = middle;
+      else without = middle;
+    }
+    return { fromBlock: without + 1n, tooFar: false };
   }
-  return high;
 };
 
 const contractsOfKey = (moduleKey: string) =>
@@ -263,12 +289,6 @@ export const catchUpPast = async (context: any, plan: CatchUpPlan) => {
       timestamp: plan.timestamp,
     })
   );
-};
-
-/** Whether the contract has a past worth reading: the block where it got its code is close enough to its registration. */
-export const pastWithinLimit = (fromBlock: bigint, toBlock: bigint): string | undefined => {
-  const maxBlocks = catchUpMaxBlocks();
-  return toBlock - fromBlock > maxBlocks ? `catch-up skipped: more than ${maxBlocks} blocks` : undefined;
 };
 
 export const hasCatchUp = (moduleKey: string) => !WITHOUT_CATCH_UP.has(moduleKey);

@@ -18,7 +18,7 @@ Ponder-based indexer for Shift contracts writing to Postgres and exposing GraphQ
 
 - `COMMUNITY_REGISTRY_ADDRESS`: on-chain CommunityRegistry address used as discovery root.
 - `COMMUNITY_REGISTRY_START_BLOCK`: replay/backfill start block for registry lifecycle events. Use the deploy block of the
-  registry. An earlier block only costs time: the catch-up of a new module searches its code from this block, and below
+  registry. An earlier block only costs time: the catch-up of a new module never looks further back than this block, and below
   the registry every module counts as without code (`src/rpc/empty-answers.ts` refuses empty answers there).
 - `INDEXER_CATCH_UP_MAX_BLOCKS` (default 1,296,000, three days of Base at a block every 0.2 s): the catch-up reads a contract only when it got its
   code at most this many blocks before its registration. Otherwise it reads nothing, the contract counts from its
@@ -169,10 +169,13 @@ community, read at the block of the registration (`src/discovery/module-proof.ts
   contract of that role, as the registry says.
 
 Events of a contract before its registration are never believed. When a contract that proved its community (not one
-that is only kept) counts for the first time, in any community and role, its logs from the block where it got its code
-(searched from `COMMUNITY_REGISTRY_START_BLOCK`) up to the registration are read and given to the handlers of that role,
+that is only kept) counts for the first time, in any community and role, its logs from a block before it got its code
+up to the registration are read and given to the handlers of that role,
 each at its own block (`src/discovery/catch-up.ts`). Live indexing never receives them and a reindex ignores them, so
-both give the same rows. A contract that counted before is never read again: its logs were indexed then. The ParamController
+both give the same rows. That first block is not the exact one: the code is looked for 1,000 blocks before the
+registration, then 4,000, 16,000 and so on, down to `COMMUNITY_REGISTRY_START_BLOCK`, and at most 16,000
+blocks before the creation are read. The registrations of one block are
+read together, so a new community does not hold the events of the others (SHI-449). A contract that counted before is never read again: its logs were indexed then. The ParamController
 is read once, at its first registration; the Safe is left out (its registration reads its state). `eth_getLogs` is asked
 in ranges below `PONDER_RPC_MAX_BLOCK_RANGE`, one range at a time: each range is read, given to the handlers and dropped
 before the next, with one `eth_getBlockByNumber` per block with logs of that range. A failure is read from its HTTP
