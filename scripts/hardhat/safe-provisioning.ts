@@ -22,7 +22,6 @@ export type SafeInfra = {
 export type SafeChainConstants = SafeInfra & {
   /** keccak256 of the deployed runtime code, per contract. */
   codeHashes: { safeL2: string; safeProxyFactory: string; fallbackHandler: string };
-  safeHandoffHelper: string | null;
 };
 
 const SAFE_ABI = [
@@ -56,7 +55,6 @@ export function loadSafeConstants(chainId: number | bigint, file?: string): Safe
     if (!e) throw new Error(`Safe constants for chain ${chainId} miss ${k}`);
     return e;
   };
-  const helper = (chain as unknown as { safeHandoffHelper: string | null }).safeHandoffHelper;
   return {
     safeL2: pick("safeL2").address,
     safeProxyFactory: pick("safeProxyFactory").address,
@@ -66,7 +64,6 @@ export function loadSafeConstants(chainId: number | bigint, file?: string): Safe
       safeProxyFactory: pick("safeProxyFactory").codeHash,
       fallbackHandler: pick("tokenCallbackHandler").codeHash,
     },
-    safeHandoffHelper: helper ?? null,
   };
 }
 

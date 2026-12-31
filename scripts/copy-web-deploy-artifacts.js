@@ -33,7 +33,7 @@ const SOURCES = [
   "contracts/modules/InvestorApproval.sol",
   "contracts/modules/TreasuryAdapter.sol",
   "contracts/modules/TreasuryPolicyGuard.sol",
-  "contracts/modules/SafeHandoffHelper.sol",
+  "contracts/core/SafeHandoffHelper.sol",
   "contracts/modules/CommerceDisputes.sol",
   "contracts/modules/Marketplace.sol",
   "contracts/modules/HousingManager.sol",
