@@ -1,11 +1,8 @@
 type Meta = { blockNumber: bigint; txHash: string };
 
-export type RoleSource = "access" | "community";
-
 export type RoleState = {
   communityId: number;
-  source: RoleSource;
-  /** AccessManager: decimal uint64 role id. CommunityRegistry: bytes32 role hash. */
+  /** Decimal uint64 role id of the AccessManager of the community. */
   roleKey: string;
   account: string;
   active: boolean;
@@ -15,16 +12,15 @@ export type RoleState = {
 };
 
 export type RoleEvent =
-  | ({ kind: "granted"; communityId: number; source: RoleSource; roleKey: string; account: string; delay: number } & Meta)
-  | ({ kind: "revoked"; communityId: number; source: RoleSource; roleKey: string; account: string } & Meta);
+  | ({ kind: "granted"; communityId: number; roleKey: string; account: string; delay: number } & Meta)
+  | ({ kind: "revoked"; communityId: number; roleKey: string; account: string } & Meta);
 
-export const buildRoleId = (communityId: number, source: RoleSource, roleKey: string, account: string) =>
-  `${communityId}:${source}:${roleKey}:${account.toLowerCase()}`;
+export const buildRoleId = (communityId: number, roleKey: string, account: string) =>
+  `${communityId}:${roleKey}:${account.toLowerCase()}`;
 
 export function reduceRole(current: RoleState | null, event: RoleEvent): RoleState {
   const base: RoleState = current ?? {
     communityId: event.communityId,
-    source: event.source,
     roleKey: event.roleKey,
     account: event.account.toLowerCase(),
     active: false,

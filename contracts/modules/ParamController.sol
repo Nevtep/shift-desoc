@@ -2,11 +2,13 @@
 pragma solidity ^0.8.24;
 
 import {Errors} from "contracts/libs/Errors.sol";
+import {Roles} from "contracts/libs/Roles.sol";
 import {ICommunityRegistry} from "contracts/modules/interfaces/ICommunityRegistry.sol";
 
 /// @title ParamController
 /// @notice Manages community parameters including verification settings and fee schedules
-/// @dev Provides governance-controlled parameter management for community-specific configurations
+/// @dev Shared by every community: a write asks the AccessManager of the community it changes, through the registry,
+///      whether the caller holds `ADMIN_ROLE` there. Who the holder is (a wallet or the timelock) does not matter.
 contract ParamController {
     /// @notice Batch bootstrap config passed from CommunityRegistry during one-tx community creation
     struct BootstrapConfig {
@@ -33,7 +35,7 @@ contract ParamController {
     /// @notice Community registry reference (set once post-deploy)
     ICommunityRegistry public communityRegistry;
 
-    /// @notice Bootstrap authority for this local deployment unit
+    /// @notice Deployer that links the registry once. It has no authority over any community
     address public immutable systemAdmin;
 
     /// @notice Tracks whether registry has been wired
@@ -119,19 +121,11 @@ contract ParamController {
         emit CommunityRegistrySet(registry);
     }
 
-    /// @notice Restrict writes to local timelock after wiring; bootstrap authority is temporary pre-handoff
-    modifier onlyAuthorized(uint256 communityId) {
+    /// @notice Restrict writes to the community admin: ADMIN_ROLE in the AccessManager of that community
+    modifier onlyCommunityAdmin(uint256 communityId) {
         if (!registrySet) revert Errors.InvalidInput("Registry not set");
-        address timelock = communityRegistry.getTimelock(communityId);
-
-        if (timelock == address(0)) {
-            // Bootstrap path: only the deployment bootstrap authority for this local unit.
-            // Community admin membership is still required to avoid bypassing registry scoping.
-            if (msg.sender != systemAdmin || !communityRegistry.communityAdmins(communityId, msg.sender)) {
-                revert Errors.NotAuthorized(msg.sender);
-            }
-        } else {
-            if (msg.sender != timelock) revert Errors.NotAuthorized(msg.sender);
+        if (!communityRegistry.hasCommunityRole(communityId, Roles.ADMIN_ROLE, msg.sender)) {
+            revert Errors.NotAuthorized(msg.sender);
         }
         _;
     }
@@ -145,7 +139,7 @@ contract ParamController {
     /// @notice Schedule a fee change for a community
     /// @param communityId Community identifier
     /// @param p Fee period configuration
-    function scheduleFeeChange(uint256 communityId, FeePeriod calldata p) external onlyAuthorized(communityId) {
+    function scheduleFeeChange(uint256 communityId, FeePeriod calldata p) external onlyCommunityAdmin(communityId) {
         if (p.start >= p.end) revert Errors.InvalidInput("Invalid time period");
         if (p.bps > 10000) revert Errors.InvalidInput("Fee too high");
         
@@ -172,7 +166,7 @@ contract ParamController {
     /// @param communityId Community identifier
     /// @param key Parameter key
     /// @param value Parameter value
-    function setUint256(uint256 communityId, bytes32 key, uint256 value) external onlyAuthorized(communityId) {
+    function setUint256(uint256 communityId, bytes32 key, uint256 value) external onlyCommunityAdmin(communityId) {
         // The holdings-cap keys keep the same bounds as setHoldingCapParams (0 resets to the token's fail-safe default)
         if (key == MAX_VOTING_SHARE_BPS) {
             if (value != 0) {
@@ -207,7 +201,7 @@ contract ParamController {
     /// @param communityId Community identifier
     /// @param key Parameter key
     /// @param value Parameter value
-    function setBool(uint256 communityId, bytes32 key, bool value) external onlyAuthorized(communityId) {
+    function setBool(uint256 communityId, bytes32 key, bool value) external onlyCommunityAdmin(communityId) {
         boolParams[communityId][key] = value;
         emit BoolParamSet(communityId, key, value);
     }
@@ -232,7 +226,7 @@ contract ParamController {
     /// @param communityId Community identifier
     /// @param key Parameter key
     /// @param value Parameter value
-    function setAddressArray(uint256 communityId, bytes32 key, address[] calldata value) external onlyAuthorized(communityId) {
+    function setAddressArray(uint256 communityId, bytes32 key, address[] calldata value) external onlyCommunityAdmin(communityId) {
         addressArrayParams[communityId][key] = value;
         emit AddressArrayParamSet(communityId, key, value);
     }
@@ -261,7 +255,7 @@ contract ParamController {
         bool useVPTWeighting,
         uint256 maxWeightPerVerifier,
         uint256 cooldownAfterFraud
-    ) external onlyAuthorized(communityId) {
+    ) external onlyCommunityAdmin(communityId) {
         if (verifierMin > verifierPanelSize) revert Errors.InvalidInput("Min cannot exceed panel size");
         if (verifierPanelSize == 0) revert Errors.InvalidInput("Panel size cannot be zero");
         
@@ -314,7 +308,7 @@ contract ParamController {
         uint256 debateWindow,
         uint256 voteWindow,
         uint256 executionDelay
-    ) external onlyAuthorized(communityId) {
+    ) external onlyCommunityAdmin(communityId) {
         uintParams[communityId][DEBATE_WINDOW] = debateWindow;
         uintParams[communityId][VOTE_WINDOW] = voteWindow;
         uintParams[communityId][EXECUTION_DELAY] = executionDelay;
@@ -349,7 +343,7 @@ contract ParamController {
     /// @param minMembers Holder count from which the cap applies (bootstrap rule), at least 1
     function setHoldingCapParams(uint256 communityId, uint16 maxShareBps, uint32 minMembers)
         external
-        onlyAuthorized(communityId)
+        onlyCommunityAdmin(communityId)
     {
         if (maxShareBps < 2500 || maxShareBps > 4999) revert Errors.InvalidInput("Cap share out of range");
         if (minMembers == 0) revert Errors.InvalidInput("Cap min members is zero");
@@ -388,7 +382,7 @@ contract ParamController {
     /// @dev Lowering the cap never touches cohorts that already exist
     function setRevenuePolicy(uint256 communityId, uint16 investorShareCapBps, uint16 workShareBps)
         external
-        onlyAuthorized(communityId)
+        onlyCommunityAdmin(communityId)
     {
         _setRevenuePolicy(communityId, investorShareCapBps, workShareBps);
     }
@@ -404,14 +398,14 @@ contract ParamController {
     }
 
     /// @notice How long investors may object to a new Marketplace currency (1 to 30 days)
-    function setCurrencyObjectionWindow(uint256 communityId, uint256 window) external onlyAuthorized(communityId) {
+    function setCurrencyObjectionWindow(uint256 communityId, uint256 window) external onlyCommunityAdmin(communityId) {
         if (window < 1 days || window > 30 days) revert Errors.InvalidInput("Window out of range");
         uintParams[communityId][CURRENCY_OBJECTION_WINDOW] = window;
         emit UintParamSet(communityId, CURRENCY_OBJECTION_WINDOW, window);
     }
 
     /// @notice Set the maximum number of cohorts raising or collecting at the same time
-    function setCohortParams(uint256 communityId, uint256 maxActiveCohortsLimit) external onlyAuthorized(communityId) {
+    function setCohortParams(uint256 communityId, uint256 maxActiveCohortsLimit) external onlyCommunityAdmin(communityId) {
         if (maxActiveCohortsLimit == 0) {
             revert Errors.InvalidInput("Max cohorts must be greater than 0");
         }
@@ -437,14 +431,9 @@ contract ParamController {
         emit UintParamSet(communityId, CURRENCY_OBJECTION_WINDOW, 7 days);
     }
 
-    /// @notice Initialize default parameters during community bootstrap (registry-only)
+    /// @notice Initialize default parameters (registry-only; the registry checks that the caller is the community admin)
     /// @param communityId Community identifier
-    /// @param deployerAdmin Expected community admin performing bootstrap
-    function initializeDefaultParameters(uint256 communityId, address deployerAdmin) external onlyCommunityRegistry {
-        address timelock = communityRegistry.getTimelock(communityId);
-        if (timelock != address(0)) revert Errors.InvalidInput("Timelock already set");
-        if (!communityRegistry.communityAdmins(communityId, deployerAdmin)) revert Errors.NotAuthorized(deployerAdmin);
-
+    function initializeDefaultParameters(uint256 communityId) external onlyCommunityRegistry {
         // Set default governance parameters (7 day debate, 3 day vote, 2 day execution delay)
         uintParams[communityId][DEBATE_WINDOW] = 7 days;
         uintParams[communityId][VOTE_WINDOW] = 3 days;
@@ -470,19 +459,13 @@ contract ParamController {
         emit AddressArrayParamSet(communityId, BACKING_ASSETS, emptyAssets);
     }
 
-    /// @notice Batch bootstrap community parameters in one call (registry-only)
+    /// @notice Batch bootstrap community parameters in one call (registry-only, while it registers the community)
     /// @param communityId Community identifier
-    /// @param deployerAdmin Expected bootstrap admin for this community
     /// @param config Full bootstrap parameter bundle
     function bootstrapConfigureFromRegistry(
         uint256 communityId,
-        address deployerAdmin,
         BootstrapConfig calldata config
     ) external onlyCommunityRegistry {
-        address timelock = communityRegistry.getTimelock(communityId);
-        if (timelock != address(0)) revert Errors.InvalidInput("Timelock already set");
-        if (!communityRegistry.communityAdmins(communityId, deployerAdmin)) revert Errors.NotAuthorized(deployerAdmin);
-
         if (config.verifierMin > config.verifierPanelSize) revert Errors.InvalidInput("Min cannot exceed panel size");
         if (config.verifierPanelSize == 0) revert Errors.InvalidInput("Panel size cannot be zero");
         uintParams[communityId][VERIFIER_PANEL_SIZE] = config.verifierPanelSize;

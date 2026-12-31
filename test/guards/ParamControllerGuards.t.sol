@@ -6,7 +6,7 @@ import {ParamController} from "contracts/modules/ParamController.sol";
 import {Errors} from "contracts/libs/Errors.sol";
 import {MockCommunityRegistry} from "test/mocks/MockCommunityRegistry.sol";
 
-/// @dev The test contract is the system admin and the admin of the community, which has no timelock yet
+/// @dev The test contract deploys the controller and is the admin of the community
 contract ParamControllerGuardsTest is Test {
     uint256 internal constant ID = 1;
 
@@ -74,61 +74,39 @@ contract ParamControllerGuardsTest is Test {
         _assertAllRevert(address(fresh), address(this), ID, _invalid("Registry not set"));
     }
 
-    function testBeforeTheTimelockOnlyTheSystemAdminOfTheCommunityWrites() public {
-        // a community admin that is not the system admin
-        registry.setAdmin(ID, stranger, true);
+    function testOnlyTheAdminOfTheCommunityWrites() public {
         _assertAllRevert(address(pc), stranger, ID, _notAuthorized(stranger));
-
-        // the system admin, but not an admin of this community
+        // it deployed the controller and administers another community
         _assertAllRevert(address(pc), address(this), ID + 1, _notAuthorized(address(this)));
 
-        bytes[] memory calls = _writes(ID);
-        for (uint256 i = 0; i < calls.length; i++) {
-            (bool ok,) = address(pc).call(calls[i]);
-            assertTrue(ok);
+        registry.setAdmin(ID, stranger, true);
+        address[2] memory admins = [address(this), stranger];
+        for (uint256 a = 0; a < admins.length; a++) {
+            bytes[] memory calls = _writes(ID);
+            for (uint256 i = 0; i < calls.length; i++) {
+                vm.prank(admins[a]);
+                (bool ok,) = address(pc).call(calls[i]);
+                assertTrue(ok);
+            }
         }
     }
 
     function testOnlyTheRegistryInitializesACommunity() public {
         vm.expectRevert(_notAuthorized(address(this)));
-        pc.initializeDefaultParameters(ID, address(this));
+        pc.initializeDefaultParameters(ID);
 
         vm.expectRevert(_notAuthorized(address(this)));
-        pc.bootstrapConfigureFromRegistry(ID, address(this), _config(5, 3));
-    }
-
-    function testACommunityWithATimelockCannotBeInitialized() public {
-        registry.setTimelock(ID, makeAddr("timelock"));
-
-        vm.prank(address(registry));
-        vm.expectRevert(_invalid("Timelock already set"));
-        pc.initializeDefaultParameters(ID, address(this));
-
-        ParamController.BootstrapConfig memory config = _config(5, 3);
-        vm.prank(address(registry));
-        vm.expectRevert(_invalid("Timelock already set"));
-        pc.bootstrapConfigureFromRegistry(ID, address(this), config);
-    }
-
-    function testOnlyAnAdminOfTheCommunityInitializesIt() public {
-        vm.prank(address(registry));
-        vm.expectRevert(_notAuthorized(stranger));
-        pc.initializeDefaultParameters(ID, stranger);
-
-        ParamController.BootstrapConfig memory config = _config(5, 3);
-        vm.prank(address(registry));
-        vm.expectRevert(_notAuthorized(stranger));
-        pc.bootstrapConfigureFromRegistry(ID, stranger, config);
+        pc.bootstrapConfigureFromRegistry(ID, _config(5, 3));
     }
 
     function testBootstrapRejectsAnImpossibleVerifierPanel() public {
         vm.prank(address(registry));
         vm.expectRevert(_invalid("Min cannot exceed panel size"));
-        pc.bootstrapConfigureFromRegistry(ID, address(this), _config(2, 3));
+        pc.bootstrapConfigureFromRegistry(ID, _config(2, 3));
 
         vm.prank(address(registry));
         vm.expectRevert(_invalid("Panel size cannot be zero"));
-        pc.bootstrapConfigureFromRegistry(ID, address(this), _config(0, 0));
+        pc.bootstrapConfigureFromRegistry(ID, _config(0, 0));
     }
 
     // ---------------------------------------------------------------- values

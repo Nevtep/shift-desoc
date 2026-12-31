@@ -96,20 +96,19 @@ contract WiringTest is CohortWiring {
 
     function setUp() public {
         token = new ERC20Mock();
+        accessManager = new AccessManager(governance);
 
         paramController = new ParamController(governance);
         communityRegistry = new CommunityRegistry(address(paramController));
         paramController.setCommunityRegistry(address(communityRegistry));
-        communityId = communityRegistry.registerCommunity("Comm", "Desc", "ipfs://meta", 0);
-        communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "ipfs://meta-2", 0);
-        accessManager = new AccessManager(governance);
+        communityId = communityRegistry.registerCommunity("Comm", "Desc", "ipfs://meta", 0, address(accessManager));
+        communityIdTwo = communityRegistry.registerCommunity("Comm 2", "Desc 2", "ipfs://meta-2", 0, address(new AccessManager(governance)));
         membershipToken = new MembershipTokenERC20Votes("Membership", "MEM", 1, address(accessManager), address(paramController));
         timelockController = new TimelockController(1 days, new address[](0), new address[](0), governance);
         governorContract = new ShiftGovernor(address(membershipToken), timelockController);
         valuableActionRegistry = new ValuableActionRegistry(
             address(accessManager),
             address(communityRegistry),
-            governance,
             communityId
         );
         sbt = new ValuableActionSBT(address(accessManager), communityId);
@@ -137,22 +136,13 @@ contract WiringTest is CohortWiring {
 
         // Wire SBT manager + issuance allowlists
         vm.startPrank(governance, governance);
-        bytes4[] memory registryAdminSelectors = new bytes4[](6);
+        bytes4[] memory registryAdminSelectors = new bytes4[](5);
         registryAdminSelectors[0] = valuableActionRegistry.setValuableActionSBT.selector;
         registryAdminSelectors[1] = valuableActionRegistry.setIssuanceModule.selector;
         registryAdminSelectors[2] = valuableActionRegistry.setCommunityNarrowing.selector;
         registryAdminSelectors[3] = valuableActionRegistry.setCommunityIssuanceModule.selector;
-        registryAdminSelectors[4] = valuableActionRegistry.addFounder.selector;
-        registryAdminSelectors[5] = valuableActionRegistry.setIssuancePaused.selector;
+        registryAdminSelectors[4] = valuableActionRegistry.setIssuancePaused.selector;
         accessManager.setTargetFunctionRole(address(valuableActionRegistry), registryAdminSelectors, accessManager.ADMIN_ROLE());
-
-        bytes4[] memory registryModeratorSelectors = new bytes4[](1);
-        registryModeratorSelectors[0] = valuableActionRegistry.setModerator.selector;
-        accessManager.setTargetFunctionRole(
-            address(valuableActionRegistry),
-            registryModeratorSelectors,
-            Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE
-        );
 
         bytes4[] memory registryIssuerSelectors = new bytes4[](5);
         registryIssuerSelectors[0] = valuableActionRegistry.issueEngagement.selector;
@@ -229,14 +219,12 @@ contract WiringTest is CohortWiring {
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(investmentManager), 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(requestHub), 0);
         accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_ISSUER_ROLE, address(credentialManager), 0);
-        accessManager.grantRole(Roles.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE, governance, 0);
         accessManager.grantRole(Roles.REVENUE_ROUTER_POSITION_MANAGER_ROLE, address(positionManager), 0);
         accessManager.grantRole(Roles.REVENUE_ROUTER_DISTRIBUTOR_ROLE, distributor, 0);
         valuableActionRegistry.setIssuanceModule(address(positionManager), true);
         valuableActionRegistry.setIssuanceModule(address(investmentManager), true);
         valuableActionRegistry.setIssuanceModule(address(requestHub), true);
         valuableActionRegistry.setIssuanceModule(address(credentialManager), true);
-        valuableActionRegistry.setModerator(governance, true);
         vm.stopPrank();
 
         // Revenue policy + router wiring
@@ -270,7 +258,7 @@ contract WiringTest is CohortWiring {
         vm.startPrank(governance, governance);
         valuableActionId = valuableActionRegistry.proposeValuableActionByAuthority(action, PROPOSAL_REF);
         valuableActionRegistry.activateFromGovernance(valuableActionId, PROPOSAL_REF);
-        communityRegistry.grantCommunityRole(communityId, governance, communityRegistry.MODERATOR_ROLE());
+        accessManager.grantRole(Roles.COMMUNITY_MODERATOR_ROLE, governance, 0);
         vm.stopPrank();
     }
 

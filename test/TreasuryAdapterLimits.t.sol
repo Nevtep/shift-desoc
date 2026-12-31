@@ -28,7 +28,7 @@ contract TreasuryAdapterLimitsTest is Test {
         AccessManager manager = new AccessManager(address(this));
         ParamController pc = new ParamController(address(this));
         CommunityRegistry registry = new CommunityRegistry(address(pc));
-        uint256 id = registry.registerCommunity("c", "d", "ipfs://x", 0);
+        uint256 id = registry.registerCommunity("c", "d", "ipfs://x", 0, address(manager));
         registry.setModuleAddress(id, keccak256("treasuryVault"), vault);
         adapter = new TreasuryAdapter(address(manager), address(registry), id);
         token = new LimitsToken();

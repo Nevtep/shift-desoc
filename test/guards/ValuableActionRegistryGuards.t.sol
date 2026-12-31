@@ -27,7 +27,7 @@ contract ValuableActionRegistryGuardsTest is Test {
     function setUp() public {
         am = new AccessManager(address(this));
         communities = new MockCommunityRegistry();
-        registry = new ValuableActionRegistry(address(am), address(communities), address(this), COMMUNITY_ID);
+        registry = new ValuableActionRegistry(address(am), address(communities), COMMUNITY_ID);
         sbt = new ValuableActionSBT(address(am), COMMUNITY_ID);
         am.grantRole(am.ADMIN_ROLE(), address(registry), 0);
         registry.setValuableActionSBT(address(sbt));
@@ -45,18 +45,11 @@ contract ValuableActionRegistryGuardsTest is Test {
         registry.setIssuanceModule(address(0), true);
         vm.expectRevert(Errors.ZeroAddress.selector);
         registry.setCommunityIssuanceModule(address(0), true);
-        vm.expectRevert(Errors.ZeroAddress.selector);
-        registry.addFounder(address(0));
     }
 
-    function testCannotProposeUntilTheCommunityHasTimelockAndGovernor() public {
-        _configure(address(0), address(0xBEEF), address(registry));
-        _expectInvalid("Community not configured");
-        registry.proposeValuableActionByAuthority(_action(), REF);
-
-        _configure(address(this), address(0), address(registry));
-        _expectInvalid("Community not configured");
-        registry.proposeValuableActionByAuthority(_action(), REF);
+    function testProposingNeedsNeitherTimelockNorGovernor() public {
+        _configure(address(0), address(0), address(registry));
+        assertEq(registry.proposeValuableActionByAuthority(_action(), REF), 1);
     }
 
     function testCannotProposeOnARegistryTheCommunityDoesNotUse() public {
@@ -103,7 +96,7 @@ contract ValuableActionRegistryGuardsTest is Test {
     }
 
     function testNothingIsIssuedBeforeTheSbtIsSet() public {
-        registry = new ValuableActionRegistry(address(am), address(communities), address(this), COMMUNITY_ID);
+        registry = new ValuableActionRegistry(address(am), address(communities), COMMUNITY_ID);
         _expectIssuanceBlocked(abi.encodeWithSelector(Errors.ZeroAddress.selector));
     }
 

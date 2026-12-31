@@ -90,7 +90,6 @@ function TxItem({
     setHousingParamController: t.setHousingParamController,
     setHousingTreasury: t.setHousingTreasury,
     handoffTreasurySafe: t.handoffTreasurySafe,
-    transferRegistryAdmin: t.transferRegistryAdmin,
     revokeCoordinatorAdmin: t.revokeBootstrap,
     revokeDeployerAdmin: t.revokeDeployer
   };

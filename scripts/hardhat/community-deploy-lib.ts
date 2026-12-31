@@ -751,6 +751,7 @@ export async function registerAndConfigureCommunity(
     config.communityDescription,
     config.communityMetadataURI,
     0,
+    moduleAddresses.accessManager, // its admins administer the community
     txOverrides,
   );
   const registerReceipt = await registerTx.wait();
@@ -807,7 +808,6 @@ export async function registerAndConfigureCommunity(
   )).wait();
 
   const moduleEntries: Array<[string, string]> = [
-    ["accessManager", moduleAddresses.accessManager],
     ["membershipToken", moduleAddresses.membershipToken],
     ["governor", moduleAddresses.governor],
     ["timelock", moduleAddresses.timelock],
@@ -935,7 +935,6 @@ export async function deployCommunityStack(config: CommunityDeployConfig): Promi
     "ValuableActionRegistry",
     accessManagerAddress,
     shared.communityRegistry,
-    await timelock.getAddress(),
     nextCommunityId,
   );
   const valuableActionSBT = await deploy<any>("ValuableActionSBT", accessManagerAddress, nextCommunityId);
@@ -1300,7 +1299,6 @@ export async function wireCommunityRoles(
   await (await valuableActionRegistry.setIssuanceModule(addresses.positionManager, true, txOverrides)).wait();
   await (await valuableActionRegistry.setIssuanceModule(addresses.investmentCohortManager, true, txOverrides)).wait();
   await (await valuableActionRegistry.setIssuanceModule(addresses.credentialManager, true, txOverrides)).wait();
-  await (await valuableActionRegistry.addFounder(config.founderAddress, txOverrides)).wait();
 
   await (await positionManager.setRevenueRouter(addresses.revenueRouter, txOverrides)).wait();
   const treasuryVault = addresses.treasurySafe ?? config.treasuryVault;
@@ -2034,15 +2032,6 @@ export async function assertReadyForHandoff(
     await refuseOtherHolders(addresses, deployer, grants);
     refuseUnreadHistory(grants, expected);
   }
-
-  const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
-  const ownAdmin =
-    (await registry.communityAdmins(communityId, deployer)) || (await registry.communityAdmins(communityId, addresses.timelock));
-  if (!ownAdmin || (await registry.communityAdminCount(communityId)) !== 1n) {
-    throw new Error(
-      "Refusing governance handoff: the CommunityRegistry admin must be only the deployer (or the timelock already), so that the timelock ends as the only one",
-    );
-  }
 }
 
 /**
@@ -2086,20 +2075,14 @@ export async function handoffCommunityToGovernance(
     await handoffTreasurySafe(signer, addresses, checkAgain);
   }
 
-  // SHI-282/SHI-286: no personal wallet survives the handoff. The member course verifier and the registry admin
-  // move to the timelock while the deployer still holds ADMIN_ROLE and the creator slot in the registry.
+  // SHI-282: no personal wallet survives the handoff. The member course verifier moves to the timelock while the
+  // deployer still holds ADMIN_ROLE. The registry stores no admins (SHI-441): it follows the AccessManager.
   const credentialManager = await ethers.getContractAt("CredentialManager", addresses.credentialManager, signer);
   const memberCourse = await credentialManager.MEMBER_COURSE();
   const course = await credentialManager.getCourse(memberCourse);
   if (course.exists && course.verifier.toLowerCase() !== addresses.timelock.toLowerCase()) {
     await (await credentialManager.setCourseVerifier(memberCourse, addresses.timelock, txOverrides)).wait();
   }
-  const communityRegistry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry, signer);
-  if (!(await communityRegistry.communityAdmins(communityId, addresses.timelock))) {
-    await checkAgain();
-    await (await communityRegistry.transferCommunityAdmin(communityId, addresses.timelock, txOverrides)).wait();
-  }
-
   await grantWithoutDelay(accessManager, adminRole, addresses.timelock, txOverrides);
 
   // SHI-327: the credential approver role the admin wallet held while Admin-managed does not survive the handoff.
@@ -2342,7 +2325,6 @@ export async function verifyCommunityDeployment(
   );
   const deployer = deployerAddress ?? (await ethers.getSigners())[0].address;
   const accessManager = await ethers.getContractAt("AccessManager", addresses.accessManager);
-  const communityRegistry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
   const credentialManager = await ethers.getContractAt("CredentialManager", addresses.credentialManager);
   const adminRole = await accessManager.ADMIN_ROLE();
   const [deployerIsAdmin] = await accessManager.hasRole(adminRole, deployer);
@@ -2388,16 +2370,7 @@ export async function verifyCommunityDeployment(
     if (totalSupply === 0n) {
       throw new Error("Governance-managed community has MembershipToken totalSupply 0: nobody can govern it");
     }
-    // SHI-286: the registry admin set is exactly the timelock, and the member course answers to it.
-    if (!(await communityRegistry.communityAdmins(communityId, addresses.timelock))) {
-      throw new Error("Governance-managed community: the timelock is not a CommunityRegistry admin");
-    }
-    if (await communityRegistry.communityAdmins(communityId, deployer)) {
-      throw new Error("Governance-managed community: the deployer is still a CommunityRegistry admin");
-    }
-    if ((await communityRegistry.communityAdminCount(communityId)) !== 1n) {
-      throw new Error("Governance-managed community: CommunityRegistry communityAdminCount must be 1 (the timelock)");
-    }
+    // The member course answers to the timelock.
     const memberCourse = await credentialManager.MEMBER_COURSE();
     if ((await credentialManager.getCourse(memberCourse)).verifier.toLowerCase() !== addresses.timelock.toLowerCase()) {
       throw new Error("Governance-managed community: the community-member course verifier is not the timelock");

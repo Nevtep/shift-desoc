@@ -18,6 +18,10 @@ interface IAccessManagerBootstrap {
     function getTargetFunctionRole(address target, bytes4 selector) external view returns (uint64);
 }
 
+interface IManagedModuleBootstrap {
+    function authority() external view returns (address);
+}
+
 interface IMembershipTokenBootstrap {
     function balanceOf(address account) external view returns (uint256);
 
@@ -65,12 +69,8 @@ interface IValuableActionRegistryBootstrap {
     function valuableActionSBT() external view returns (address);
 
 
-    function founderWhitelist(address founder) external view returns (bool);
-
     function setValuableActionSBT(address sbt) external;
 
-
-    function addFounder(address founder) external;
 }
 
 interface IVerifierPowerTokenBootstrap {
@@ -128,7 +128,6 @@ contract BootstrapCoordinator {
         uint256 communityId;
         address valuableActionRegistry;
         address verifierPowerToken;
-        address founder;
         address valuableActionSBT;
         address revenueRouter;
         address treasuryAdapter;
@@ -211,7 +210,7 @@ contract BootstrapCoordinator {
         IAccessManagerBootstrap manager = _requireAdminPair(accessManager);
 
         _applyAccessManagerConfig(manager, selectorConfigs, roleGrants, accessManager);
-        _applyRuntimeBootstrap(runtimeConfig);
+        _applyRuntimeBootstrap(manager, runtimeConfig);
 
         emit RuntimeBootstrapped(msg.sender, runtimeConfig.communityId, runtimeConfig.supportedTokens.length);
     }
@@ -224,6 +223,8 @@ contract BootstrapCoordinator {
         if (cfg.credentialManager == address(0) || cfg.membershipInvites == address(0) || cfg.founder == address(0)) {
             revert Errors.ZeroAddress();
         }
+
+        _requireManagedBy(manager, cfg.credentialManager);
 
         ICredentialManagerBootstrap credentials = ICredentialManagerBootstrap(cfg.credentialManager);
         bytes32 memberCourse = credentials.MEMBER_COURSE();
@@ -280,6 +281,8 @@ contract BootstrapCoordinator {
         if (cfg.membershipToken == address(0)) revert Errors.ZeroAddress();
         if (n != cfg.memberAmounts.length) revert Errors.InvalidInput("Array length mismatch");
 
+        _requireManagedBy(manager, cfg.membershipToken);
+
         IMembershipTokenBootstrap token = IMembershipTokenBootstrap(cfg.membershipToken);
         address[] memory pending = new address[](n);
         uint256[] memory amounts = new uint256[](n);
@@ -309,6 +312,8 @@ contract BootstrapCoordinator {
         if (cfg.verifierElection == address(0)) revert Errors.ZeroAddress();
         if (n != cfg.verifierWeights.length) revert Errors.InvalidInput("Array length mismatch");
 
+        _requireManagedBy(manager, cfg.verifierElection);
+
         IVerifierElectionBootstrap election = IVerifierElectionBootstrap(cfg.verifierElection);
         (address[] memory current,,,,) = election.getVerifierSet();
         if (current.length != 0) return 0;
@@ -327,6 +332,8 @@ contract BootstrapCoordinator {
         uint256 n = cfg.actions.length;
         if (n == 0) return 0;
         if (cfg.valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
+
+        _requireManagedBy(manager, cfg.valuableActionRegistry);
 
         IValuableActionRegistryInit registry = IValuableActionRegistryInit(cfg.valuableActionRegistry);
         (uint64 proposeRole, bool proposeGranted) =
@@ -369,11 +376,20 @@ contract BootstrapCoordinator {
         manager = IAccessManagerBootstrap(accessManager);
         uint64 adminRole = manager.ADMIN_ROLE();
 
-        (bool callerIsAdmin,) = manager.hasRole(adminRole, msg.sender);
-        if (!callerIsAdmin) revert Errors.NotAuthorized(msg.sender);
+        // An execution delay would be bypassed here: the coordinator calls without one
+        (bool callerIsAdmin, uint32 callerDelay) = manager.hasRole(adminRole, msg.sender);
+        if (!callerIsAdmin || callerDelay != 0) revert Errors.NotAuthorized(msg.sender);
 
         (bool coordinatorIsAdmin,) = manager.hasRole(adminRole, address(this));
         if (!coordinatorIsAdmin) revert Errors.NotAuthorized(address(this));
+    }
+
+    /// @dev The caller chooses the AccessManager, so it proves nothing about a module that obeys another one: while the
+    ///      coordinator is admin of several communities, a stranger could use a fake manager to write to their modules.
+    function _requireManagedBy(IAccessManagerBootstrap manager, address module) internal view {
+        if (IManagedModuleBootstrap(module).authority() != address(manager)) {
+            revert Errors.InvalidInput("Module of another AccessManager");
+        }
     }
 
     function _applyAccessManagerConfig(
@@ -404,25 +420,25 @@ contract BootstrapCoordinator {
         emit AccessManagerBootstrapped(accessManager, msg.sender, selectorConfigs.length, roleGrants.length);
     }
 
-    function _applyRuntimeBootstrap(RuntimeBootstrapConfig calldata cfg) internal {
+    function _applyRuntimeBootstrap(IAccessManagerBootstrap manager, RuntimeBootstrapConfig calldata cfg) internal {
         if (cfg.communityId == 0) revert Errors.InvalidInput("Invalid communityId");
         if (cfg.valuableActionRegistry == address(0)) revert Errors.ZeroAddress();
         if (cfg.verifierPowerToken == address(0)) revert Errors.ZeroAddress();
-        if (cfg.founder == address(0)) revert Errors.ZeroAddress();
         if (cfg.valuableActionSBT == address(0)) revert Errors.ZeroAddress();
         if (cfg.revenueRouter == address(0)) revert Errors.ZeroAddress();
         if (cfg.treasuryAdapter == address(0)) revert Errors.ZeroAddress();
         if (cfg.storeCatalog == address(0)) revert Errors.ZeroAddress();
         if (cfg.treasuryVault == address(0)) revert Errors.ZeroAddress();
         if (cfg.tokenCapBps > 10_000) revert Errors.InvalidInput("Invalid token cap bps");
+        _requireManagedBy(manager, cfg.valuableActionRegistry);
+        _requireManagedBy(manager, cfg.verifierPowerToken);
+        _requireManagedBy(manager, cfg.revenueRouter);
+        _requireManagedBy(manager, cfg.treasuryAdapter);
+        _requireManagedBy(manager, cfg.storeCatalog);
 
         IValuableActionRegistryBootstrap registry = IValuableActionRegistryBootstrap(cfg.valuableActionRegistry);
         if (registry.valuableActionSBT() != cfg.valuableActionSBT) {
             registry.setValuableActionSBT(cfg.valuableActionSBT);
-        }
-
-        if (!registry.founderWhitelist(cfg.founder)) {
-            registry.addFounder(cfg.founder);
         }
 
         IVerifierPowerTokenBootstrap vpt = IVerifierPowerTokenBootstrap(cfg.verifierPowerToken);

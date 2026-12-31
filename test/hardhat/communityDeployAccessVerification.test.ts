@@ -428,7 +428,6 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
     const stranger = ethers.Wallet.createRandom().address;
     const [proposer, admin] = [await x.timelock.PROPOSER_ROLE(), ethers.ZeroHash];
     const IRREVERSIBLE = [
-      (await ethers.getContractAt("CommunityRegistry", x.addresses.communityRegistry)).interface.getFunction("transferCommunityAdmin")!.selector,
       x.timelock.interface.encodeFunctionData("renounceRole", [admin, x.deployer]),
       x.manager.interface.encodeFunctionData("revokeRole", [0n, x.deployer]),
     ];
@@ -465,7 +464,7 @@ describe("VERIFY and handoff read the whole access wiring (SHI-348)", function (
     await start();
     const complete = await run(0);
     expect(complete.message).to.equal("");
-    expect(complete.sent.filter(irreversible)).to.have.length(3);
+    expect(complete.sent.filter(irreversible)).to.have.length(2);
     const adminGiven = complete.sent.indexOf(x.manager.interface.encodeFunctionData("grantRole", [0n, x.addresses.timelock, 0])) + 1;
     expect(adminGiven).to.be.greaterThan(0);
 

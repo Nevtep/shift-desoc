@@ -68,7 +68,7 @@ Registro central que gestiona el ciclo de vida, metadatos y conexión de módulo
 - `registerCommunity(...)` / `bootstrapCommunity(...)` → communityId
 - `updateCommunityMetadataURI(communityId, newMetadataURI)`
 - `setModuleAddress(communityId, moduleKey, address)` / `setModuleAddresses(communityId, ModuleAddresses)` — Configurar conexión de módulos (el registro no tiene un `execute` genérico ni `setModules`)
-- `grantCommunityRole(communityId, user, role)` / `revokeCommunityRole(...)` — Asignar roles comunitarios
+- `hasCommunityRole(communityId, roleId, account)` → si la cuenta tiene el rol en el AccessManager de la comunidad
 - `getCommunityModules(communityId)` → el inventario completo de módulos de la comunidad
 
 **Estado**:

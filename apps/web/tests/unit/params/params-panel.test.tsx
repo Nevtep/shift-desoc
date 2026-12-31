@@ -6,14 +6,12 @@ const AM = "0x5555555555555555555555555555555555555555";
 const TIMELOCK = "0x00000000000000000000000000000000000000d4";
 const GOVERNOR = "0x00000000000000000000000000000000000000e5";
 const ME = "0x00000000000000000000000000000000000000a1";
-const ZERO = "0x0000000000000000000000000000000000000000";
 
 const state = {
   /** wallet canCall result per setter name; default applies to the rest. */
   wallet: {} as Record<string, [boolean, number]>,
   walletDefault: [true, 0] as [boolean, number],
   timelockCanCall: [true, 0] as [boolean, number],
-  registryTimelock: ZERO as string,
   governor: false,
   connected: true,
   readFails: false,
@@ -24,7 +22,6 @@ const client = {
   waitForTransactionReceipt: vi.fn(),
   readContract: async ({ functionName, args }: { functionName: string; args: readonly unknown[] }) => {
     if (state.readFails) throw new Error("rpc");
-    if (functionName === "getTimelock") return state.registryTimelock;
     if (functionName === "getTargetFunctionRole") return 0n;
     if (args[0] === ME) {
       const name = Object.keys(state.wallet).find((n) => selectorOf(n) === args[2]);
@@ -75,7 +72,6 @@ describe("ParamsPanel", () => {
     state.wallet = {};
     state.walletDefault = [true, 0];
     state.timelockCanCall = [true, 0];
-    state.registryTimelock = ZERO;
     state.governor = false;
     state.connected = true;
     state.readFails = false;
@@ -104,9 +100,15 @@ describe("ParamsPanel", () => {
     await waitFor(() => expect(banner().textContent).toMatch(/Edición directa permitida|Direct edit allowed/));
   });
 
-  it("R-02: a registered registry timelock turns the banner into a governance proposal", async () => {
+  it("SHI-441: the admin wallet edits directly while a timelock and a governor exist", async () => {
     state.governor = true;
-    state.registryTimelock = TIMELOCK;
+    render(<ParamsPanel communityId={1} />);
+    await waitFor(() => expect(banner().textContent).toMatch(/Edición directa permitida|Direct edit allowed/));
+  });
+
+  it("becomes a governance proposal once only the timelock holds the role", async () => {
+    state.governor = true;
+    state.walletDefault = [false, 0];
     render(<ParamsPanel communityId={1} />);
     await waitFor(() => expect(banner().textContent).toMatch(/propuesta de gobernanza|governance proposal/));
   });

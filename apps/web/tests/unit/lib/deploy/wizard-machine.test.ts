@@ -30,11 +30,11 @@ describe("wizard-machine", () => {
       steps.find((s) => s.key === "FINALIZE_AUTHORITY_MODE")!;
     const governance = find(createInitialSteps("governance_managed"));
     const admin = find(createInitialSteps("admin_managed"));
-    expect(governance.expectedTxCount).toBe(9);
+    expect(governance.expectedTxCount).toBe(8);
     expect(governance.name).toBe("Handoff Admin To Timelock");
     expect(admin.expectedTxCount).toBe(2);
     expect(admin.name).toBe("Keep Admin-Managed Authority");
-    expect(find(createInitialSteps()).expectedTxCount).toBe(9);
+    expect(find(createInitialSteps()).expectedTxCount).toBe(8);
   });
 
   it("re-applies the mode to existing steps without touching progress", () => {
@@ -196,7 +196,6 @@ describe("planned transactions for steps 3 and 4", () => {
       "TimelockController.grantRole",
       "TimelockController.renounceRole",
       "Safe.execTransaction",
-      "CommunityRegistry.transferCommunityAdmin",
       "AccessManager.grantRole",
       "AccessManager.revokeRole",
       "AccessManager.revokeRole"

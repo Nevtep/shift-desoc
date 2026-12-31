@@ -27,13 +27,13 @@ describe("DeployStepList finalize rows", () => {
   it("governance-managed keeps grant timelock then revoke deployer rows", async () => {
     renderWithProviders(<DeployStepList steps={finalizeRunning("governance_managed")} authorityMode="governance_managed" />);
 
-    expect(await screen.findByText(/Let the Governor propose on the timelock 1 of 9/i)).toBeInTheDocument();
-    expect(screen.getByText(/Renounce the timelock admin role 4 of 9/i)).toBeInTheDocument();
-    // SHI-245/SHI-286: the Safe and the registry admin move to the timelock before the AccessManager grant.
-    expect(screen.getByText(/Hand the Safe to the timelock 5 of 9/i)).toBeInTheDocument();
-    expect(screen.getByText(/Grant timelock admin role 7 of 9/i)).toBeInTheDocument();
-    expect(screen.getByText(/Revoke bootstrap coordinator admin role 8 of 9/i)).toBeInTheDocument();
-    expect(screen.getByText(/Revoke deployer admin role 9 of 9/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Let the Governor propose on the timelock 1 of 8/i)).toBeInTheDocument();
+    expect(screen.getByText(/Renounce the timelock admin role 4 of 8/i)).toBeInTheDocument();
+    // SHI-245: the Safe moves to the timelock before the AccessManager grant.
+    expect(screen.getByText(/Hand the Safe to the timelock 5 of 8/i)).toBeInTheDocument();
+    expect(screen.getByText(/Grant timelock admin role 6 of 8/i)).toBeInTheDocument();
+    expect(screen.getByText(/Revoke bootstrap coordinator admin role 7 of 8/i)).toBeInTheDocument();
+    expect(screen.getByText(/Revoke deployer admin role 8 of 8/i)).toBeInTheDocument();
   });
 });
 

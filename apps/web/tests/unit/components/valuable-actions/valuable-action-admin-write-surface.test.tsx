@@ -14,7 +14,7 @@ const client = {
   waitForTransactionReceipt: vi.fn(),
   readContract: async ({ functionName, args }: { functionName: string; args: readonly unknown[] }) => {
     if (functionName === "canCall") return args[0] === ME ? net.wallet : net.timelock;
-    if (functionName === "getTargetFunctionRole") return 17n;
+    if (functionName === "getTargetFunctionRole") return 3n;
     throw new Error("unexpected");
   },
 };
@@ -70,7 +70,7 @@ beforeEach(() => {
 describe("ValuableActionAdminPanel on useWriteSurface (F-06)", () => {
   it("Admin-managed: a wallet without the role is blocked with the role name, not offered a governance path", async () => {
     renderPanel();
-    await waitFor(() => expect(screen.getByText(/needs role Valuable actions: moderator|requiere el rol Acciones valiosas: moderator/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/needs role Valuable actions: issuer|requiere el rol Acciones valiosas: emisor/)).toBeInTheDocument());
     expect(screen.getByTestId("activation-mode").textContent).toBe("blocked");
   });
 

@@ -101,7 +101,7 @@ contract PositionManagerTest is Test {
     function setUp() public {
         communityRegistry = new CommunityRegistryMock();
         accessManager = new AccessManager(governance);
-        registry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), governance, COMMUNITY_ID);
+        registry = new ValuableActionRegistry(address(accessManager), address(communityRegistry), COMMUNITY_ID);
         sbt = new ValuableActionSBT(address(accessManager), COMMUNITY_ID);
         token = new MembershipTokenMock();
         manager = new PositionManager(

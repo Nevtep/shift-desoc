@@ -37,8 +37,6 @@
     {
       "contractName": "CommunityRegistry",
       "signatures": [
-        "grantCommunityRole(uint256,address,bytes32)",
-        "revokeCommunityRole(uint256,address,bytes32)",
         "setCommunityStatus(uint256,bool)",
         "updateCommunityMetadataURI(uint256,string)",
         "updateParentCommunity(uint256,uint256)"
@@ -188,7 +186,6 @@
       "contractName": "ValuableActionRegistry",
       "signatures": [
         "activateFromGovernance(uint256,bytes32)",
-        "addFounder(address)",
         "deactivate(uint256)",
         "proposeValuableActionByAuthority((uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string),bytes32)",
         "rejectPendingValuableAction(uint256)",

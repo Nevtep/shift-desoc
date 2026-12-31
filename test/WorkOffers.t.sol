@@ -1868,7 +1868,7 @@ contract WorkOffersSafeTest is GuardBase {
         _deployFixture();
         _installGuard(timelock);
         ValuableActionRegistry actions =
-            new ValuableActionRegistry(address(manager), address(registry), address(this), communityId);
+            new ValuableActionRegistry(address(manager), address(registry), communityId);
         address sbt = address(new ModuleStandIn());
         SBTPermissions permissions = new SBTPermissions(address(manager), communityId, sbt);
         Engagements engagements =

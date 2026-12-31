@@ -12,7 +12,6 @@ vi.mock("wagmi", () => ({
 }));
 vi.mock("../../../hooks/useModuleCallAuthority", () => ({
   useModuleCallAuthority: () => ({ isChecking: false, status: "verified", hasDirectWrite: true }),
-  useCommunityAdminAuthority: () => ({ isChecking: false, status: "verified", hasDirectWrite: true }),
 }));
 vi.mock("../../../hooks/useCommunityModules", () => ({
   useCommunityModules: () => ({ isLoading: false, modules: {} }),
@@ -80,7 +79,7 @@ describe("form accessibility", () => {
 
   it("RoleChangeForm marks the account input invalid and describes it with the reason", () => {
     render(
-      <RoleChangeForm communityId={1} source="access" action="revoke" accessManager={ME} context={{ adminHolders: [ME], protectedAccounts: [ME] }} initial={{ roleKey: "0", account: ME }} />
+      <RoleChangeForm communityId={1} action="revoke" accessManager={ME} context={{ adminHolders: [ME], protectedAccounts: [ME] }} initial={{ roleKey: "0", account: ME }} />
     );
     const input = screen.getByPlaceholderText("0x…");
     expect(input.getAttribute("aria-invalid")).toBe("true");

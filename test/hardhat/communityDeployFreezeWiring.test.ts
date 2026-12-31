@@ -91,34 +91,14 @@ describe("Community deploy freeze wiring", function () {
     expect(await wireCommunityRoles(communityId, addresses, config)).to.equal("governance-managed");
 
     const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
-    expect(await registry.communityAdmins(communityId, addresses.timelock)).to.equal(true);
-    expect(await registry.communityAdmins(communityId, deployer)).to.equal(false);
-    expect(await registry.communityAdminCount(communityId)).to.equal(1n);
+    expect(await registry.hasCommunityRole(communityId, 0n, addresses.timelock)).to.equal(true);
+    expect(await registry.hasCommunityRole(communityId, 0n, deployer)).to.equal(false);
 
     const credentials = await ethers.getContractAt("CredentialManager", addresses.credentialManager);
     const course = await credentials.getCourse(await credentials.MEMBER_COURSE());
     expect(course.verifier).to.equal(addresses.timelock);
 
     expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");
-  });
-
-  it("VERIFY fails when the creator is still a registry admin next to the timelock", async function () {
-    const { communityId, addresses, config, deployer } = await deploy({ initialMembershipTokens: FOUNDER_TOKENS });
-    await wireCommunityRoles(communityId, addresses, config);
-    await hre.network.provider.send("hardhat_setBalance", [addresses.timelock, "0xde0b6b3a7640000"]);
-    await hre.network.provider.send("hardhat_impersonateAccount", [addresses.timelock]);
-    const asTimelock = await ethers.getSigner(addresses.timelock);
-    const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry, asTimelock);
-    await (await registry.grantCommunityAdmin(communityId, deployer)).wait();
-    await hre.network.provider.send("hardhat_stopImpersonatingAccount", [addresses.timelock]);
-
-    let error: unknown;
-    try {
-      await verifyCommunityDeployment(communityId, addresses, deployer);
-    } catch (e) {
-      error = e;
-    }
-    expect(String(error)).to.match(/still a CommunityRegistry admin/);
   });
 
   it("wires commerce (SHI-290/SHI-295): routable USDC, housing connected to the store, Marketplace as dispute receiver, no jury, no arbitrator by default", async function () {
@@ -511,13 +491,6 @@ describe("Community deploy freeze wiring", function () {
       await (await catalog.setCommunityActive(false)).wait();
       await expectRefused(handoff, /StoreCatalog not activated/);
       await (await catalog.setCommunityActive(true)).wait();
-
-      // a second registry admin would survive the transfer to the timelock
-      const registry = await ethers.getContractAt("CommunityRegistry", addresses.communityRegistry);
-      const other = (await ethers.getSigners())[6].address;
-      await (await registry.grantCommunityAdmin(communityId, other)).wait();
-      await expectRefused(handoff, /registry admin/i);
-      await (await registry.revokeCommunityAdmin(communityId, other)).wait();
 
       await handoff();
       expect(await verifyCommunityDeployment(communityId, addresses, deployer)).to.equal("governance-managed");

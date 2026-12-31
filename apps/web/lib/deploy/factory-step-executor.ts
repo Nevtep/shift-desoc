@@ -153,7 +153,6 @@ const GAS_FALLBACK_BY_FUNCTION: Record<string, bigint> = {
   initializeCommunity: 350000n,
   setValuableActionSBT: 250000n,
   setIssuanceModule: 250000n,
-  addFounder: 250000n,
   setCommunityTreasury: 250000n,
   setSupportedToken: 250000n,
   setTokenAllowed: 250000n,
@@ -1618,7 +1617,6 @@ async function executeDeployStackWithFactories(
           nextCommunityId,
           accessManager,
           sharedInfra.communityRegistry,
-          governance.timelock,
           sharedInfra.paramController,
           "ipfs://shift/vpt",
           artifacts.creationCodes.verifierPowerToken,
@@ -2740,11 +2738,6 @@ async function executeConfigureAccessPermissions(
       executionDelay: 0
     },
     {
-      role: ROLES.VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE,
-      account: timelock as `0x${string}`,
-      executionDelay: 0
-    },
-    {
       role: ROLES.MEMBERSHIP_TOKEN_MINTER_ROLE,
       account: engagements as `0x${string}`,
       executionDelay: 0
@@ -2834,7 +2827,6 @@ async function executeConfigureAccessPermissions(
         communityId: BigInt(communityId),
         valuableActionRegistry,
         verifierPowerToken,
-        founder,
         valuableActionSBT,
         revenueRouter,
         treasuryAdapter,
@@ -3182,8 +3174,8 @@ async function executeGovernanceManagedFinalization(
     }
   }
 
-  // SHI-245/SHI-286: the Safe and the registry admin move to the timelock while the deployer still holds both. Both
-  // steps read the chain first, so a resume never repeats them.
+  // SHI-245: the Safe moves to the timelock while the deployer still owns it. It reads the chain first, so a resume
+  // never repeats it.
   if (runAddresses.treasurySafe) {
     if (!params.deployContractAsync) throw new Error("Wallet deploy client unavailable. Reconnect wallet and retry.");
     const deployContractAsync = params.deployContractAsync;
@@ -3201,23 +3193,6 @@ async function executeGovernanceManagedFinalization(
       { safe: runAddresses.treasurySafe, helper: requireAddressArg(runAddresses.safeHandoffHelper, "run.safeHandoffHelper"), timelock },
     );
   }
-  const registry = resolveSharedInfra(context.preflight).communityRegistry;
-  const timelockIsRegistryAdmin = (await publicClient.readContract({
-    address: registry,
-    abi: COMMUNITY_REGISTRY_ABI,
-    functionName: "communityAdmins",
-    args: [BigInt(communityId), timelock]
-  })) as boolean;
-  if (!timelockIsRegistryAdmin) {
-    await assertNobodyElseGotPower(params, session, context);
-    await writeAndConfirm(writeContractAsync, publicClient, txHashes, {
-      address: registry,
-      abi: COMMUNITY_REGISTRY_ABI,
-      functionName: "transferCommunityAdmin",
-      args: [BigInt(communityId), timelock]
-    }, connectedAddress, consumeNonce(), context.onTxConfirmed);
-  }
-
   const timelockHasAdmin = ((await publicClient.readContract({
     address: accessManager,
     abi: SHIFT_ACCESS_MANAGER_ABI,

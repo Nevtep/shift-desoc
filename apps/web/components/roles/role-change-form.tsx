@@ -14,7 +14,6 @@ import { getRolesI18n } from "../../lib/i18n-roles";
 import { describeWriteFailure, describeWriteSurface, getWriteSurfaceI18n } from "../../lib/i18n-write-surface";
 import {
   ACCESS_ROLE_IDS,
-  COMMUNITY_ROLE_HASHES,
   accessRoleLabelKey,
   assessRoleChange,
   type RoleChangeContext,
@@ -22,7 +21,6 @@ import {
 
 type Props = {
   communityId: number;
-  source: "access" | "community";
   action: "grant" | "revoke";
   accessManager?: string;
   context: RoleChangeContext;
@@ -33,13 +31,13 @@ type Props = {
 
 /**
  * Role grant/revoke on `useWriteSurface`. Fail-closed validation; direct when the wallet can call (simulated
- * first, no gas override); a stored proposal draft (target `accessManager` / `communityRegistry`) when only the
+ * first, no gas override); a stored proposal draft (target `accessManager`) when only the
  * timelock can; otherwise disabled with the reason.
  */
-export function RoleChangeForm({ communityId, source, action, accessManager, context, onDone, initial }: Props) {
+export function RoleChangeForm({ communityId, action, accessManager, context, onDone, initial }: Props) {
   const t = getRolesI18n();
   const ws = getWriteSurfaceI18n();
-  const [roleKey, setRoleKey] = useState(initial?.roleKey ?? (source === "access" ? "3" : COMMUNITY_ROLE_HASHES.moderator));
+  const [roleKey, setRoleKey] = useState(initial?.roleKey ?? "3");
   const reasonId = useId();
   const surfaceId = useId();
   const [holder, setHolder] = useState(initial?.account ?? "");
@@ -49,33 +47,27 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
   const [fallback, setFallback] = useState<{ target: string; calldata: string; draftSaved: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const functionName =
-    source === "access" ? (action === "grant" ? "grantRole" : "revokeRole") : action === "grant" ? "grantCommunityRole" : "revokeCommunityRole";
+  const functionName = action === "grant" ? "grantRole" : "revokeRole";
   const writer = useWriteSurface({
     communityId,
-    targetId: source === "access" ? "accessManager" : "communityRegistry",
-    target: source === "access" ? accessManager : undefined,
+    targetId: "accessManager",
+    target: accessManager,
     accessManager,
     functionName,
-    // CommunityRegistry authorizes grant/revokeCommunityRole through communityAdmins, not the AccessManager.
-    authority: source === "access" ? "accessManager" : "communityAdmin",
   });
   const { surface } = writer;
-  const abi: Abi = getTargetAbi(source === "access" ? "accessManager" : "communityRegistry");
+  const abi: Abi = getTargetAbi("accessManager");
 
-  const assessment = assessRoleChange({ source, action, roleKey, account: holder }, context);
+  const assessment = assessRoleChange({ action, roleKey, account: holder }, context);
   const reason = !assessment.ok
     ? { unknownRole: t.errUnknownRole, invalidAccount: holder ? t.errInvalidAccount : "", lastAdmin: t.errLastAdmin }[assessment.reason]
     : "";
   const call = (() => {
     if (!assessment.ok) return null;
-    if (source === "access") {
-      const delaySeconds = Math.max(0, Number(delay) || 0);
-      return action === "grant"
-        ? { functionName, args: [BigInt(roleKey), holder, delaySeconds] }
-        : { functionName, args: [BigInt(roleKey), holder] };
-    }
-    return { functionName, args: [BigInt(communityId), holder, roleKey] };
+    const delaySeconds = Math.max(0, Number(delay) || 0);
+    return action === "grant"
+      ? { functionName, args: [BigInt(roleKey), holder, delaySeconds] }
+      : { functionName, args: [BigInt(roleKey), holder] };
   })();
 
   async function submit(event: React.FormEvent) {
@@ -110,16 +102,10 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
   }
 
   const names = t.roleNames as Record<string, string>;
-  const options =
-    source === "access"
-      ? ACCESS_ROLE_IDS.map((id) => ({ value: String(id), label: `${id} · ${names[accessRoleLabelKey(id) ?? ""]}` }))
-      : [
-          { value: COMMUNITY_ROLE_HASHES.moderator, label: names.moderator },
-          { value: COMMUNITY_ROLE_HASHES.curator, label: names.curator },
-        ];
+  const options = ACCESS_ROLE_IDS.map((id) => ({ value: String(id), label: `${id} · ${names[accessRoleLabelKey(id) ?? ""]}` }));
 
   return (
-    <form onSubmit={submit} className="card-tight space-y-3" aria-label={`${action === "grant" ? t.grant : t.revoke} ${source}`}>
+    <form onSubmit={submit} className="card-tight space-y-3" aria-label={action === "grant" ? t.grant : t.revoke}>
       <h3 className="text-base font-semibold">{action === "grant" ? t.grant : t.revoke}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm">
@@ -136,7 +122,7 @@ export function RoleChangeForm({ communityId, source, action, accessManager, con
           <span className="font-medium">{t.accountLabel}</span>
           <Input className="font-mono" value={holder} placeholder="0x…" aria-invalid={reason ? true : undefined} aria-describedby={reason ? reasonId : undefined} onChange={(e) => setHolder(e.target.value.trim())} />
         </label>
-        {source === "access" && action === "grant" ? (
+        {action === "grant" ? (
           <label className="space-y-1 text-sm">
             <span className="font-medium">{t.delayLabel}</span>
             <Input value={delay} inputMode="numeric" onChange={(e) => setDelay(e.target.value)} />

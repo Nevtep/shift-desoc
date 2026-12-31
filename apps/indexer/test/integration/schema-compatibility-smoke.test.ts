@@ -37,7 +37,6 @@ test("schema-compatibility-smoke: exposes the tables of the merged contract area
     "marketplaceCurrencies",
     "marketplaceConfig",
     // A3
-    "communityAdmins",
     "modulePauseState",
     "engagementVerificationEvents",
     // SHI-348
@@ -56,7 +55,7 @@ test("schema-compatibility-smoke: exposes the tables of the merged contract area
   // Limits are optional: a spend row may carry no window cap.
   expect(schema).toMatch(/type treasurySpends \{[^}]*windowCap: BigInt\n/);
   // Removed tables stay removed.
-  for (const removed of ["treasuryTxBuilds", "investorEntries", "capitalPlans", "capitalCommitments", "capitalMilestones"]) {
+  for (const removed of ["communityAdmins", "treasuryTxBuilds", "investorEntries", "capitalPlans", "capitalCommitments", "capitalMilestones"]) {
     expect(schema).not.toContain(`type ${removed} {`);
   }
 });

@@ -57,7 +57,7 @@ describe("readAccessWiringProblems (SHI-348)", () => {
       expect(await problems(of(broken), all)).toEqual([broken.message]);
     });
 
-    it("covers the 23 grants of the deploy", () => expect(PAIRS).toHaveLength(23));
+    it("covers the 22 grants of the deploy", () => expect(PAIRS).toHaveLength(22));
   });
 
   it("tells a contract that answers with an error apart from a node that does not answer", async () => {

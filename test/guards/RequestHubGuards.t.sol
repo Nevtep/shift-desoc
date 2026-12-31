@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {ShiftAccessManager} from "contracts/core/ShiftAccessManager.sol";
 import {Test} from "forge-std/Test.sol";
 import {RequestHub} from "contracts/modules/RequestHub.sol";
 import {CommunityRegistry} from "contracts/modules/CommunityRegistry.sol";
@@ -15,7 +16,7 @@ contract RequestHubGuardsTest is Test {
         ParamController params = new ParamController(address(this));
         CommunityRegistry registry = new CommunityRegistry(address(params));
         params.setCommunityRegistry(address(registry));
-        communityId = registry.registerCommunity("c", "d", "ipfs://x", 0);
+        communityId = registry.registerCommunity("c", "d", "ipfs://x", 0, address(new ShiftAccessManager(address(this))));
         hub = new RequestHub(address(registry), communityId);
         registry.setModuleAddress(communityId, keccak256("requestHub"), address(hub));
     }

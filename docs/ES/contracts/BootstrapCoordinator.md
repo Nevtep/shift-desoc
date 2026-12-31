@@ -34,7 +34,6 @@ struct RuntimeBootstrapConfig {
   uint256 communityId;
   address valuableActionRegistry;
   address verifierPowerToken;
-  address founder;
   address valuableActionSBT;
   address revenueRouter;
   address treasuryAdapter;
@@ -77,7 +76,7 @@ Flujo:
 
 1. Valida que el AccessManager sea distinto de cero.
 2. Lee `ADMIN_ROLE` del AccessManager de destino.
-3. Verifica que quien llama tenga `ADMIN_ROLE` en ese momento.
+3. Verifica que quien llama tenga `ADMIN_ROLE` en ese momento y sin retraso de ejecución (el coordinador lo saltearía).
 4. Verifica que el contrato coordinador tenga `ADMIN_ROLE` en ese momento.
 5. Aplica todas las asignaciones de selectores con `setTargetFunctionRole`.
 6. Aplica las concesiones solo cuando `hasRole` devuelve false.
@@ -90,7 +89,7 @@ Realiza un bootstrap completo en una sola llamada al coordinador:
 
 1. Aplica todas las asignaciones de roles por selector y concesiones de roles.
 2. Inicializa los metadatos de la comunidad en el token de poder de verificador (si no están inicializados).
-3. Vincula las referencias de runtime de ValuableActionRegistry (`valuableActionSBT`, lista de fundadores).
+3. Vincula las referencias de runtime de ValuableActionRegistry (`valuableActionSBT`).
 4. Define la tesorería de RevenueRouter y los tokens soportados.
 5. Define la lista de tokens permitidos de TreasuryAdapter y los bps de tope. El `treasuryVault` es la dirección del Safe de tesorería de la comunidad.
 6. Activa la comunidad en StoreCatalog, para que sus ofertas se puedan vender.
@@ -120,6 +119,7 @@ En cada llamada restringida el coordinador toma prestado de forma temporal el ro
 
 ## Notas de Seguridad
 
+- Quien llama elige el AccessManager, por lo que cada módulo en el que escribe el coordinador debe responder esa misma dirección en `authority()`; de lo contrario la llamada revierte con `InvalidInput("Module of another AccessManager")`. Sin esta comprobación, un extraño con un AccessManager falso podría escribir en los módulos de cualquier comunidad donde el coordinador siga siendo admin (SHI-441).
 - El contrato no introduce un nuevo dominio de autoridad: solo se ejecuta cuando quien llama ya es admin del AccessManager.
 - El coordinador también debe tener admin del AccessManager para ejecutar escrituras; es una decisión explícita de despliegue/conexión.
 - Si se revoca la membresía de admin del coordinador, el procesamiento por lotes queda deshabilitado de forma natural.

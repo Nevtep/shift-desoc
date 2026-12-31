@@ -15,7 +15,6 @@
     "HOUSING_MARKETPLACE_CALLER_ROLE": 14,
     "VERIFIER_MANAGER_CALLER_ROLE": 15,
     "CREDENTIAL_MANAGER_APPROVER_ROLE": 16,
-    "VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE": 17,
     "TREASURY_GUARDIAN_ROLE": 18,
     "STORE_CHECKOUT_CALLER_ROLE": 19,
     "COMMERCE_DISPUTES_RESOLVER_ROLE": 20,
@@ -43,7 +42,6 @@
     { "role": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE", "holder": "positionManager", "who": "PositionManager" },
     { "role": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE", "holder": "investmentCohortManager", "who": "InvestmentCohortManager" },
     { "role": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE", "holder": "credentialManager", "who": "CredentialManager" },
-    { "role": "VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE", "holder": "timelock", "who": "Timelock" },
     { "role": "COMMERCE_DISPUTES_HOLDER_ROLE", "holder": "commerceDisputes", "who": "CommerceDisputes" },
     { "role": "COMMERCE_DISPUTES_RESOLVER_ROLE", "holder": "commerceDisputes", "who": "CommerceDisputes" },
     { "role": "STORE_CHECKOUT_CALLER_ROLE", "holder": "marketplace", "who": "Marketplace" },
@@ -62,20 +60,11 @@
         "setIssuanceModule(address,bool)",
         "setCommunityNarrowing(bool)",
         "setCommunityIssuanceModule(address,bool)",
-        "addFounder(address)",
         "proposeValuableActionByAuthority((uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string),bytes32)",
         "rejectPendingValuableAction(uint256)",
         "activateFromGovernance(uint256,bytes32)",
         "update(uint256,(uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string))",
         "deactivate(uint256)"
-      ]
-    },
-    {
-      "target": "valuableActionRegistry",
-      "contract": "ValuableActionRegistry",
-      "role": "VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE",
-      "signatures": [
-        "setModerator(address,bool)"
       ]
     },
     {

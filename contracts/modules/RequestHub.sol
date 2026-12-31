@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Errors} from "../libs/Errors.sol";
+import {Roles} from "../libs/Roles.sol";
 import {CommunityRegistry} from "./CommunityRegistry.sol";
 
 /// @title RequestHub
@@ -368,11 +369,11 @@ contract RequestHub {
         }
     }
     
-    /// @notice Require community moderator privileges
+    /// @notice Require the moderator role or ADMIN_ROLE in the AccessManager of the community
     /// @param user User to check
     function _requireModerator(address user) internal view {
-        if (!communityRegistry.hasRole(communityId, user, communityRegistry.MODERATOR_ROLE()) &&
-            !communityRegistry.communityAdmins(communityId, user)) {
+        if (!communityRegistry.hasCommunityRole(communityId, Roles.COMMUNITY_MODERATOR_ROLE, user) &&
+            !communityRegistry.hasCommunityRole(communityId, Roles.ADMIN_ROLE, user)) {
             revert Errors.NotAuthorized(user);
         }
     }

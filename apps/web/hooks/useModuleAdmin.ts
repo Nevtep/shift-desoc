@@ -40,7 +40,6 @@ function toPanelStatus(surface: WriteSurface): ValuableActionDirectAuthorityStat
       return "delayed";
     case "needs_role":
     case "needs_function_role":
-    case "timelock_without_governor":
       return "unauthorized";
     default:
       return "unavailable";
@@ -102,7 +101,6 @@ export function useModuleAdmin<F extends string>(communityId: number, config: Mo
           walletCanCall,
           executorCanCall,
           governorPresent: Boolean(governor && timelock),
-          registryTimelockGate: "none",
           roleId: roleId ?? undefined,
         });
         return [fn, surface] as const;

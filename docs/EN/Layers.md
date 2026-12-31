@@ -68,7 +68,7 @@ Central registry managing community lifecycle, metadata, and module wiring.
 - `registerCommunity(...)` / `bootstrapCommunity(...)` → communityId
 - `updateCommunityMetadataURI(communityId, newMetadataURI)`
 - `setModuleAddress(communityId, moduleKey, address)` / `setModuleAddresses(communityId, ModuleAddresses)` — Configure module wiring (the registry has no generic `execute` and no `setModules`)
-- `grantCommunityRole(communityId, user, role)` / `revokeCommunityRole(...)` — Assign community roles
+- `hasCommunityRole(communityId, roleId, account)` → whether the account holds the role in the AccessManager of the community
 - `getCommunityModules(communityId)` → the full per-community module inventory
 
 **State**:

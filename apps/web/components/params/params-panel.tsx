@@ -24,7 +24,6 @@ function useGroupSurfaces(communityId: number, paramController: string | undefin
       target: paramController,
       abi: PARAM_CONTROLLER_ABI,
       functionName: group.setter,
-      timelockGated: true,
     })
   );
 }
@@ -95,7 +94,6 @@ export function ParamsPanel({ communityId }: { communityId: number }) {
                   targetId="paramController"
                   target={paramController}
                   accessManager={modules?.accessManager}
-                  timelockGated
                   abi={PARAM_CONTROLLER_ABI}
                   functionName={group.setter}
                   fields={group.fields.map((field) => ({

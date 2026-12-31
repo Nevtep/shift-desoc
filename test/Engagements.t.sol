@@ -52,26 +52,17 @@ contract CommunityRegistryMock {
     }
 
     mapping(uint256 => ModuleAddresses) internal modulesByCommunity;
-    mapping(uint256 => mapping(address => bool)) internal admins;
 
     function setModuleAddresses(uint256 communityId, ModuleAddresses calldata modules) external {
         modulesByCommunity[communityId] = modules;
-    }
-
-    function setCommunityAdmin(uint256 communityId, address admin, bool isAdmin) external {
-        admins[communityId][admin] = isAdmin;
     }
 
     function getCommunityModules(uint256 communityId) external view returns (ModuleAddresses memory) {
         return modulesByCommunity[communityId];
     }
 
-    function getTimelock(uint256 communityId) external view returns (address) {
-        return modulesByCommunity[communityId].timelock;
-    }
-
-    function communityAdmins(uint256 communityId, address account) external view returns (bool) {
-        return admins[communityId][account];
+    function hasCommunityRole(uint256 communityId, uint64 role, address account) external view returns (bool held) {
+        (held,) = AccessManager(modulesByCommunity[communityId].accessManager).hasRole(role, account);
     }
 }
 
@@ -196,7 +187,6 @@ contract EngagementsTest is JuryDraws {
         actionRegistry = new ValuableActionRegistry(
             address(accessManager),
             address(communityRegistry),
-            governance,
             COMMUNITY_ID
         );
         membershipToken = new MembershipTokenERC20Votes("Test Community Token", "TCT", COMMUNITY_ID, address(accessManager), address(paramController));
@@ -207,14 +197,12 @@ contract EngagementsTest is JuryDraws {
 
         // Allow governance (AccessManager admin) to call registry admin functions
         vm.startPrank(governance);
-        bytes4[] memory registryAdminSelectors = new bytes4[](7);
+        bytes4[] memory registryAdminSelectors = new bytes4[](5);
         registryAdminSelectors[0] = actionRegistry.setValuableActionSBT.selector;
         registryAdminSelectors[1] = actionRegistry.setIssuanceModule.selector;
         registryAdminSelectors[2] = actionRegistry.setCommunityNarrowing.selector;
         registryAdminSelectors[3] = actionRegistry.setCommunityIssuanceModule.selector;
-        registryAdminSelectors[4] = actionRegistry.setModerator.selector;
-        registryAdminSelectors[5] = actionRegistry.addFounder.selector;
-        registryAdminSelectors[6] = actionRegistry.setIssuancePaused.selector;
+        registryAdminSelectors[4] = actionRegistry.setIssuancePaused.selector;
         accessManager.setTargetFunctionRole(address(actionRegistry), registryAdminSelectors, accessManager.ADMIN_ROLE());
 
         // Allow governance to manage verifier contracts

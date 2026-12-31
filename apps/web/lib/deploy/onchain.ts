@@ -7,7 +7,7 @@ import marketplaceArtifact from "../../abis/Marketplace.json" assert { type: "js
 import revenueRouterArtifact from "../../abis/RevenueRouter.json" assert { type: "json" };
 import credentialManagerArtifact from "../../abis/CredentialManager.json" assert { type: "json" };
 import verifierPowerTokenArtifact from "../../abis/VerifierPowerToken1155.json" assert { type: "json" };
-import { ACCESS_MANAGED_AUTHORITY_ABI, COHORT_REGISTRY_ABI, COMMERCE_DISPUTES_ABI, ENGAGEMENTS_ABI, INVESTMENT_COHORT_MANAGER_ABI, COMMUNITY_REGISTRY_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI, WORK_OFFERS_ABI } from "./compiled-abis";
+import { ACCESS_MANAGED_AUTHORITY_ABI, COHORT_REGISTRY_ABI, COMMERCE_DISPUTES_ABI, ENGAGEMENTS_ABI, INVESTMENT_COHORT_MANAGER_ABI, STORE_CATALOG_ABI, MEMBERSHIP_TOKEN_ABI, SHIFT_TIMELOCK_ABI, TREASURY_ADAPTER_ABI, TREASURY_POLICY_GUARD_ABI, WORK_OFFERS_ABI } from "./compiled-abis";
 import { MEMBERSHIP_INVITES_KEY, WORK_OFFERS_KEY, readExtensionModule } from "../community-extension-modules";
 import { WITHDRAW_TREASURY_SELECTOR, WORK_OFFERS_PUBLISH_SELECTOR } from "./treasury-calls";
 import { describeBindingProblems, readCommunityBindings, withRegistryModules } from "./community-binding";
@@ -469,23 +469,6 @@ export async function readVerificationSnapshot(
     unreadable.push("vaIssuerEngagements");
   }
 
-  // SHI-286: the registry admin set must be exactly the timelock after the governance handoff.
-  let registryAdmin: VerificationSnapshot["registryAdmin"];
-  if (authorityProbe) {
-    try {
-      const timelockAddress = (authorityProbe.timelock ?? deploymentAddresses?.timelock) as `0x${string}`;
-      const [timelockIsAdmin, deployerIsAdmin, adminCount] = await Promise.all([
-        publicClient.readContract({ address: communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "communityAdmins", args: [BigInt(communityId), timelockAddress] }),
-        publicClient.readContract({ address: communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "communityAdmins", args: [BigInt(communityId), authorityProbe.deployer] }),
-        publicClient.readContract({ address: communityRegistry, abi: COMMUNITY_REGISTRY_ABI, functionName: "communityAdminCount", args: [BigInt(communityId)] })
-      ]);
-      registryAdmin = { timelockIsAdmin: Boolean(timelockIsAdmin), deployerIsAdmin: Boolean(deployerIsAdmin), adminCount: Number(adminCount) };
-    } catch {
-      registryAdmin = undefined;
-      unreadable.push("registryAdmin");
-    }
-  }
-
   // SHI-245: the treasury Safe is read live against what the run created (a swapped owner, guard or singleton fails).
   // A Safe-flow run that recorded no Safe/guard is reported as expected-but-absent, which fails (never skipped).
   const treasuryExpected = !expectations?.eoaTreasury;
@@ -834,7 +817,6 @@ export async function readVerificationSnapshot(
     ...(authority ? { authority } : {}),
     ...(membershipTokenSupply !== undefined ? { membershipTokenSupply } : {}),
     ...(membership ? { membership } : {}),
-    ...(registryAdmin ? { registryAdmin } : {}),
     ...(treasurySafe ? { treasury: treasurySafe } : {}),
     treasuryExpected,
     ...(unreadable.length > 0 ? { unreadable } : {}),

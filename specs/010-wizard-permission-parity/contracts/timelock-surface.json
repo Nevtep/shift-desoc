@@ -264,12 +264,10 @@
         "0xc6ffb6cb",
         "0xcd316268",
         "0xe08d5b8a",
-        "0xef4ec047",
         "0xff012a43"
       ],
       "signatures": [
         "activateFromGovernance(uint256,bytes32)",
-        "addFounder(address)",
         "deactivate(uint256)",
         "proposeValuableActionByAuthority((uint32,uint8,bytes32,uint32,uint8,bytes32,uint32,uint32,uint32,uint32,uint32,address,string,string),bytes32)",
         "rejectPendingValuableAction(uint256)",

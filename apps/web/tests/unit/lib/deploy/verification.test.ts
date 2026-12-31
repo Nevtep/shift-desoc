@@ -279,7 +279,7 @@ describe("verification parity", () => {
 
     it("governance_managed passes when timelock holds ADMIN and deployer/coordinator do not", () => {
       const checks = evaluateVerificationSnapshot(
-        { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady }, registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 } },
+        { ...base, authority: { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady } },
         "governance_managed"
       );
       const a = pick(checks);
@@ -303,7 +303,7 @@ describe("verification parity", () => {
     it("SHI-231: governance_managed requires governance power to exist (MembershipToken totalSupply > 0)", () => {
       const authority = { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: governorReady };
       const pickPower = (supply: bigint | undefined) =>
-        evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: supply, registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 } }, "governance_managed");
+        evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: supply }, "governance_managed");
 
       const minted = pickPower(10n ** 20n);
       expect(minted.find((c) => c.key === "FOUNDER_VOTING_POWER")?.passed).toBe(true);
@@ -392,7 +392,7 @@ describe("SHI-236 member checks", () => {
   });
 });
 
-describe("verification of the freeze wiring (Safe treasury, registry admin, Engagements issuer role)", () => {
+describe("verification of the freeze wiring (Safe treasury, Engagements issuer role)", () => {
   const base = {
     communityId: 1,
     modules: { valuableActionRegistryMatches: true },
@@ -452,19 +452,6 @@ describe("verification of the freeze wiring (Safe treasury, registry admin, Enga
     expect(find(ok, "ROLE_VA_ISSUER_ENGAGEMENTS")?.passed).toBe(true);
   });
 
-  it("governance-managed: the registry admin set must be exactly the timelock", () => {
-    const authority = { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: { governorProposer: true, governorExecutor: true, governorCanceller: true, deployerTimelockAdmin: false } };
-    const good = evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: 1n, registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: false, adminCount: 1 } }, "governance_managed");
-    expect(find(good, "REGISTRY_ADMIN_TIMELOCK")?.passed).toBe(true);
-    const bad = evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: 1n, registryAdmin: { timelockIsAdmin: true, deployerIsAdmin: true, adminCount: 2 } }, "governance_managed");
-    expect(find(bad, "REGISTRY_ADMIN_TIMELOCK")).toMatchObject({ passed: false });
-  });
-
-  it("admin-managed: the registry admin check is not applied", () => {
-    const checks = evaluateVerificationSnapshot({ ...base, registryAdmin: { timelockIsAdmin: false, deployerIsAdmin: true, adminCount: 1 } }, "admin_managed");
-    expect(find(checks, "REGISTRY_ADMIN_TIMELOCK")).toBeUndefined();
-  });
-
   describe("fail closed (a check that could not run is a failing check)", () => {
     it("a Safe-flow run whose snapshot has no treasury facts fails every treasury check", () => {
       const checks = evaluateVerificationSnapshot({ ...base, treasuryExpected: true });
@@ -485,12 +472,6 @@ describe("verification of the freeze wiring (Safe treasury, registry admin, Enga
     it("an EOA-treasury run (treasuryExpected false) is not asked for Safe facts", () => {
       const checks = evaluateVerificationSnapshot({ ...base, treasuryExpected: false });
       expect(find(checks, "TREASURY_SAFE_CONFIG")).toBeUndefined();
-    });
-
-    it("governance-managed fails when the registry admin set could not be read", () => {
-      const authority = { deployer: false, timelock: true, bootstrapCoordinator: false, timelockRoles: { governorProposer: true, governorExecutor: true, governorCanceller: true, deployerTimelockAdmin: false } };
-      const checks = evaluateVerificationSnapshot({ ...base, authority, membershipTokenSupply: 1n }, "governance_managed");
-      expect(find(checks, "REGISTRY_ADMIN_TIMELOCK")).toMatchObject({ passed: false, failureReason: expect.stringContaining("could not be read") });
     });
 
     it("fails the Engagements issuer check when the role read errored", () => {

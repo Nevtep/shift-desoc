@@ -12,6 +12,12 @@ import {StoreFixture} from "test/utils/StoreFixture.sol";
 
 /// @dev Stands in for the other modules the runtime bootstrap touches: everything already configured
 contract RuntimeStub {
+    address public immutable authority;
+
+    constructor(address manager) {
+        authority = manager;
+    }
+
     fallback() external {
         assembly {
             mstore(0, 1)
@@ -38,13 +44,12 @@ contract StoreCatalogTest is StoreFixture {
         BootstrapCoordinator coordinator = new BootstrapCoordinator();
         am.grantRole(am.ADMIN_ROLE(), address(coordinator), 0);
         StoreCatalog fresh = new StoreCatalog(address(am), COMMUNITY_ID, address(permissions));
-        address stub = address(new RuntimeStub());
+        address stub = address(new RuntimeStub(address(am)));
 
         BootstrapCoordinator.RuntimeBootstrapConfig memory cfg;
         cfg.communityId = COMMUNITY_ID;
         cfg.valuableActionRegistry = stub;
         cfg.verifierPowerToken = stub;
-        cfg.founder = address(this);
         cfg.valuableActionSBT = address(sbt);
         cfg.revenueRouter = stub;
         cfg.treasuryAdapter = stub;

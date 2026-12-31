@@ -14,7 +14,7 @@ contract ParamControllerTest is Test {
     function setUp() public {
         params = new ParamController(address(this));
         MockCommunityRegistry registry = new MockCommunityRegistry();
-        registry.setTimelock(1, address(this));
+        registry.setAdmin(1, address(this), true);
         params.setCommunityRegistry(address(registry));
     }
 

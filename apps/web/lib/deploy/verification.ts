@@ -15,7 +15,6 @@ const CHECK_LABELS: Record<VerificationCheckKey, string> = {
   TREASURY_GUARD_HELPER_PINNED: "Treasury guard pins the audited handoff helper",
   TREASURY_GUARDIANS: "Treasury guardians hold the guardian role",
   TREASURY_ADAPTER_GUARD: "TreasuryAdapter points at the installed guard",
-  REGISTRY_ADMIN_TIMELOCK: "CommunityRegistry admin is exactly the timelock",
   ROLE_VA_ISSUER_ENGAGEMENTS: "Engagements has VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   MODULE_WIRING_VALUABLE_ACTION_REGISTRY: "CommunityRegistry valuableActionRegistry module wiring",
   VPT_COMMUNITY_INITIALIZED: "VerifierPowerToken community initialized",
@@ -574,30 +573,6 @@ export function evaluateVerificationSnapshot(
             : "No treasury Safe was recorded for this run (a Safe is required unless the EOA treasury was explicitly chosen)"
         }))
       : [];
-  const registryAdmin = snapshot.registryAdmin;
-  const registryChecks: VerificationCheckResult[] =
-    authorityMode !== "governance_managed"
-      ? []
-      : registryAdmin
-        ? [
-            {
-              key: "REGISTRY_ADMIN_TIMELOCK",
-              label: CHECK_LABELS.REGISTRY_ADMIN_TIMELOCK,
-              passed: registryAdmin.timelockIsAdmin && !registryAdmin.deployerIsAdmin && registryAdmin.adminCount === 1,
-              failureReason:
-                registryAdmin.timelockIsAdmin && !registryAdmin.deployerIsAdmin && registryAdmin.adminCount === 1
-                  ? undefined
-                  : "CommunityRegistry admins must be exactly the timelock (the deployer is still an admin, or the admin count is not 1)"
-            }
-          ]
-        : [
-            {
-              key: "REGISTRY_ADMIN_TIMELOCK",
-              label: CHECK_LABELS.REGISTRY_ADMIN_TIMELOCK,
-              passed: false,
-              failureReason: "The CommunityRegistry admin set could not be read, so the handoff is not verified"
-            }
-          ];
   // Required in admin-managed: a snapshot without the fact fails, it never skips the check.
   const approver = snapshot.adminApprover;
   const approverChecks: VerificationCheckResult[] =
@@ -627,7 +602,7 @@ export function evaluateVerificationSnapshot(
             failureReason: `The network node did not answer ${unanswered} reads, so other checks may fail without a wrong setting. Try again in a minute`
           }
         ];
-  const all = [...readChecks, ...checks, ...commerceChecks, ...juryChecks, ...accessChecks, ...approverChecks, ...roleExtras, ...treasuryChecks, ...registryChecks];
+  const all = [...readChecks, ...checks, ...commerceChecks, ...juryChecks, ...accessChecks, ...approverChecks, ...roleExtras, ...treasuryChecks];
   return authorityMode ? [...all, ...evaluateAuthorityChecks(snapshot, authorityMode, options.beforeHandoff ?? false)] : all;
 }
 

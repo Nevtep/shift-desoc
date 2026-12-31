@@ -93,7 +93,6 @@ export function SettingsPanel({ communityId }: { communityId: number }) {
             key={uri}
             {...common}
             functionName="updateCommunityMetadataURI"
-            timelockGated
             fields={[{ name: "uri", label: t.uriLabel, kind: "text", defaultValue: uri }]}
             buildArgs={(v) => [BigInt(communityId), v.uri]}
             summary={(v) => `${t.summaryMetadata}: ${String(v.uri)}`}
@@ -111,7 +110,6 @@ export function SettingsPanel({ communityId }: { communityId: number }) {
         <ModuleCallForm
           {...common}
           functionName="updateParentCommunity"
-          timelockGated
           fields={[{ name: "parent", label: t.parentLabel, kind: "text", defaultValue: record ? String(record.parentCommunityId) : "0" }]}
           buildArgs={(v) => {
             const parsed = validateParentId(String(v.parent), communityId);

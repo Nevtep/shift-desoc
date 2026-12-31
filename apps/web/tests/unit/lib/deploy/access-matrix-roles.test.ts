@@ -8,7 +8,6 @@ import { ACCESS_MATRIX, accessMatrixRows, accessRoleId } from "../../../../lib/d
  * on a row, a row moved to ADMIN, or a new role-gated selector without a reviewed entry here fails this test.
  */
 const EXPECTED_NON_ADMIN_ROLES: Record<string, string> = {
-  "valuableActionRegistry.setModerator(address,bool)": "VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE",
   "valuableActionRegistry.issueEngagement(address,uint8,bytes32,bytes)": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   "valuableActionRegistry.issuePosition(address,bytes32,uint32,bytes)": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
   "valuableActionRegistry.issueInvestment(address,uint256,uint128,bytes)": "VALUABLE_ACTION_REGISTRY_ISSUER_ROLE",
@@ -63,7 +62,6 @@ const EXPECTED_NON_ADMIN_ROLES: Record<string, string> = {
 /** The role ids are part of the on-chain contract with the deployed AccessManagers (Roles.sol). */
 const EXPECTED_ROLE_IDS: Record<string, number> = {
   VALUABLE_ACTION_REGISTRY_ISSUER_ROLE: 3,
-  VALUABLE_ACTION_REGISTRY_MODERATOR_ROLE: 17,
   TREASURY_GUARDIAN_ROLE: 18,
   COMMERCE_DISPUTES_HOLDER_ROLE: 13,
   STORE_CHECKOUT_CALLER_ROLE: 19,

@@ -3,7 +3,7 @@
  *
  * Features:
  * - Create communities (registry + module wiring)
- * - Grant community roles (moderator/curator)
+ * - Grant the moderator role of a community (on its AccessManager)
  * - Set parameters via ParamController (explicit inputs only)
  * - Manage TimelockController roles (proposer/executor/canceller/admin)
  *
@@ -20,6 +20,7 @@ import fs from "fs";
 import path from "path";
 import hre from "hardhat";
 import { assertStrictStagingMode } from "./hardhat/community-deploy-lib";
+import { Roles } from "./roles";
 
 const { ethers } = hre;
 dotenv.config();
@@ -38,7 +39,6 @@ interface AddressBook {
   valuableActionRegistry: string;
   engagements: string;
   valuableActionSBT: string;
-  communityToken: string;
   revenueRouter?: string;
   cohortRegistry?: string;
   investmentCohortManager?: string;
@@ -50,6 +50,9 @@ interface AddressBook {
   commerceDisputes?: string;
   housingManager?: string;
   marketplace?: string;
+  storeCatalog?: string;
+  sbtPermissions?: string;
+  positionSanctions?: string;
   projectFactory?: string;
 }
 
@@ -82,7 +85,6 @@ function loadDeploymentAddresses(network: string): AddressBook {
       valuableActionRegistry: process.env.VALUABLE_ACTION_REGISTRY_ADDRESS || "",
       engagements: process.env.ENGAGEMENTS_ADDRESS || "",
       valuableActionSBT: process.env.VALUABLE_ACTION_SBT_ADDRESS || "",
-      communityToken: process.env.COMMUNITY_TOKEN_ADDRESS || "",
       revenueRouter: process.env.REVENUE_ROUTER_ADDRESS || "",
       cohortRegistry: process.env.COHORT_REGISTRY_ADDRESS || "",
       investmentCohortManager: process.env.INVESTMENT_COHORT_MANAGER_ADDRESS || "",
@@ -94,6 +96,9 @@ function loadDeploymentAddresses(network: string): AddressBook {
       commerceDisputes: process.env.COMMERCE_DISPUTES_ADDRESS || "",
       housingManager: process.env.HOUSING_MANAGER_ADDRESS || "",
       marketplace: process.env.MARKETPLACE_ADDRESS || "",
+      storeCatalog: process.env.STORE_CATALOG_ADDRESS || "",
+      sbtPermissions: process.env.SBT_PERMISSIONS_ADDRESS || "",
+      positionSanctions: process.env.POSITION_SANCTIONS_ADDRESS || "",
       projectFactory: process.env.PROJECT_FACTORY_ADDRESS || "",
     };
   }
@@ -134,7 +139,6 @@ class CommunityAdmin {
     requireAddress(this.addresses.valuableActionRegistry, "valuableActionRegistry");
     requireAddress(this.addresses.engagements, "engagements");
     requireAddress(this.addresses.valuableActionSBT, "valuableActionSBT");
-    requireAddress(this.addresses.communityToken, "communityToken");
     requireAddress(this.addresses.treasuryAdapter, "treasuryAdapter");
     requireAddress(this.addresses.requestHub, "requestHub");
     requireAddress(this.addresses.draftsManager, "draftsManager");
@@ -163,12 +167,14 @@ class CommunityAdmin {
     metadataURI: string,
     parentId: number,
   ): Promise<number> {
+    requireAddress(this.addresses.accessManager ?? "", "accessManager");
     console.log(`\n🏠 Creating community '${name}' on ${this.network}`);
     const tx = await this.contracts.registry.registerCommunity(
       name,
       description,
       metadataURI,
       parentId,
+      this.addresses.accessManager,
     );
     const receipt = await tx.wait();
 
@@ -212,10 +218,12 @@ class CommunityAdmin {
       revenueRouter: this.addresses.revenueRouter || ethers.ZeroAddress,
       treasuryVault: ethers.ZeroAddress,
       treasuryAdapter: this.addresses.treasuryAdapter,
-      communityToken: this.addresses.communityToken,
       paramController: this.addresses.paramController,
       commerceDisputes: this.addresses.commerceDisputes || ethers.ZeroAddress,
       marketplace: this.addresses.marketplace || ethers.ZeroAddress,
+      storeCatalog: this.addresses.storeCatalog || ethers.ZeroAddress,
+      sbtPermissions: this.addresses.sbtPermissions || ethers.ZeroAddress,
+      positionSanctions: this.addresses.positionSanctions || ethers.ZeroAddress,
       housingManager: this.addresses.housingManager || ethers.ZeroAddress,
       projectFactory: this.addresses.projectFactory || ethers.ZeroAddress,
     };
@@ -228,7 +236,7 @@ class CommunityAdmin {
     await modTx.wait();
     console.log("✅ Module addresses set");
 
-    console.log("👑 Founder/admin:", this.deployer.address);
+    console.log("👑 Registered by an admin of its AccessManager:", this.deployer.address);
     return communityId;
   }
 
@@ -237,22 +245,13 @@ class CommunityAdmin {
     roleName: string,
     user: string,
   ): Promise<void> {
-    const role = await this.resolveCommunityRole(roleName);
+    if (roleName.toLowerCase() !== "moderator") throw new Error(`Unsupported role '${roleName}'. Use moderator.`);
     console.log(`\n🎟️ Granting ${roleName} to ${user} in community ${communityId}`);
-    const tx = await this.contracts.registry.grantCommunityRole(
-      communityId,
-      user,
-      role,
-    );
+    const { accessManager } = await this.contracts.registry.getCommunityModules(communityId);
+    const manager = await ethers.getContractAt("ShiftAccessManager", accessManager);
+    const tx = await manager.grantRole(Roles.COMMUNITY_MODERATOR_ROLE, user, 0);
     await tx.wait();
     console.log("✅ Role granted");
-  }
-
-  private async resolveCommunityRole(roleName: string): Promise<string> {
-    const lowered = roleName.toLowerCase();
-    if (lowered === "moderator") return await this.contracts.registry.MODERATOR_ROLE();
-    if (lowered === "curator") return await this.contracts.registry.CURATOR_ROLE();
-    throw new Error(`Unsupported role '${roleName}'. Use moderator|curator.`);
   }
 
   async setGovernanceParams(
@@ -368,7 +367,7 @@ async function main() {
         const role = process.env.COMMUNITY_ROLE || process.argv[4];
         const user = process.env.COMMUNITY_USER || process.argv[5];
         if (!communityId || !role || !user) {
-          console.log("Usage: grant-role <communityId> <moderator|curator> <address>");
+          console.log("Usage: grant-role <communityId> <moderator> <address>");
           return;
         }
         await admin.grantCommunityRole(communityId, role, user);
@@ -469,7 +468,7 @@ function printHelp() {
   console.log("Shift DeSoc Community Admin CLI");
   console.log("Commands:");
   console.log("  create <name> <description> <metadataURI> [parentId]");
-  console.log("  grant-role <communityId> <moderator|curator> <address>");
+  console.log("  grant-role <communityId> <moderator> <address>");
   console.log("  set-params governance <communityId> <debateWindow> <voteWindow> <executionDelay>");
   console.log("  set-params revenue <communityId> <investorShareCapBps> <workShareBps>");
   console.log("  set-params verifier <communityId> <panelSize> <minApprovals> <maxPanels> <useWeighting> <maxWeight> <cooldown>");

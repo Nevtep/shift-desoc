@@ -13,12 +13,11 @@ const meta = (event: any) => ({
 });
 
 const applyRole = async (context: any, event: any, build: RoleEvent) => {
-  const id = buildRoleId(build.communityId, build.source, build.roleKey, build.account);
+  const id = buildRoleId(build.communityId, build.roleKey, build.account);
   const row = await findRow(context.db, communityRoles, id);
   const current: RoleState | null = row
     ? {
         communityId: row.communityId,
-        source: row.source,
         roleKey: row.roleKey,
         account: row.account,
         active: row.active,
@@ -37,7 +36,7 @@ const applyRole = async (context: any, event: any, build: RoleEvent) => {
   };
   await context.db
     .insert(communityRoles)
-    .values({ id, communityId: state.communityId, source: state.source, roleKey: state.roleKey, account: state.account, ...values })
+    .values({ id, communityId: state.communityId, roleKey: state.roleKey, account: state.account, ...values })
     .onConflictDoUpdate(values);
 };
 
@@ -47,7 +46,6 @@ ponder.on("ShiftAccessManager:RoleGranted", async ({ event, context }) => {
   await applyRole(context, event, {
     kind: "granted",
     communityId: resolved.communityId,
-    source: "access",
     roleKey: String(event.args.roleId),
     account: String(event.args.account),
     delay: Number(event.args.delay),
@@ -61,32 +59,8 @@ ponder.on("ShiftAccessManager:RoleRevoked", async ({ event, context }) => {
   await applyRole(context, event, {
     kind: "revoked",
     communityId: resolved.communityId,
-    source: "access",
     roleKey: String(event.args.roleId),
     account: String(event.args.account),
-    ...meta(event),
-  });
-});
-
-ponder.on("CommunityRegistry:CommunityRoleGranted", async ({ event, context }) => {
-  await applyRole(context, event, {
-    kind: "granted",
-    communityId: Number(event.args.communityId),
-    source: "community",
-    roleKey: String(event.args.role).toLowerCase(),
-    account: String(event.args.user),
-    delay: 0,
-    ...meta(event),
-  });
-});
-
-ponder.on("CommunityRegistry:CommunityRoleRevoked", async ({ event, context }) => {
-  await applyRole(context, event, {
-    kind: "revoked",
-    communityId: Number(event.args.communityId),
-    source: "community",
-    roleKey: String(event.args.role).toLowerCase(),
-    account: String(event.args.user),
     ...meta(event),
   });
 });

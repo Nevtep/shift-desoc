@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {ShiftAccessManager} from "contracts/core/ShiftAccessManager.sol";
 import {Test} from "forge-std/Test.sol";
 import {ITransactionGuard} from "@safe-global/safe-smart-account/contracts/base/GuardManager.sol";
 import {IModuleGuard} from "@safe-global/safe-smart-account/contracts/base/ModuleManager.sol";
@@ -71,7 +72,7 @@ contract SafeDeploymentsTest is Test {
     function testRegistryExposesTimelockWithoutNewField() public {
         ParamController pc = new ParamController(address(this));
         CommunityRegistry registry = new CommunityRegistry(address(pc));
-        uint256 id = registry.registerCommunity("c", "d", "ipfs://x", 0);
+        uint256 id = registry.registerCommunity("c", "d", "ipfs://x", 0, address(new ShiftAccessManager(address(this))));
         vm.etch(address(0xBEEF), hex"00");
         registry.setModuleAddress(id, keccak256("timelock"), address(0xBEEF));
         assertEq(registry.getCommunityModules(id).timelock, address(0xBEEF));

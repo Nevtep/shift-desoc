@@ -33,9 +33,7 @@ function client(o: { guard?: () => unknown; helper?: () => unknown; owners?: `0x
         case "totalSupply": case "balanceOf": return 1n;
         case "delegates": return WALLET;
         case "getCourse": return { exists: false, verifier: A(0) };
-        case "communityAdmins": return false;
         case "extensionModules": if (!o.workOffers) throw new Error("rpc down"); return o.workOffers;
-        case "communityAdminCount": return 1n;
         default: return "0xrole";
       }
     }),
