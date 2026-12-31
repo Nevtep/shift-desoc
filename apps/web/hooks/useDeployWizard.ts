@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeployContract, useWriteContract } from "./useWriteContract";
+import { useWriteContract } from "./useWriteContract";
 import { accountNotInUse } from "../lib/i18n-write-surface";
 import { getDefaultChainId } from "../lib/chains/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -94,7 +94,6 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
   const designMode = options.designMode ?? false;
   const { status, address, chainId: walletChainId } = useAccount();
   const { writeContractAsync } = useWriteContract();
-  const { deployContractAsync } = useDeployContract();
   const chainId = useChainId();
   // Network the wallet is really on. `useChainId()` is the app config chain and never reflects the wallet:
   // Rabby connects on Ethereum by default, so deploying with it needs the wallet chain, not the config chain.
@@ -364,7 +363,6 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
           : createFactoryDeployStepExecutor({
               publicClient,
               writeContractAsync: (args) => writeContractAsync({ ...args, account } as any),
-              deployContractAsync: (args) => deployContractAsync({ ...args, account } as any),
               connectedAddress: account
             }));
       log("Executor selected", {
@@ -392,6 +390,11 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
           config,
           chainId,
           preflight: assessment,
+          onTxSent: (txHash) => {
+            active = { ...active, preparationTx: txHash, updatedAt: new Date().toISOString() };
+            setSession(active);
+            saveSession(active);
+          },
           onTxConfirmed: (txHash) => {
             log("Recording tx hash", { step: runningStep, txHash });
             active = {
@@ -530,7 +533,7 @@ export function useDeployWizard(options: UseDeployWizardOptions = {}) {
       runInFlightRef.current = false;
       setIsRunning(false);
     }
-  }, [address, chainId, createSession, options, publicClient, runPreflight, runVerification, deployContractAsync, writeContractAsync]);
+  }, [address, chainId, createSession, options, publicClient, runPreflight, runVerification, writeContractAsync]);
 
   const resumeCandidate = useMemo(() => {
     if (!address) return null;

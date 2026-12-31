@@ -1,6 +1,7 @@
-import { HttpRequestError, RpcRequestError } from "viem";
+import { HttpRequestError, RpcRequestError, encodeAbiParameters, encodeEventTopics, type Abi, getContractAddress } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { BOOTSTRAP_COORDINATOR_ABI } from "../../../../lib/deploy/compiled-abis";
 import { readRoleGrants, roleHistoryProgress } from "../../../../lib/deploy/role-history";
 import { steadyClient, unansweredReads } from "../../../../lib/deploy/steady-client";
 
@@ -96,6 +97,52 @@ describe("readRoleGrants (SHI-348)", () => {
     expect(result.gap).toBeUndefined();
     expect([result.accounts(0n), result.accounts(PROPOSER)]).toEqual([[DEPLOYER], [STRANGER]]);
     expect(client.getContractEvents).toHaveBeenCalledTimes(1);
+  });
+
+  describe("an AccessManager that the BootstrapCoordinator created (SHI-443)", () => {
+    // The mock gives the first ADMIN_ROLE to DEPLOYER: here it is the coordinator, which created the AccessManager third
+    const CREATED = getContractAddress({ from: DEPLOYER, nonce: 3n });
+    const readCreated = (client: object, accessManager: string, nonce = 5) =>
+      read({ ...client, getTransactionCount: vi.fn(async () => nonce) }, { accessManager });
+    const receipt = (emitter: string, accessManager: string) => async () => {
+      const event = (BOOTSTRAP_COORDINATOR_ABI as Abi).find((item) => item.type === "event" && item.name === "CommunityPrepared") as never as {
+        inputs: { name: string; type: string; indexed: boolean }[];
+      };
+      const args: Record<string, string> = { operator: STRANGER, accessManager, treasurySafe: STRANGER };
+      return {
+        contractAddress: null,
+        logs: [
+          {
+            address: emitter,
+            topics: encodeEventTopics({ abi: BOOTSTRAP_COORDINATOR_ABI as Abi, eventName: "CommunityPrepared", args }),
+            data: encodeAbiParameters(
+              event.inputs.filter((input) => !input.indexed),
+              event.inputs.filter((input) => !input.indexed).map((input) => args[input.name]),
+            ),
+          },
+        ],
+      };
+    };
+
+    it("accepts the event of its first admin", async () => {
+      const { result } = await settle(readCreated(node({ receipt: receipt(DEPLOYER, CREATED) }).client, CREATED));
+      expect(result.gap).toBeUndefined();
+    });
+
+    it("does not take it as proof when that first admin did not create the AccessManager", async () => {
+      for (const [accessManager, nonce] of [[MANAGER, 5], [CREATED, 3]] as const) {
+        const { result } = await settle(readCreated(node({ receipt: receipt(DEPLOYER, accessManager) }).client, accessManager, nonce));
+        expect(result.gap).toContain("left out the first grants");
+      }
+    });
+
+    it.each([
+      ["another contract sent the event", STRANGER, CREATED],
+      ["the event is about another AccessManager", DEPLOYER, STRANGER],
+    ])("does not take it as proof when %s", async (_name, emitter, accessManager) => {
+      const { result } = await settle(readCreated(node({ receipt: receipt(emitter, accessManager) }).client, CREATED));
+      expect(result.gap).toContain("left out the first grants");
+    });
   });
 
   it.each([

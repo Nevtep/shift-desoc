@@ -434,9 +434,6 @@ export async function runHandoffStep(step: HandoffStep, deps: HandoffRunnerDeps)
       publicClient: deps.publicClient,
       connected: deps.wallet,
       write: async (action) => void hashes.push(await sendSimulatedCall(action as never, deps)),
-      deploy: async () => {
-        throw new Error("The Safe handoff never deploys contracts");
-      },
     },
     step.safe,
   );
